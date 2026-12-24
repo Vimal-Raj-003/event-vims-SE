@@ -27,6 +27,10 @@ export class MailService {
 
   async sendOtpEmail(to: string, otp: string, eventName: string): Promise<void> {
     const fromAddress = this.configService.get<string>('MAIL_USERNAME');
+    if (!fromAddress && this.configService.get<string>('NODE_ENV') !== 'production') {
+      this.logger.warn(`[DEV MAIL] SMTP not configured — OTP for ${to} (${eventName}): ${otp}`);
+      return;
+    }
     try {
       await this.transporter.sendMail({
         from: `"VIMS Events" <${fromAddress}>`,
@@ -57,6 +61,28 @@ export class MailService {
       this.logger.log(`Verification email sent to ${to}`);
     } catch (error) {
       this.logger.error(`Failed to send verification email to ${to}: ${(error as Error).message}`);
+      throw error;
+    }
+  }
+
+  async sendPasswordResetEmail(to: string, token: string): Promise<void> {
+    const fromAddress = this.configService.get<string>('MAIL_USERNAME');
+    const frontendUrl = this.configService.get<string>('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+    const resetUrl = `${frontendUrl}/auth/organiser/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(to)}`;
+    if (!fromAddress && this.configService.get<string>('NODE_ENV') !== 'production') {
+      this.logger.warn(`[DEV MAIL] SMTP not configured — Password reset URL for ${to}: ${resetUrl}`);
+      return;
+    }
+    try {
+      await this.transporter.sendMail({
+        from: `"VIMS Events" <${fromAddress}>`,
+        to,
+        subject: 'Reset your password — VIMS Events',
+        html: this.passwordResetTemplate(resetUrl),
+      });
+      this.logger.log(`Password reset email sent to ${to}`);
+    } catch (error) {
+      this.logger.error(`Failed to send password reset email to ${to}: ${(error as Error).message}`);
       throw error;
     }
   }
@@ -165,6 +191,29 @@ export class MailService {
           </a>
           <p style="color: #94a3b8; font-size: 13px; margin: 16px 0 0 0;">
             This link expires in 24 hours.
+          </p>
+        </div>
+        <p style="color: #94a3b8; font-size: 12px; text-align: center; margin-top: 20px;">
+          Tip: Check your spam/junk folder if you don't see the email in your inbox.
+        </p>
+      </div>`;
+  }
+
+  private passwordResetTemplate(resetUrl: string): string {
+    return `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h2 style="color: #6366f1; margin: 0;">VIMS Events</h2>
+        </div>
+        <div style="background: #f8fafc; border-radius: 12px; padding: 24px; text-align: center;">
+          <p style="color: #334155; font-size: 15px; margin: 0 0 20px 0;">
+            We received a request to reset your organiser account password. Click the button below to set a new password.
+          </p>
+          <a href="${resetUrl}" style="display: inline-block; background: #6366f1; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 14px;">
+            Reset Password
+          </a>
+          <p style="color: #94a3b8; font-size: 13px; margin: 16px 0 0 0;">
+            This link expires in 1 hour. If you didn't request this, you can safely ignore this email.
           </p>
         </div>
         <p style="color: #94a3b8; font-size: 12px; text-align: center; margin-top: 20px;">

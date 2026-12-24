@@ -30,3 +30,6 @@ Thumbs.db
 
 # Uploaded files (user content, not source)
 apps/api/uploads/
+
+# Local PostgreSQL cluster data
+.pgdata/

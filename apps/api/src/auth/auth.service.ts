@@ -318,6 +318,114 @@ export class AuthService {
     };
   }
 
+  async forgotOrganiserPassword(email: string) {
+    const normalized = email.toLowerCase().trim();
+    const genericMessage =
+      'If an organiser account exists for this email, a password reset link has been sent.';
+
+    const organiser = await this.prisma.organiser.findUnique({
+      where: { email: normalized },
+    });
+
+    if (!organiser) {
+      return { message: genericMessage };
+    }
+
+    const resetToken = this.generateSecureToken();
+    const resetTokenHash = this.hashToken(resetToken);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    const record = await this.prisma.otpVerification.create({
+      data: {
+        email: normalized,
+        otpHash: resetTokenHash,
+        purpose: 'organiser_password_reset',
+        expiresAt,
+      },
+    });
+
+    try {
+      await this.mailService.sendPasswordResetEmail(normalized, resetToken);
+    } catch (error) {
+      await this.prisma.otpVerification.delete({ where: { id: record.id } });
+      throw error;
+    }
+
+    this.logger.log(`Password reset requested for organiser: ${normalized}`);
+
+    return {
+      message: genericMessage,
+      resetToken:
+        this.configService.get<string>('NODE_ENV') !== 'production'
+          ? resetToken
+          : undefined,
+    };
+  }
+
+  async resetOrganiserPassword(token: string, newPassword: string) {
+    const tokenHash = this.hashToken(token);
+
+    const record = await this.prisma.otpVerification.findFirst({
+      where: {
+        otpHash: tokenHash,
+        purpose: 'organiser_password_reset',
+        usedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record) {
+      throw new BadRequestException(
+        'Invalid or already used reset link. Please request a new password reset.',
+      );
+    }
+
+    if (record.expiresAt < new Date()) {
+      throw new BadRequestException(
+        'Reset link has expired. Please request a new password reset.',
+      );
+    }
+
+    const organiser = await this.prisma.organiser.findUnique({
+      where: { email: record.email },
+    });
+
+    if (!organiser) {
+      throw new BadRequestException('Organiser account not found.');
+    }
+
+    const saltRounds = this.configService.get<number>('BCRYPT_SALT_ROUNDS', 12);
+    const passwordHash = await bcrypt.hash(newPassword, saltRounds);
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.organiser.update({
+        where: { id: organiser.id },
+        data: {
+          passwordHash,
+          // Also mark email verified if not already, since they proved inbox ownership
+          ...(organiser.emailVerifiedAt ? {} : { emailVerifiedAt: now }),
+        },
+      }),
+      this.prisma.otpVerification.update({
+        where: { id: record.id },
+        data: { usedAt: now },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: {
+          userId: organiser.id,
+          userRole: 'organiser',
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      }),
+    ]);
+
+    this.logger.log(`Password reset completed for organiser: ${organiser.email}`);
+
+    return { message: 'Password reset successfully. You can now log in.' };
+  }
+
   // ──────────────────────────────────────────────
   // Attendee Authentication
   // ──────────────────────────────────────────────

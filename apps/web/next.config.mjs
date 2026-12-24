@@ -31,7 +31,11 @@ const nextConfig = {
               "img-src 'self' data: blob: https: http://localhost:4000",
               "media-src 'self' blob:",
               "worker-src 'self' blob:",
-              "connect-src 'self' https://api.se.vimsenterprise.com wss://api.se.vimsenterprise.com",
+              `connect-src 'self' https://api.se.vimsenterprise.com wss://api.se.vimsenterprise.com${
+                process.env.NODE_ENV !== "production"
+                  ? " http://localhost:4000 http://127.0.0.1:4000"
+                  : ""
+              }`,
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

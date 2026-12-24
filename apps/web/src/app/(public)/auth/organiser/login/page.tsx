@@ -79,7 +79,7 @@ function OrganiserLoginContent() {
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label className="block text-sm font-semibold text-foreground">Password</label>
-            <Link href="#" className="text-xs font-medium text-primary hover:text-primary-600 transition-colors">
+            <Link href="/auth/organiser/forgot-password" className="text-xs font-medium text-primary hover:text-primary-600 transition-colors">
               Forgot password?
             </Link>
           </div>

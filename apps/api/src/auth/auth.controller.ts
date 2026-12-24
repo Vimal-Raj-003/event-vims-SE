@@ -37,6 +37,15 @@ class ResendVerificationDto {
   @IsEmail() email: string;
 }
 
+class ForgotPasswordDto {
+  @IsEmail() email: string;
+}
+
+class ResetPasswordDto {
+  @IsString() @IsNotEmpty() token: string;
+  @IsString() @MinLength(8) newPassword: string;
+}
+
 class RequestOtpDto {
   @IsEmail() email: string;
   @IsString() @IsNotEmpty() eventId: string;
@@ -98,6 +107,20 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async organiserLogin(@Body() dto: OrganiserLoginDto) {
     return this.authService.organiserLogin(dto);
+  }
+
+  @Post('organiser/forgot-password')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async forgotOrganiserPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotOrganiserPassword(dto.email);
+  }
+
+  @Post('organiser/reset-password')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async resetOrganiserPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetOrganiserPassword(dto.token, dto.newPassword);
   }
 
   // ──────────────────────────────────────────────

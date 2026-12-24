@@ -17,6 +17,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "npx tsx prisma/seed.ts",
     "db:set-super-admin": "npx tsx prisma/set-super-admin.ts",
+    "db:reset-organiser-password": "npx tsx prisma/reset-organiser-password.ts",
     "db:studio": "prisma studio"
   },
   "prisma": {
