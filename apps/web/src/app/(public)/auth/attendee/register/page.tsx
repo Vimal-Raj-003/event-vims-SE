@@ -343,15 +343,17 @@ function AttendeeRegisterContent() {
         />
       )}
 
-      {/* Event badge */}
-      <div className="rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 flex items-center justify-between">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
-            Event Community
+      {/* Event badge — Editorial Midnight Navy */}
+      <div className="rounded-3xl vims-navy-card border border-[#E6DEC8]/25 px-5 py-4 text-white shadow-lg shadow-[#0A1628]/15 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#C69B6D]">
+            Registering For
           </p>
-          <p className="text-base font-extrabold text-foreground leading-tight">{eventName}</p>
+          <p className="mt-0.5 text-base font-extrabold text-white leading-snug truncate">
+            {eventName}
+          </p>
         </div>
-        <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+        <span className="shrink-0 rounded-full bg-[#E6DEC8] px-3 py-1 text-[11px] font-extrabold text-[#0A1628]">
           Step {step === "choose" ? 1 : step === "form" ? 2 : 3} / 3
         </span>
       </div>
@@ -374,7 +376,7 @@ function AttendeeRegisterContent() {
       />
 
       {error && (
-        <div className="rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-2xl border border-[#BE123C]/25 bg-[#BE123C]/5 px-4 py-3 text-sm font-medium text-[#BE123C]">
           {error}
         </div>
       )}
@@ -383,61 +385,64 @@ function AttendeeRegisterContent() {
       {step === "choose" && (
         <div className="space-y-4">
           <div>
-            <h1 className="text-2xl font-extrabold text-foreground tracking-tight">
+            <h1 className="text-2xl font-extrabold text-[#0A1628] tracking-tight">
               How would you like to join?
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Scan your visiting card to auto-fill with OCR, or fill the form directly.
+            <p className="mt-1 text-sm text-[#0E1F3D]/65">
+              Scan your visiting card to auto-fill with OCR, or enter your details manually.
             </p>
           </div>
 
           {scanning ? (
-            <div className="rounded-2xl border border-primary/25 bg-white p-6 text-center space-y-4 shadow-sm">
+            <div className="rounded-3xl border border-[#E6DEC8] bg-white p-6 text-center space-y-4 shadow-sm">
               {cardPreviewUrl && (
                 <img
                   src={cardPreviewUrl}
                   alt="Visiting card preview"
-                  className="mx-auto max-h-40 rounded-xl border border-border object-contain"
+                  className="mx-auto max-h-40 rounded-2xl border border-[#E6DEC8] object-contain"
                 />
               )}
               <div className="space-y-2">
-                <p className="text-sm font-bold text-foreground">
-                  Analysing visiting card with OCR… ({scanProgress}%)
+                <p className="text-sm font-bold text-[#0A1628]">
+                  Reading visiting card with OCR… ({scanProgress}%)
                 </p>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFE9DC]">
                   <div
-                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    className="h-full rounded-full bg-[#0E1F3D] transition-all duration-300"
                     style={{ width: `${scanProgress}%` }}
                   />
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-[#0E1F3D]/60">
                   Extracting name, phone, email, company, and designation
                 </p>
               </div>
             </div>
           ) : (
             <div className="space-y-3">
-              {/* Option 1: Scan Visiting Card (Google-Lens Live Back Camera) */}
+              {/* Option 1: Scan Visiting Card (Camera) */}
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="w-full rounded-2xl border-2 border-primary bg-primary/5 p-5 text-left transition-all hover:bg-primary/10 active:scale-[0.99]"
+                className="group w-full rounded-3xl border-2 border-[#0E1F3D] bg-white p-5 text-left shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99]"
               >
                 <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-white text-xl shadow-md shadow-primary/30">
-                    📸
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-md">
+                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+                    </svg>
                   </div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="text-base font-extrabold text-foreground">
-                        Scan Visiting Card (Camera)
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-base font-extrabold text-[#0A1628]">
+                        Scan Visiting Card
                       </p>
-                      <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded-full bg-[#EFE9DC] border border-[#DFD7C4] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#9A6B3F]">
                         OCR Auto-Fill
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Opens your back camera to capture your card and auto-fill all details.
+                    <p className="mt-1 text-xs text-[#0E1F3D]/65 leading-relaxed">
+                      Capture your business card with your camera to auto-fill your profile in seconds.
                     </p>
                   </div>
                 </div>
@@ -447,31 +452,38 @@ function AttendeeRegisterContent() {
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
-                className="w-full rounded-2xl border border-border bg-white px-4 py-3 text-center text-xs font-semibold text-primary hover:bg-muted/40 transition-colors"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#DFD7C4] bg-white px-4 py-3 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
               >
-                🖼️ Or upload a visiting card image from gallery
+                <svg className="h-4 w-4 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                </svg>
+                Upload visiting card image from gallery
               </button>
 
               <div className="relative flex items-center py-1">
-                <div className="flex-grow border-t border-border" />
-                <span className="mx-3 text-xs font-medium text-muted-foreground">OR</span>
-                <div className="flex-grow border-t border-border" />
+                <div className="flex-grow border-t border-[#E6DEC8]" />
+                <span className="mx-3 text-[11px] font-bold uppercase tracking-wider text-[#9A6B3F]/70">
+                  or
+                </span>
+                <div className="flex-grow border-t border-[#E6DEC8]" />
               </div>
 
               {/* Option 2: Manual Form Fill */}
               <button
                 type="button"
                 onClick={() => setStep("form")}
-                className="w-full rounded-2xl border border-border bg-white p-5 text-left transition-all hover:border-primary/50 hover:bg-muted/20 active:scale-[0.99]"
+                className="w-full rounded-3xl border border-[#E6DEC8] bg-white p-5 text-left shadow-sm transition-all hover:border-[#C8B99B] hover:shadow-md active:scale-[0.99]"
               >
                 <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xl">
-                    ✍️
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EFE9DC] text-[#0E1F3D]">
+                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+                    </svg>
                   </div>
                   <div className="flex-1">
-                    <p className="text-base font-extrabold text-foreground">Fill Form Manually</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Enter your name, email, phone, and personal or business card details.
+                    <p className="text-base font-extrabold text-[#0A1628]">Fill Details Manually</p>
+                    <p className="mt-1 text-xs text-[#0E1F3D]/65 leading-relaxed">
+                      Enter your name, email, phone, role, and company details directly.
                     </p>
                   </div>
                 </div>
@@ -479,9 +491,9 @@ function AttendeeRegisterContent() {
             </div>
           )}
 
-          <p className="text-center text-xs text-muted-foreground">
+          <p className="text-center text-xs text-[#0E1F3D]/60">
             Already joined this event?{" "}
-            <Link href="/auth/attendee/login" className="font-semibold text-primary hover:underline">
+            <Link href="/auth/attendee/login" className="font-bold text-[#1B3B7A] hover:underline">
               Log in with OTP
             </Link>
           </p>
@@ -491,53 +503,61 @@ function AttendeeRegisterContent() {
       {/* ── STEP 2: AUTO-FILLED / MANUAL VISITING CARD FORM ────────────── */}
       {step === "form" && (
         <form onSubmit={handleFormNext} className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-xl font-extrabold text-foreground">Your Visiting Card Details</h1>
-              <p className="text-xs text-muted-foreground">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl font-extrabold text-[#0A1628] tracking-tight">
+                Your Details
+              </h1>
+              <p className="mt-0.5 text-xs text-[#0E1F3D]/65 leading-relaxed">
                 {scanConfidence !== null
                   ? scanSource === "ai_fallback"
-                    ? `AI Vision fallback auto-filled (${scanConfidence}% confidence) — review & edit if needed`
-                    : `Smart OCR auto-filled (${scanConfidence}% confidence) — review & edit if needed`
-                  : "Complete all fields to rank as Top Rated in this event"}
+                    ? `AI Vision auto-filled (${scanConfidence}% match) — review & edit below`
+                    : `OCR auto-filled (${scanConfidence}% match) — review & edit below`
+                  : "Review or fill your details to create your event profile."}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setScannerOpen(true)}
-              className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/10"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#DFD7C4] bg-white px-3 py-2 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors shadow-sm"
             >
-              📸 Rescan
+              <svg className="h-3.5 w-3.5 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+              </svg>
+              Rescan
             </button>
           </div>
 
-          {/* Profile completeness bar (Top Rated indicator) */}
-          <div className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 space-y-1.5">
+          {/* Profile completeness bar */}
+          <div className="rounded-2xl border border-[#E6DEC8] bg-white px-4 py-3 space-y-2 shadow-sm">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-foreground">Profile Completeness</span>
-              <span className={`font-bold ${completeness >= 85 ? "text-emerald-600" : "text-primary"}`}>
-                {completeness}% {completeness >= 85 ? "⭐ Top Rated" : ""}
+              <span className="font-bold text-[#0A1628]">Profile Completeness</span>
+              <span className={`font-extrabold ${completeness >= 85 ? "text-[#0F766E]" : "text-[#9A6B3F]"}`}>
+                {completeness}% {completeness >= 85 ? "· Top Rated" : ""}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFE9DC]">
               <div
-                className={`h-full rounded-full transition-all ${completeness >= 85 ? "bg-emerald-500" : "bg-primary"}`}
+                className={`h-full rounded-full transition-all duration-300 ${
+                  completeness >= 85 ? "bg-[#0F766E]" : "bg-[#0E1F3D]"
+                }`}
                 style={{ width: `${completeness}%` }}
               />
             </div>
           </div>
 
-          {/* Personal vs Business toggle */}
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/40 p-1">
+          {/* Business vs Personal toggle */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#DFD7C4] bg-[#EFE9DC] p-1">
             {(["Business", "Personal"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setProfileMode(m)}
-                className={`rounded-lg py-2 text-xs font-bold transition-all ${
+                className={`rounded-xl py-2 text-xs font-bold transition-all ${
                   profileMode === m
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-[#0E1F3D] text-[#E6DEC8] shadow-sm"
+                    : "text-[#0E1F3D]/70 hover:text-[#0A1628]"
                 }`}
               >
                 {m} Details
@@ -545,133 +565,155 @@ function AttendeeRegisterContent() {
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">First Name *</label>
-              <input
-                type="text"
-                required
-                autoComplete="given-name"
-                value={form.firstName}
-                onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
-                placeholder="Ranjith"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
+          {/* Crisp Form Card */}
+          <div className="rounded-3xl border border-[#E6DEC8] bg-white p-5 shadow-sm space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  First Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="given-name"
+                  value={form.firstName}
+                  onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
+                  placeholder="Deeksha"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  autoComplete="family-name"
+                  value={form.lastName}
+                  onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
+                  placeholder="Prakash"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Last Name</label>
-              <input
-                type="text"
-                autoComplete="family-name"
-                value={form.lastName}
-                onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
-                placeholder="Kumar"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Email *</label>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={form.email}
-                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="you@company.com"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="you@company.com"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  value={form.phone}
+                  onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="+91 98401 23456"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Phone Number</label>
-              <input
-                type="tel"
-                autoComplete="tel"
-                value={form.phone}
-                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                placeholder="+91 98765 43210"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Role / Designation
+                </label>
+                <input
+                  type="text"
+                  autoComplete="organization-title"
+                  value={form.designation}
+                  onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))}
+                  placeholder="Product Designer"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Company / Org
+                </label>
+                <input
+                  type="text"
+                  autoComplete="organization"
+                  value={form.company}
+                  onChange={(e) => setForm((p) => ({ ...p, company: e.target.value }))}
+                  placeholder="VIMS Enterprise"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  Category / Field
+                </label>
+                <select
+                  value={form.industry}
+                  onChange={(e) => setForm((p) => ({ ...p, industry: e.target.value }))}
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                  City / Location
+                </label>
+                <input
+                  type="text"
+                  autoComplete="address-level2"
+                  value={form.city}
+                  onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
+                  placeholder="Bengaluru"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+                />
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Role / Designation</label>
+              <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1">
+                Address / Website{" "}
+                <span className="normal-case font-medium text-[#0E1F3D]/50">
+                  (shared after connect)
+                </span>
+              </label>
               <input
                 type="text"
-                autoComplete="organization-title"
-                value={form.designation}
-                onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))}
-                placeholder="Software Developer"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
+                value={form.address}
+                onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
+                placeholder="Office address or website URL"
+                className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Company / Org</label>
-              <input
-                type="text"
-                autoComplete="organization"
-                value={form.company}
-                onChange={(e) => setForm((p) => ({ ...p, company: e.target.value }))}
-                placeholder="VIMS Tech"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Category / Field</label>
-              <select
-                value={form.industry}
-                onChange={(e) => setForm((p) => ({ ...p, industry: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">City / Location</label>
-              <input
-                type="text"
-                autoComplete="address-level2"
-                value={form.city}
-                onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
-                placeholder="Chennai"
-                className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1">
-              Address / Website (unlocked only after connect)
-            </label>
-            <input
-              type="text"
-              value={form.address}
-              onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
-              placeholder="Office address or website"
-              className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm focus:border-primary focus:outline-none"
-            />
           </div>
 
           <div className="flex gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => setStep("choose")}
-              className="rounded-2xl border border-border px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted"
+              className="rounded-xl border border-[#DFD7C4] bg-white px-5 py-3 text-sm font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
             >
               Back
             </button>
             <button
               type="submit"
-              className="flex-1 rounded-2xl bg-primary py-3 text-sm font-bold text-white shadow-lg shadow-primary/25 hover:brightness-110"
+              className="flex-1 btn-navy py-3 text-sm font-extrabold"
             >
               Next: Who to Connect →
             </button>
@@ -683,114 +725,114 @@ function AttendeeRegisterContent() {
       {step === "connect" && (
         <div className="space-y-4">
           <div>
-            <h1 className="text-xl font-extrabold text-foreground">
+            <h1 className="text-xl font-extrabold text-[#0A1628] tracking-tight">
               Who do you want to connect with?
             </h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Pick the people you want to meet in <strong>{eventName}</strong>. Phone & full card unlock only after they accept.
+            <p className="mt-1 text-xs text-[#0E1F3D]/65 leading-relaxed">
+              Pick the people you want to meet in <strong className="text-[#0A1628]">{eventName}</strong>. Phone &amp; full card unlock only after they accept.
             </p>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
-              Select Category
-            </label>
-            <select
-              value={targetCategory}
-              onChange={(e) => setTargetCategory(e.target.value)}
-              className="w-full rounded-2xl border border-border bg-white px-4 py-3 text-sm font-semibold focus:border-primary focus:outline-none"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Default-checked "Connect to all [Category]" checkbox */}
-          <label className="flex items-start gap-3 rounded-2xl border-2 border-primary/30 bg-primary/5 p-4 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={connectToAll}
-              onChange={(e) => setConnectToAll(e.target.checked)}
-              className="mt-0.5 h-5 w-5 rounded border-primary text-primary focus:ring-primary"
-            />
+          <div className="rounded-3xl border border-[#E6DEC8] bg-white p-5 shadow-sm space-y-4">
             <div>
-              <p className="text-sm font-bold text-foreground">
-                Connect to all {targetCategory}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Automatically send connection requests to everyone in {targetCategory} at this event. Uncheck to search by name or pick Top Rated profiles.
-              </p>
+              <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1.5">
+                Select Category
+              </label>
+              <select
+                value={targetCategory}
+                onChange={(e) => setTargetCategory(e.target.value)}
+                className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-4 py-3 text-sm font-bold text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
             </div>
-          </label>
 
-          {/* When unchecked: Search by Name OR Pick Top Rated */}
-          {!connectToAll && (
-            <div className="space-y-3 rounded-2xl border border-border bg-white p-4">
+            <label className="flex items-start gap-3 rounded-2xl border border-[#DFD7C4] bg-[#F7F4EE] p-4 cursor-pointer">
               <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search person by name or company…"
-                className="w-full rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm focus:border-primary focus:bg-white focus:outline-none"
+                type="checkbox"
+                checked={connectToAll}
+                onChange={(e) => setConnectToAll(e.target.checked)}
+                className="mt-0.5 h-5 w-5 rounded border-[#0E1F3D] accent-[#0E1F3D]"
               />
-              <div className="max-h-52 overflow-y-auto space-y-2">
-                {loadingPreview ? (
-                  <p className="py-4 text-center text-xs text-muted-foreground">Loading attendees…</p>
-                ) : previewList.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-muted-foreground">
-                    No matching attendees in {targetCategory} yet — you&apos;ll be among the first!
-                  </p>
-                ) : (
-                  previewList.map((person) => {
-                    const checked = selectedIds.includes(person.id);
-                    return (
-                      <button
-                        key={person.id}
-                        type="button"
-                        onClick={() => toggleAttendee(person.id)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all ${
-                          checked
-                            ? "border-primary bg-primary/5"
-                            : "border-border hover:bg-muted/30"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="truncate text-sm font-bold text-foreground">{person.name}</p>
-                            {person.isTopRated && (
-                              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                                ⭐ Top Rated
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {person.designation || person.industry}
-                            {person.company ? ` · ${person.company}` : ""}
-                          </p>
-                        </div>
-                        <span
-                          className={`ml-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${
+              <div>
+                <p className="text-sm font-bold text-[#0A1628]">
+                  Connect to all {targetCategory}
+                </p>
+                <p className="text-xs text-[#0E1F3D]/65 mt-0.5 leading-relaxed">
+                  Automatically send connection requests to everyone in {targetCategory} at this event. Uncheck to pick specific people.
+                </p>
+              </div>
+            </label>
+
+            {!connectToAll && (
+              <div className="space-y-3 pt-1">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search person by name or company…"
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                />
+                <div className="max-h-52 overflow-y-auto space-y-2">
+                  {loadingPreview ? (
+                    <p className="py-4 text-center text-xs text-[#0E1F3D]/55">Loading attendees…</p>
+                  ) : previewList.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[#0E1F3D]/55">
+                      No matching attendees in {targetCategory} yet — you&apos;ll be among the first!
+                    </p>
+                  ) : (
+                    previewList.map((person) => {
+                      const checked = selectedIds.includes(person.id);
+                      return (
+                        <button
+                          key={person.id}
+                          type="button"
+                          onClick={() => toggleAttendee(person.id)}
+                          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all ${
                             checked
-                              ? "border-primary bg-primary text-white"
-                              : "border-border bg-white"
+                              ? "border-[#0E1F3D] bg-[#F7F4EE]"
+                              : "border-[#E6DEC8] hover:bg-[#F7F4EE]/60"
                           }`}
                         >
-                          {checked ? "✓" : ""}
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-sm font-bold text-[#0A1628]">{person.name}</p>
+                              {person.isTopRated && (
+                                <span className="shrink-0 rounded-full bg-[#EFE9DC] px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F]">
+                                  Top Rated
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-[#0E1F3D]/65">
+                              {person.designation || person.industry}
+                              {person.company ? ` · ${person.company}` : ""}
+                            </p>
+                          </div>
+                          <span
+                            className={`ml-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${
+                              checked
+                                ? "border-[#0E1F3D] bg-[#0E1F3D] text-[#E6DEC8]"
+                                : "border-[#DFD7C4] bg-white"
+                            }`}
+                          >
+                            {checked ? "✓" : ""}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="flex gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => setStep("form")}
-              className="rounded-2xl border border-border px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted"
+              className="rounded-xl border border-[#DFD7C4] bg-white px-5 py-3 text-sm font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
             >
               Back
             </button>
@@ -798,7 +840,7 @@ function AttendeeRegisterContent() {
               type="button"
               disabled={submitting}
               onClick={handleCompleteJoin}
-              className="flex-1 rounded-2xl bg-primary py-3.5 text-sm font-bold text-white shadow-lg shadow-primary/25 hover:brightness-110 disabled:opacity-50"
+              className="flex-1 btn-navy py-3.5 text-sm font-extrabold disabled:opacity-50"
             >
               {submitting ? "Creating Profile & Connecting…" : "Create Profile & Enter Event →"}
             </button>

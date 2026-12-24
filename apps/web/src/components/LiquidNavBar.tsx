@@ -1,0 +1,272 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+export interface LiquidNavTab {
+  href: string;
+  label: string;
+  icon: (active: boolean) => ReactNode;
+}
+
+interface LiquidNavBarProps {
+  tabs: LiquidNavTab[];
+  activeIndex: number;
+}
+
+// Geometry matching the Flutter LiquidNavBar
+const OVERHANG = 28;
+const BAR_HEIGHT = 64;
+const CIRCLE_RADIUS = 25;
+const GAP = 7;
+const SHOULDER = 20;
+const DURATION_MS = 520;
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function buildDipPath(
+  width: number,
+  height: number,
+  dipX: number,
+  top: number,
+  radius: number,
+  shoulder: number,
+): string {
+  const half = radius + shoulder;
+  const depth = radius;
+  const x0 = dipX - half;
+  const c1x = dipX - half + shoulder * 0.9;
+  const c2x = dipX - radius * 0.95;
+  const c3x = dipX + radius * 0.95;
+  const c4x = dipX + half - shoulder * 0.9;
+  const x1 = dipX + half;
+
+  return [
+    `M 0 ${top}`,
+    `L ${x0} ${top}`,
+    `C ${c1x} ${top}, ${c2x} ${top + depth}, ${dipX} ${top + depth}`,
+    `C ${c3x} ${top + depth}, ${c4x} ${top}, ${x1} ${top}`,
+    `L ${width} ${top}`,
+    `L ${width} ${height}`,
+    `L 0 ${height}`,
+    "Z",
+  ].join(" ");
+}
+
+export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
+  const safeActive = activeIndex >= 0 && activeIndex < tabs.length ? activeIndex : 0;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(448);
+
+  // Liquid wave animation state (in tab units)
+  const animRef = useRef({
+    circleFrom: safeActive,
+    dipFrom: safeActive,
+    to: safeActive,
+    circlePos: safeActive,
+    dipPos: safeActive,
+    sink: 0,
+    rafId: 0,
+  });
+
+  const [renderState, setRenderState] = useState({
+    circlePos: safeActive,
+    dipPos: safeActive,
+    sink: 0,
+  });
+
+  // Track container width responsively
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Animate circle (leads with overshoot) + liquid dip (follows a beat later) + sink
+  useEffect(() => {
+    const state = animRef.current;
+    if (state.to === safeActive) return;
+
+    cancelAnimationFrame(state.rafId);
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reducedMotion) {
+      state.circleFrom = safeActive;
+      state.dipFrom = safeActive;
+      state.to = safeActive;
+      state.circlePos = safeActive;
+      state.dipPos = safeActive;
+      state.sink = 0;
+      setRenderState({ circlePos: safeActive, dipPos: safeActive, sink: 0 });
+      return;
+    }
+
+    state.circleFrom = state.circlePos;
+    state.dipFrom = state.dipPos;
+    state.to = safeActive;
+
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const t = clamp01((now - startTime) / DURATION_MS);
+
+      // Circle leads (0..0.85) with easeOutBack overshoot
+      const circleT = easeOutBack(clamp01(t / 0.85));
+      // Dip follows a beat later (0.10..1.0) with easeInOutCubic
+      const dipT = easeInOutCubic(clamp01((t - 0.1) / 0.9));
+      // Circle sinks slightly mid-move before rising into place
+      const sink = Math.sin(Math.PI * t) * 9;
+
+      state.circlePos = lerp(state.circleFrom, state.to, circleT);
+      state.dipPos = lerp(state.dipFrom, state.to, dipT);
+      state.sink = sink;
+
+      setRenderState({
+        circlePos: state.circlePos,
+        dipPos: state.dipPos,
+        sink: state.sink,
+      });
+
+      if (t < 1) {
+        state.rafId = requestAnimationFrame(tick);
+      } else {
+        state.circlePos = state.to;
+        state.dipPos = state.to;
+        state.sink = 0;
+        setRenderState({ circlePos: state.to, dipPos: state.to, sink: 0 });
+      }
+    };
+
+    state.rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(state.rafId);
+  }, [safeActive]);
+
+  const count = tabs.length;
+  const cell = width / count;
+  const centreX = (pos: number) => cell * pos + cell / 2;
+
+  const dipX = centreX(renderState.dipPos);
+  const circleX = centreX(renderState.circlePos);
+  const circleY = OVERHANG + 4 + renderState.sink;
+  const totalHeight = OVERHANG + BAR_HEIGHT;
+  const dipPath = buildDipPath(
+    width,
+    totalHeight,
+    dipX,
+    OVERHANG,
+    CIRCLE_RADIUS + GAP,
+    SHOULDER,
+  );
+
+  const activeTab = tabs[safeActive]!;
+
+  return (
+    <nav
+      aria-label="Primary navigation"
+      className="fixed bottom-0 left-0 right-0 z-50 pointer-events-none"
+    >
+      <div
+        ref={containerRef}
+        className="relative mx-auto w-full max-w-lg pointer-events-auto select-none"
+        style={{ height: totalHeight }}
+      >
+        {/* Liquid dipped Midnight Navy bar */}
+        <svg
+          width={width}
+          height={totalHeight}
+          viewBox={`0 0 ${width} ${totalHeight}`}
+          className="absolute inset-0 h-full w-full overflow-visible drop-shadow-[0_-6px_18px_rgba(10,22,40,0.28)]"
+          aria-hidden="true"
+        >
+          <path d={dipPath} fill="#0A1628" />
+        </svg>
+
+        {/* Inactive tab buttons */}
+        {tabs.map((tab, i) => {
+          const isActive = i === safeActive;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={isActive ? "page" : undefined}
+              aria-label={tab.label}
+              className="absolute flex items-center justify-center transition-opacity duration-150"
+              style={{
+                left: cell * i,
+                width: cell,
+                top: OVERHANG,
+                height: BAR_HEIGHT,
+                opacity: isActive ? 0 : 1,
+              }}
+            >
+              <span className="text-[#94A3B8] hover:text-[#E6DEC8] transition-colors">
+                {tab.icon(false)}
+              </span>
+            </Link>
+          );
+        })}
+
+        {/* Active tab label sitting smoothly under the floating orb */}
+        <div
+          className="pointer-events-none absolute text-center"
+          style={{
+            left: dipX - cell / 2,
+            width: cell,
+            top: OVERHANG + CIRCLE_RADIUS + GAP + 7,
+          }}
+        >
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6DEC8]">
+            {activeTab.label}
+          </span>
+        </div>
+
+        {/* Floating raised Warm Sand / Bronze gradient circle */}
+        <Link
+          href={activeTab.href}
+          aria-label={activeTab.label}
+          className="absolute flex items-center justify-center rounded-full text-[#0A1628] ring-2 ring-[#E6DEC8]/30"
+          style={{
+            left: circleX - CIRCLE_RADIUS,
+            top: circleY - CIRCLE_RADIUS,
+            width: CIRCLE_RADIUS * 2,
+            height: CIRCLE_RADIUS * 2,
+            background: "linear-gradient(135deg, #F2EBDA 0%, #E6DEC8 45%, #C69B6D 100%)",
+            boxShadow:
+              "0 8px 22px -2px rgba(198, 155, 109, 0.55), 0 4px 10px rgba(10, 22, 40, 0.35)",
+          }}
+        >
+          {activeTab.icon(true)}
+        </Link>
+      </div>
+
+      {/* Safe-area bottom fill matching bar color */}
+      <div className="mx-auto w-full max-w-lg bg-[#0A1628] pb-[env(safe-area-inset-bottom)]" />
+    </nav>
+  );
+}

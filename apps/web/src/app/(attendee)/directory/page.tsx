@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { apiClient } from "@/lib/api-client";
 import { AvatarWithStar, RoleChip } from "@/components/profile/RoleBadge";
+import { showToast } from "@/hooks/use-toast";
 import type { AttendeeRole } from "@/lib/role-utils";
 
 interface AttendeeProfile {
@@ -18,120 +19,698 @@ interface AttendeeProfile {
   profilePhotoUrl?: string;
   tags?: string[];
   role?: AttendeeRole;
+  connectionStatus?: "none" | "pending" | "connected";
 }
 
-export default function DirectoryPage() {
-  const [attendees, setAttendees] = useState<AttendeeProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+interface EventGroup {
+  id: string;
+  name: string;
+  dateLabel: string;
+  venue: string;
+  status: "LIVE" | "ATTENDED";
+  memberCount: number;
+  connectedCount: number;
+  category: string;
+  previewInitials: string[];
+  members: AttendeeProfile[];
+}
+
+const SAMPLE_GROUPS: EventGroup[] = [
+  {
+    id: "demo-event-2026",
+    name: "TechSummit Bengaluru 2026",
+    dateLabel: "24 Dec 2026",
+    venue: "Sheraton Grand, Brigade Gateway, Bengaluru",
+    status: "LIVE",
+    memberCount: 612,
+    connectedCount: 14,
+    category: "Technology & SaaS",
+    previewInitials: ["AM", "PN", "RK", "SV"],
+    members: [
+      {
+        id: "m-1",
+        firstName: "Arjun",
+        lastName: "Mehta",
+        designation: "VP of Engineering",
+        company: "CloudScale India",
+        industry: "Software",
+        city: "Bengaluru",
+        role: "KEY_SPEAKER",
+        connectionStatus: "none",
+      },
+      {
+        id: "m-2",
+        firstName: "Priya",
+        lastName: "Nair",
+        designation: "Co-Founder & CEO",
+        company: "FinBridge Labs",
+        industry: "FinTech",
+        city: "Bengaluru",
+        role: "KEY_ORGANIZER",
+        connectionStatus: "connected",
+      },
+      {
+        id: "m-3",
+        firstName: "Rohan",
+        lastName: "Kulkarni",
+        designation: "Head of Product Design",
+        company: "Kala Systems",
+        industry: "Design",
+        city: "Pune",
+        connectionStatus: "none",
+      },
+      {
+        id: "m-4",
+        firstName: "Sneha",
+        lastName: "Venkatesh",
+        designation: "Enterprise Partnerships",
+        company: "Nexa Manufacturing",
+        industry: "Manufacturing",
+        city: "Chennai",
+        role: "SPONSOR",
+        connectionStatus: "pending",
+      },
+      {
+        id: "m-5",
+        firstName: "Vikram",
+        lastName: "Desai",
+        designation: "Principal Investor",
+        company: "Meridian Ventures",
+        industry: "Venture Capital",
+        city: "Mumbai",
+        role: "KEY_ORGANIZER",
+        connectionStatus: "none",
+      },
+    ],
+  },
+  {
+    id: "demo-chennai-mixer",
+    name: "Founders & Design Mixer Chennai",
+    dateLabel: "12 Nov 2026",
+    venue: "ITC Grand Chola, Guindy, Chennai",
+    status: "ATTENDED",
+    memberCount: 185,
+    connectedCount: 9,
+    category: "Design & Leadership",
+    previewInitials: ["KR", "AN", "MS"],
+    members: [
+      {
+        id: "m-6",
+        firstName: "Karthik",
+        lastName: "Rajan",
+        designation: "Design Director",
+        company: "Studio Madras",
+        industry: "Design",
+        city: "Chennai",
+        role: "KEY_SPEAKER",
+        connectionStatus: "connected",
+      },
+      {
+        id: "m-7",
+        firstName: "Ananya",
+        lastName: "Narayanan",
+        designation: "Founder",
+        company: "CraftFlow AI",
+        industry: "Software",
+        city: "Chennai",
+        connectionStatus: "none",
+      },
+      {
+        id: "m-8",
+        firstName: "Manoj",
+        lastName: "Subramanian",
+        designation: "Operations Head",
+        company: "Delta Precision",
+        industry: "Manufacturing",
+        city: "Coimbatore",
+        connectionStatus: "none",
+      },
+    ],
+  },
+  {
+    id: "demo-saas-conclave",
+    name: "India B2B SaaS & AI Conclave",
+    dateLabel: "04 Oct 2026",
+    venue: "Jio World Convention Centre, Mumbai",
+    status: "ATTENDED",
+    memberCount: 940,
+    connectedCount: 21,
+    category: "Enterprise & AI",
+    previewInitials: ["DM", "RS", "NK", "TP"],
+    members: [
+      {
+        id: "m-9",
+        firstName: "Divya",
+        lastName: "Menon",
+        designation: "Chief Revenue Officer",
+        company: "PulseGrid Cloud",
+        industry: "Software",
+        city: "Mumbai",
+        role: "KEY_SPEAKER",
+        connectionStatus: "none",
+      },
+      {
+        id: "m-10",
+        firstName: "Rahul",
+        lastName: "Sharma",
+        designation: "Managing Partner",
+        company: "Horizon Growth Fund",
+        industry: "Venture Capital",
+        city: "Delhi NCR",
+        role: "KEY_ORGANIZER",
+        connectionStatus: "connected",
+      },
+      {
+        id: "m-11",
+        firstName: "Neha",
+        lastName: "Kapoor",
+        designation: "VP Product",
+        company: "VeriTrust FinTech",
+        industry: "FinTech",
+        city: "Bengaluru",
+        connectionStatus: "none",
+      },
+    ],
+  },
+];
+
+function isDemoSession(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem("vims:tokens");
+    return !!raw && raw.includes("demo-access-token");
+  } catch {
+    return false;
+  }
+}
+
+export default function MyGroupsPage() {
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
-  const eventId = (user as { eventId?: string } | null)?.eventId;
+  const eventId = user?.eventId;
 
-  const load = useCallback(async (p = 1, q = "") => {
-    if (!eventId) return;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(p), pageSize: "20" });
-      if (q) params.set("search", q);
-      const { data } = await apiClient.get<{ data: AttendeeProfile[]; meta: { totalPages: number } }>(
-        `/events/${eventId}/attendees?${params}`
-      );
-      setAttendees(data.data ?? []);
-      setTotalPages(data.meta?.totalPages ?? 1);
-      setPage(p);
-    } catch {
-      setAttendees([]);
-    } finally {
-      setLoading(false);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [groupFilter, setGroupFilter] = useState<"ALL" | "LIVE" | "ATTENDED">("ALL");
+  const [groupSearch, setGroupSearch] = useState("");
+
+  // Selected group member states
+  const [apiMembers, setApiMembers] = useState<AttendeeProfile[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [selectedIndustry, setSelectedIndustry] = useState<string>("All");
+  const [connectionMap, setConnectionMap] = useState<Record<string, "none" | "pending" | "connected">>({});
+
+  const demo = isDemoSession();
+
+  // Build groups list (in real mode, includes current active event + sample fallback if empty)
+  const groups: EventGroup[] = useMemo(() => {
+    if (demo) return SAMPLE_GROUPS;
+    if (eventId) {
+      return [
+        {
+          id: eventId,
+          name: "Current Event Community",
+          dateLabel: "Active Event",
+          venue: "Verified Event Group",
+          status: "LIVE",
+          memberCount: apiMembers.length,
+          connectedCount: 0,
+          category: "Event Network",
+          previewInitials: apiMembers
+            .slice(0, 4)
+            .map((m) => `${m.firstName?.[0] ?? ""}${m.lastName?.[0] ?? ""}`.toUpperCase()),
+          members: apiMembers,
+        },
+      ];
     }
-  }, [eventId]);
+    return SAMPLE_GROUPS;
+  }, [demo, eventId, apiMembers]);
 
-  useEffect(() => { load(1, ""); }, [load]);
+  const selectedGroup = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId) ?? null,
+    [groups, selectedGroupId],
+  );
 
-  // Debounce search
+  // Fetch live attendees when a real (non-demo) event group is opened
+  const loadApiMembers = useCallback(
+    async (targetEventId: string, q = "") => {
+      if (demo || !targetEventId) return;
+      setLoadingMembers(true);
+      try {
+        const params = new URLSearchParams({ page: "1", pageSize: "50" });
+        if (q) params.set("search", q);
+        const { data } = await apiClient.get<{ data: AttendeeProfile[] }>(
+          `/events/${targetEventId}/attendees?${params}`,
+        );
+        setApiMembers(data.data ?? []);
+      } catch {
+        setApiMembers([]);
+      } finally {
+        setLoadingMembers(false);
+      }
+    },
+    [demo],
+  );
+
   useEffect(() => {
-    const t = setTimeout(() => load(1, search), 400);
-    return () => clearTimeout(t);
-  }, [search, load]);
+    if (!demo && selectedGroupId) {
+      const t = setTimeout(() => loadApiMembers(selectedGroupId, memberSearch), 300);
+      return () => clearTimeout(t);
+    }
+  }, [demo, selectedGroupId, memberSearch, loadApiMembers]);
+
+  const filteredGroups = useMemo(() => {
+    return groups.filter((g) => {
+      if (groupFilter !== "ALL" && g.status !== groupFilter) return false;
+      if (groupSearch.trim()) {
+        const q = groupSearch.toLowerCase();
+        return (
+          g.name.toLowerCase().includes(q) ||
+          g.venue.toLowerCase().includes(q) ||
+          g.category.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [groups, groupFilter, groupSearch]);
+
+  const groupMembers = useMemo(() => {
+    if (!selectedGroup) return [];
+    const base = demo ? selectedGroup.members : apiMembers;
+    return base.filter((m) => {
+      if (selectedIndustry !== "All" && m.industry !== selectedIndustry) return false;
+      if (memberSearch.trim()) {
+        const q = memberSearch.toLowerCase();
+        return (
+          `${m.firstName} ${m.lastName}`.toLowerCase().includes(q) ||
+          m.company.toLowerCase().includes(q) ||
+          m.designation.toLowerCase().includes(q) ||
+          m.city.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [selectedGroup, demo, apiMembers, selectedIndustry, memberSearch]);
+
+  const industries = useMemo(() => {
+    if (!selectedGroup) return ["All"];
+    const base = demo ? selectedGroup.members : apiMembers;
+    const set = new Set<string>(base.map((m) => m.industry).filter(Boolean));
+    return ["All", ...Array.from(set)];
+  }, [selectedGroup, demo, apiMembers]);
+
+  function getMemberStatus(m: AttendeeProfile): "none" | "pending" | "connected" {
+    return connectionMap[m.id] ?? m.connectionStatus ?? "none";
+  }
+
+  async function handleConnect(member: AttendeeProfile) {
+    const current = getMemberStatus(member);
+    if (current !== "none") return;
+
+    setConnectionMap((prev) => ({ ...prev, [member.id]: "pending" }));
+    showToast(`Connection request sent to ${member.firstName} ${member.lastName}`);
+
+    if (!demo && selectedGroupId) {
+      try {
+        await apiClient.post(`/events/${selectedGroupId}/connections`, {
+          receiverId: member.id,
+        });
+      } catch {
+        // Keep optimistic UI in preview
+      }
+    }
+  }
 
   function getInitials(a: AttendeeProfile) {
     return `${a.firstName?.[0] ?? ""}${a.lastName?.[0] ?? ""}`.toUpperCase();
   }
 
+  // ── VIEW 2: SELECTED GROUP MEMBERS LIST ──────────────────────────────────
+  if (selectedGroup) {
+    return (
+      <div className="space-y-4">
+        {/* Back button */}
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedGroupId(null);
+            setMemberSearch("");
+            setSelectedIndustry("All");
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+          </svg>
+          Back to My Groups
+        </button>
+
+        {/* Group Hero Header */}
+        <div className="rounded-3xl vims-navy-card border border-[#E6DEC8]/25 p-5 text-white shadow-lg shadow-[#0A1628]/15">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#E6DEC8]/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#E6DEC8]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  selectedGroup.status === "LIVE" ? "bg-emerald-400 animate-pulse" : "bg-[#E6DEC8]"
+                }`}
+              />
+              {selectedGroup.status === "LIVE" ? "Live Event Group" : "Attended Group"}
+            </span>
+            <span className="text-[11px] font-semibold text-[#E6DEC8]/80">
+              {selectedGroup.dateLabel}
+            </span>
+          </div>
+
+          <h1 className="mt-3 text-lg font-extrabold leading-snug text-white">
+            {selectedGroup.name}
+          </h1>
+          <p className="mt-1 text-xs text-slate-300 flex items-center gap-1.5">
+            <svg className="h-3.5 w-3.5 text-[#E6DEC8] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+            </svg>
+            <span className="truncate">{selectedGroup.venue}</span>
+          </p>
+
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl bg-white/[0.08] border border-[#E6DEC8]/15 px-3.5 py-2.5">
+              <p className="text-lg font-extrabold text-[#E6DEC8] tabular-nums leading-none">
+                {selectedGroup.memberCount}
+              </p>
+              <p className="text-[10px] text-slate-300 uppercase tracking-wider mt-1">
+                Group Members
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/[0.08] border border-[#E6DEC8]/15 px-3.5 py-2.5">
+              <p className="text-lg font-extrabold text-[#E6DEC8] tabular-nums leading-none">
+                {selectedGroup.connectedCount}
+              </p>
+              <p className="text-[10px] text-slate-300 uppercase tracking-wider mt-1">
+                Connected
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Members */}
+        <div className="relative">
+          <svg
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#0E1F3D]/45"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 15.803a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input
+            value={memberSearch}
+            onChange={(e) => setMemberSearch(e.target.value)}
+            placeholder="Search members by name, company, role…"
+            className="w-full rounded-2xl border border-[#DFD7C4] bg-white pl-10 pr-4 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/40 focus:border-[#0E1F3D] focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
+          />
+        </div>
+
+        {/* Industry Filter Pills */}
+        {industries.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
+            {industries.map((ind) => {
+              const active = selectedIndustry === ind;
+              return (
+                <button
+                  key={ind}
+                  type="button"
+                  onClick={() => setSelectedIndustry(ind)}
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                    active
+                      ? "bg-[#0E1F3D] text-[#E6DEC8]"
+                      : "bg-white border border-[#DFD7C4] text-[#0E1F3D]/75 hover:bg-[#EFE9DC]"
+                  }`}
+                >
+                  {ind}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Members List */}
+        <div className="flex items-center justify-between pt-1">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F]">
+            Members ({groupMembers.length})
+          </p>
+          <p className="text-[11px] text-[#0E1F3D]/55">
+            Contact unlocks on mutual accept
+          </p>
+        </div>
+
+        {loadingMembers ? (
+          <div className="flex h-40 items-center justify-center">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#0E1F3D] border-t-transparent" />
+          </div>
+        ) : groupMembers.length === 0 ? (
+          <div className="rounded-3xl border border-[#E6DEC8] bg-white p-8 text-center">
+            <p className="text-sm font-bold text-[#0A1628]">No matching members</p>
+            <p className="mt-1 text-xs text-[#0E1F3D]/60">
+              Try a different search keyword or industry filter.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {groupMembers.map((m) => {
+              const status = getMemberStatus(m);
+              return (
+                <div
+                  key={m.id}
+                  className="rounded-2xl border border-[#E6DEC8] bg-white p-4 shadow-sm hover:border-[#C8B99B] transition-all"
+                >
+                  <div className="flex items-start gap-3">
+                    <Link href={`/profile/${m.id}?from=directory`} className="shrink-0">
+                      <AvatarWithStar role={m.role}>
+                        {m.profilePhotoUrl ? (
+                          <img
+                            src={m.profilePhotoUrl}
+                            alt={m.firstName}
+                            className="h-12 w-12 rounded-2xl object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="h-12 w-12 rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] flex items-center justify-center text-sm font-extrabold shrink-0">
+                            {getInitials(m)}
+                          </div>
+                        )}
+                      </AvatarWithStar>
+                    </Link>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Link
+                          href={`/profile/${m.id}?from=directory`}
+                          className="text-sm font-extrabold text-[#0A1628] hover:text-[#1B3B7A] truncate"
+                        >
+                          {m.firstName} {m.lastName}
+                        </Link>
+                        <RoleChip role={m.role} />
+                      </div>
+                      <p className="text-xs font-medium text-[#0E1F3D]/75 truncate mt-0.5">
+                        {m.designation} · {m.company}
+                      </p>
+                      <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                        <span className="rounded-md bg-[#F7F4EE] border border-[#E6DEC8] px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F]">
+                          {m.industry}
+                        </span>
+                        <span className="rounded-md bg-[#F7F4EE] px-2 py-0.5 text-[10px] font-medium text-[#0E1F3D]/65">
+                          {m.city}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Connect Button */}
+                    <div className="shrink-0">
+                      {status === "connected" ? (
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-[#0F766E]/10 border border-[#0F766E]/25 px-3 py-2 text-xs font-bold text-[#0F766E]">
+                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                          </svg>
+                          Connected
+                        </span>
+                      ) : status === "pending" ? (
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-[#EFE9DC] border border-[#DFD7C4] px-3 py-2 text-xs font-bold text-[#9A6B3F]">
+                          Requested
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleConnect(m)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#0E1F3D] px-3.5 py-2 text-xs font-bold text-[#F7F4EE] hover:bg-[#1B3B7A] active:scale-[0.98] transition-all shadow-sm"
+                        >
+                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                          </svg>
+                          Connect
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── VIEW 1: MY GROUPS (ALL ATTENDED EVENTS LIST) ─────────────────────────
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-foreground">Attendee Directory</h1>
-        <span className="text-xs text-muted-foreground">{attendees.length} people</span>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-[#0A1628]">My Groups</h1>
+          <p className="mt-0.5 text-xs text-[#0E1F3D]/65">
+            Events you&apos;ve joined — tap any group to browse &amp; connect with members
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full bg-[#0E1F3D] px-3 py-1 text-[11px] font-bold text-[#E6DEC8]">
+          {groups.length} {groups.length === 1 ? "Event" : "Events"}
+        </span>
       </div>
 
-      {/* Search */}
+      {/* Search Groups */}
       <div className="relative">
-        <svg className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#0E1F3D]/45"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
           <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 15.803a7.5 7.5 0 0010.607 10.607z" />
         </svg>
         <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, company…"
-          className="w-full rounded-xl border border-border bg-muted/40 pl-9 pr-4 py-2.5 text-sm focus:border-primary focus:outline-none dark:bg-secondary"
+          value={groupSearch}
+          onChange={(e) => setGroupSearch(e.target.value)}
+          placeholder="Search your event groups…"
+          className="w-full rounded-2xl border border-[#DFD7C4] bg-white pl-10 pr-4 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/40 focus:border-[#0E1F3D] focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10"
         />
       </div>
 
-      {loading ? (
-        <div className="flex h-48 items-center justify-center">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        </div>
-      ) : attendees.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center text-center gap-2">
-          <p className="text-3xl">👥</p>
-          <p className="text-sm font-semibold text-muted-foreground">No attendees found</p>
-          {search && <button onClick={() => setSearch("")} className="text-xs text-primary hover:underline">Clear search</button>}
+      {/* Filter Tabs */}
+      <div className="inline-flex rounded-2xl border border-[#DFD7C4] bg-[#EFE9DC] p-1 w-full">
+        {(
+          [
+            { key: "ALL", label: "All Events" },
+            { key: "LIVE", label: "Live Now" },
+            { key: "ATTENDED", label: "Past Events" },
+          ] as const
+        ).map((tab) => {
+          const active = groupFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setGroupFilter(tab.key)}
+              className={`flex-1 rounded-xl py-2 text-xs font-bold transition-all ${
+                active
+                  ? "bg-[#0E1F3D] text-[#E6DEC8] shadow-sm"
+                  : "text-[#0E1F3D]/70 hover:text-[#0A1628]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Event Group Cards */}
+      {filteredGroups.length === 0 ? (
+        <div className="rounded-3xl border border-[#E6DEC8] bg-white p-8 text-center">
+          <p className="text-sm font-bold text-[#0A1628]">No event groups found</p>
+          <p className="mt-1 text-xs text-[#0E1F3D]/60">
+            Scan an event QR code to join a new community.
+          </p>
         </div>
       ) : (
-        <div className="grid gap-3">
-          {attendees.map((a) => (
-            <Link
-              key={a.id}
-              href={`/profile/${a.id}?from=directory`}
-              className="flex items-center gap-3 rounded-2xl border border-border bg-white dark:bg-card p-3 hover:shadow-md hover:-translate-y-0.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <AvatarWithStar role={a.role}>
-                {a.profilePhotoUrl ? (
-                  <img src={a.profilePhotoUrl} alt={a.firstName} className="h-11 w-11 rounded-full object-cover shrink-0" />
-                ) : (
-                  <div className="h-11 w-11 rounded-full bg-gradient-to-br from-primary to-violet-500 flex items-center justify-center text-sm font-bold text-white shrink-0">
-                    {getInitials(a)}
-                  </div>
-                )}
-              </AvatarWithStar>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <p className="text-sm font-semibold text-foreground truncate">{a.firstName} {a.lastName}</p>
-                  <RoleChip role={a.role} />
+        <div className="space-y-3.5">
+          {filteredGroups.map((group) => {
+            const isLive = group.status === "LIVE";
+            return (
+              <button
+                key={group.id}
+                type="button"
+                onClick={() => setSelectedGroupId(group.id)}
+                className="group w-full text-left rounded-3xl border border-[#E6DEC8] bg-white p-5 shadow-sm hover:border-[#0E1F3D]/40 hover:shadow-md hover:-translate-y-0.5 transition-all"
+              >
+                {/* Top row: status + date */}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      isLive
+                        ? "bg-[#0F766E]/10 text-[#0F766E] border border-[#0F766E]/20"
+                        : "bg-[#EFE9DC] text-[#9A6B3F] border border-[#DFD7C4]"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isLive ? "bg-[#0F766E] animate-pulse" : "bg-[#9A6B3F]"
+                      }`}
+                    />
+                    {isLive ? "Live Now" : "Attended"}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#0E1F3D]/55">
+                    {group.dateLabel}
+                  </span>
                 </div>
-                <p className="text-xs text-muted-foreground truncate">{a.designation} · {a.company}</p>
-              </div>
-              <span className="shrink-0 text-[10px] text-muted-foreground bg-muted rounded-lg px-2 py-1">{a.industry}</span>
-            </Link>
-          ))}
-        </div>
-      )}
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <button onClick={() => load(page - 1, search)} disabled={page === 1}
-            className="rounded-xl border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-40 hover:bg-muted transition-colors">
-            Prev
-          </button>
-          <span className="text-xs text-muted-foreground">{page} / {totalPages}</span>
-          <button onClick={() => load(page + 1, search)} disabled={page === totalPages}
-            className="rounded-xl border border-border px-3 py-1.5 text-xs font-semibold disabled:opacity-40 hover:bg-muted transition-colors">
-            Next
-          </button>
+                {/* Title + Venue */}
+                <h2 className="mt-3 text-base font-extrabold text-[#0A1628] group-hover:text-[#1B3B7A] transition-colors leading-snug">
+                  {group.name}
+                </h2>
+                <p className="mt-1 text-xs text-[#0E1F3D]/65 flex items-center gap-1.5">
+                  <svg className="h-3.5 w-3.5 text-[#9A6B3F] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+                  </svg>
+                  <span className="truncate">{group.venue}</span>
+                </p>
+
+                {/* Divider */}
+                <div className="my-3.5 h-px bg-[#EFE9DC]" />
+
+                {/* Bottom row: avatar stack + counts + CTA */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex -space-x-2">
+                      {group.previewInitials.slice(0, 4).map((init, i) => (
+                        <div
+                          key={`${group.id}-${i}`}
+                          className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[#0E1F3D] text-[10px] font-extrabold text-[#E6DEC8]"
+                        >
+                          {init}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="text-xs text-[#0E1F3D]/70 truncate">
+                      <span className="font-extrabold text-[#0A1628] tabular-nums">
+                        {group.memberCount}
+                      </span>{" "}
+                      members ·{" "}
+                      <span className="font-bold text-[#0F766E] tabular-nums">
+                        {group.connectedCount}
+                      </span>{" "}
+                      connected
+                    </div>
+                  </div>
+
+                  <span className="inline-flex items-center gap-1 shrink-0 rounded-xl bg-[#F7F4EE] border border-[#E6DEC8] px-3 py-1.5 text-[11px] font-bold text-[#0E1F3D] group-hover:bg-[#0E1F3D] group-hover:text-[#E6DEC8] group-hover:border-[#0E1F3D] transition-colors">
+                    Members
+                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                    </svg>
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

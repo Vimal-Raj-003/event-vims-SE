@@ -157,24 +157,24 @@ export default function DashboardPage() {
                 href={`/profile/${s.attendee.id}?from=home`}
                 className="flex items-center gap-3 rounded-xl border border-border bg-white p-3 hover:border-primary/30 transition-all"
               >
-                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 text-xs font-bold text-white">
+                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-xs font-extrabold text-[#E6DEC8]">
                   {s.attendee.profilePhotoUrl ? (
-                    <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-full object-cover" />
+                    <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-xl object-cover" />
                   ) : (
                     `${s.attendee.firstName?.[0] ?? ""}${s.attendee.lastName?.[0] ?? ""}`
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground truncate">
+                  <p className="text-sm font-semibold text-foreground truncate">
                     {s.attendee.firstName} {s.attendee.lastName}
                   </p>
                   <p className="text-xs text-muted-foreground truncate">
                     {s.attendee.designation} at {s.attendee.company}
                   </p>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-                  {Math.round(s.score * 100)}%
-                </span>
+                <svg className="h-4 w-4 shrink-0 text-[#0E1F3D]/40" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
               </Link>
             ))}
           </div>
@@ -214,7 +214,7 @@ export default function DashboardPage() {
                     className="h-9 w-9 rounded-full border-2 border-white object-cover"
                   />
                 ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-indigo-300 to-purple-400 text-[10px] font-bold text-white">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#0E1F3D] text-[10px] font-bold text-[#E6DEC8]">
                     {viewer.firstName?.[0]}{viewer.lastName?.[0]}
                   </div>
                 )}

@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useAttendeeProfile } from "@/lib/hooks/use-attendee";
 import { useToast } from "@/hooks/use-toast";
+import { LiquidNavBar } from "@/components/LiquidNavBar";
 
 const TABS = [
   {
@@ -19,19 +20,20 @@ const TABS = [
   },
   {
     href: "/directory",
-    label: "Directory",
+    label: "My Groups",
     icon: (active: boolean) => (
       <svg className="h-5 w-5" fill={active ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 0 : 1.7}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
       </svg>
     ),
   },
   {
-    href: "/card",
-    label: "My Card",
+    href: "/scan",
+    label: "Scan QR",
     icon: (active: boolean) => (
-      <svg className="h-5 w-5" fill={active ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 0 : 1.7}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 2.2 : 1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 14.25h1.5v1.5h-1.5v-1.5zm3 0h3v1.5h-3v-1.5zm-3 3h3v1.5h-3v-1.5zm4.5 0h1.5v1.5H18v-1.5z" />
       </svg>
     ),
   },
@@ -45,11 +47,11 @@ const TABS = [
     ),
   },
   {
-    href: "/suggestions",
-    label: "Suggest",
+    href: "/card",
+    label: "Profile",
     icon: (active: boolean) => (
       <svg className="h-5 w-5" fill={active ? "currentColor" : "none"} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 0 : 1.7}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
       </svg>
     ),
   },
@@ -106,13 +108,24 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
       {/* Top header */}
       <header className="sticky top-0 z-50 border-b border-[#E6DEC8] bg-[#F7F4EE]/92 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-lg items-center justify-between px-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm">
+          <Link href="/home" className="flex items-center gap-2.5 min-w-0 group">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm transition-transform group-hover:scale-105">
               <span className="text-xs font-black">V</span>
             </div>
-            <span className="text-sm font-extrabold text-[#0A1628] truncate">{eventName}</span>
-            <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E] animate-pulse" />
-          </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-extrabold tracking-tight text-[#0A1628] leading-none">
+                  VIMS <span className="text-[#1B3B7A]">Events</span>
+                </span>
+                <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E] animate-pulse" />
+              </div>
+              {eventName && eventName !== "VIMS Event" && (
+                <p className="text-[10px] font-semibold text-[#9A6B3F] truncate mt-0.5 leading-none">
+                  {eventName}
+                </p>
+              )}
+            </div>
+          </Link>
           <Link
             href="/settings"
             className="rounded-xl p-2 text-[#0E1F3D]/70 hover:bg-[#EFE9DC] hover:text-[#0A1628] transition-colors"
@@ -127,35 +140,18 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
       </header>
 
       {/* Content */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-24 pt-5">
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-28 pt-5">
         {children}
       </main>
 
-      {/* Bottom nav */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#E6DEC8] bg-white/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex max-w-lg items-center">
-          {TABS.map((tab) => {
-            const active = pathname === tab.href;
-            return (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                className={`flex flex-1 flex-col items-center gap-1 px-2 py-2.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                  active ? "text-[#0E1F3D]" : "text-[#0E1F3D]/45 hover:text-[#0E1F3D]"
-                }`}
-              >
-                <span className={`relative transition-all ${active ? "scale-110" : ""}`}>
-                  {tab.icon(active)}
-                  {active && (
-                    <span className="absolute -bottom-1.5 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-[#9A6B3F]" />
-                  )}
-                </span>
-                {tab.label}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Liquid Dipped Bottom Nav */}
+      <LiquidNavBar
+        tabs={TABS}
+        activeIndex={Math.max(
+          0,
+          TABS.findIndex((t) => pathname === t.href || pathname.startsWith(`${t.href}/`)),
+        )}
+      />
 
       <Toaster />
     </div>

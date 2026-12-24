@@ -28,9 +28,9 @@ export default function CardPage() {
     <div>
       <div className="mb-5 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-foreground">My Card</h1>
+          <h1 className="text-xl font-extrabold text-foreground">My Profile</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your virtual networking card
+            Your digital business card &amp; QR
           </p>
         </div>
         <Link
