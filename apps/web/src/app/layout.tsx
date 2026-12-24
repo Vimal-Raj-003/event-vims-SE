@@ -1,18 +1,25 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { Providers } from "@/lib/query-client";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
-const inter = Inter({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-jakarta",
   display: "swap",
+});
+
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-fraunces",
+  display: "swap",
+  weight: ["500", "600", "700"],
 });
 
 export const metadata: Metadata = {
   title: {
-    default: "VIMS Events: Smart Networking for Every Event",
+    default: "VIMS Events — Smart Networking for Every Event",
     template: "%s | VIMS Events",
   },
   description:
@@ -33,7 +40,7 @@ export const metadata: Metadata = {
     locale: "en_GB",
     url: "https://vims.events",
     siteName: "VIMS Events",
-    title: "VIMS Events: Smart Networking for Every Event",
+    title: "VIMS Events — Smart Networking for Every Event",
     description:
       "Create unforgettable networking experiences with smart digital business cards and live attendee directories.",
     images: [
@@ -47,7 +54,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "VIMS Events: Smart Networking for Every Event",
+    title: "VIMS Events — Smart Networking for Every Event",
     description:
       "Create unforgettable networking experiences with smart digital business cards and live attendee directories.",
     images: ["/images/og-banner.png"],
@@ -60,7 +67,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#4F46E5",
+  themeColor: "#0E1F3D",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -73,9 +80,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
-      <body className="min-h-screen bg-background font-sans antialiased">
-        <ThemeProvider><Providers>{children}</Providers></ThemeProvider>
+    <html
+      lang="en"
+      className={`${plusJakarta.variable} ${fraunces.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="min-h-screen bg-background text-foreground font-sans antialiased">
+        <ThemeProvider>
+          <Providers>{children}</Providers>
+        </ThemeProvider>
       </body>
     </html>
   );

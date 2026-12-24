@@ -70,22 +70,22 @@ export default function DashboardPage() {
       </div>
 
       {/* Networking Score */}
-      <div className="mb-5 rounded-2xl border border-border bg-gradient-to-br from-indigo-50 to-purple-50 p-5">
+      <div className="mb-5 rounded-3xl vims-navy-card border border-[#E6DEC8]/20 p-5 text-white shadow-lg shadow-[#0A1628]/15">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Networking Score</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-3xl font-black text-foreground">{a.networkingScore}</span>
-              <span className="text-sm text-muted-foreground">/ 100</span>
+            <p className="text-[10px] font-bold text-[#E6DEC8]/80 uppercase tracking-[0.18em]">Networking Score</p>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-4xl font-extrabold text-white tabular-nums">{a.networkingScore}</span>
+              <span className="text-sm text-[#E6DEC8]/70">/ 100</span>
             </div>
           </div>
           <div className="flex flex-col items-center">
             <div className="relative flex h-20 w-20 items-center justify-center">
               <svg className="h-20 w-20 -rotate-90" viewBox="0 0 36 36">
-                <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-indigo-100" strokeWidth="2.5" />
+                <circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(230,222,200,0.2)" strokeWidth="2.5" />
                 <circle
                   cx="18" cy="18" r="15.5" fill="none"
-                  className="stroke-primary"
+                  stroke="#E6DEC8"
                   strokeWidth="2.5"
                   strokeDasharray={`${a.networkingScore} 100`}
                   strokeLinecap="round"
@@ -157,24 +157,24 @@ export default function DashboardPage() {
                 href={`/profile/${s.attendee.id}?from=home`}
                 className="flex items-center gap-3 rounded-xl border border-border bg-white p-3 hover:border-primary/30 transition-all"
               >
-                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 text-xs font-bold text-white">
+                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-xs font-extrabold text-[#E6DEC8]">
                   {s.attendee.profilePhotoUrl ? (
-                    <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-full object-cover" />
+                    <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-xl object-cover" />
                   ) : (
                     `${s.attendee.firstName?.[0] ?? ""}${s.attendee.lastName?.[0] ?? ""}`
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground truncate">
+                  <p className="text-sm font-semibold text-foreground truncate">
                     {s.attendee.firstName} {s.attendee.lastName}
                   </p>
                   <p className="text-xs text-muted-foreground truncate">
                     {s.attendee.designation} at {s.attendee.company}
                   </p>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-                  {Math.round(s.score * 100)}%
-                </span>
+                <svg className="h-4 w-4 shrink-0 text-[#0E1F3D]/40" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
               </Link>
             ))}
           </div>
@@ -214,7 +214,7 @@ export default function DashboardPage() {
                     className="h-9 w-9 rounded-full border-2 border-white object-cover"
                   />
                 ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-indigo-300 to-purple-400 text-[10px] font-bold text-white">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#0E1F3D] text-[10px] font-bold text-[#E6DEC8]">
                     {viewer.firstName?.[0]}{viewer.lastName?.[0]}
                   </div>
                 )}

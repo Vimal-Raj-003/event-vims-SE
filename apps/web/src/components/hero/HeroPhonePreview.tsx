@@ -111,10 +111,10 @@ export function HeroPhonePreview() {
               className="relative overflow-hidden rounded-[36px]"
               style={{
                 background:
-                  "linear-gradient(165deg, #1e1b4b 0%, #312e81 45%, #4c1d95 100%)",
+                  "linear-gradient(165deg, #071122 0%, #0E1F3D 50%, #1B3B7A 100%)",
                 minHeight: 460,
                 boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,0.08), inset 0 0 30px rgba(0,0,0,0.4)",
+                  "inset 0 1px 0 rgba(230,222,200,0.12), inset 0 0 30px rgba(0,0,0,0.45)",
               }}
             >
               {/* Wallpaper subtle radial */}

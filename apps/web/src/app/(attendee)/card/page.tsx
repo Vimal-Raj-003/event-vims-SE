@@ -28,9 +28,9 @@ export default function CardPage() {
     <div>
       <div className="mb-5 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-foreground">My Card</h1>
+          <h1 className="text-xl font-extrabold text-foreground">My Profile</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your virtual networking card
+            Your digital business card &amp; QR
           </p>
         </div>
         <Link
@@ -66,7 +66,7 @@ export default function CardPage() {
       {/* Share Button */}
       <button
         onClick={() => setShareOpen(true)}
-        className="mt-5 w-full rounded-xl bg-gradient-to-r from-primary to-indigo-500 py-3.5 text-sm font-semibold text-white shadow-lg shadow-primary/30 hover:opacity-90 transition-all"
+        className="mt-5 w-full btn-navy py-3.5 text-sm font-bold shadow-lg shadow-[#0A1628]/20"
       >
         Share My Card
       </button>

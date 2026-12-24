@@ -23,94 +23,101 @@ interface GlassCardProps {
 }
 
 export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
-  ({
-    firstName,
-    lastName,
-    designation,
-    company,
-    industry,
-    services,
-    city,
-    phone,
-    email,
-    profilePhotoUrl,
-    companyLogoUrl,
-    profileViewCount = 0,
-    cardShareCount = 0,
-    qrScanCount = 0,
-    attendeeId,
-  }, ref) => {
+  (
+    {
+      firstName,
+      lastName,
+      designation,
+      company,
+      industry,
+      services,
+      city,
+      phone,
+      email,
+      profilePhotoUrl,
+      companyLogoUrl,
+      profileViewCount = 0,
+      cardShareCount = 0,
+      qrScanCount = 0,
+      attendeeId,
+    },
+    ref,
+  ) => {
     const profileUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/profile/${attendeeId}`;
     const initials = `${firstName?.[0] ?? ""}${lastName?.[0] ?? ""}`.toUpperCase();
 
     return (
       <motion.div
         ref={ref}
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={{ opacity: 0, scale: 0.96, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 200, damping: 25 }}
-        className="relative overflow-hidden rounded-2xl"
+        className="relative overflow-hidden rounded-3xl shadow-xl shadow-[#0A1628]/20 border border-[#E6DEC8]/25"
       >
-        {/* Gradient background */}
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500" />
+        {/* Editorial Midnight Navy gradient */}
+        <div className="absolute inset-0 vims-navy-card" />
 
-        {/* Animated mesh overlay */}
-        <div className="absolute inset-0 opacity-20"
+        {/* Subtle warm sand highlight */}
+        <div
+          className="absolute inset-0 opacity-25 pointer-events-none"
           style={{
-            backgroundImage: `radial-gradient(at 40% 20%, rgba(255,255,255,0.3) 0px, transparent 50%),
-              radial-gradient(at 80% 0%, rgba(255,255,255,0.15) 0px, transparent 50%),
-              radial-gradient(at 0% 50%, rgba(255,255,255,0.1) 0px, transparent 50%)`,
+            backgroundImage: `radial-gradient(at 85% 10%, rgba(230,222,200,0.35) 0px, transparent 50%),
+              radial-gradient(at 10% 90%, rgba(154,107,63,0.22) 0px, transparent 50%)`,
           }}
         />
 
         {/* Card content */}
-        <div className="relative z-10 backdrop-blur-sm bg-white/10 border border-white/20 p-6">
+        <div className="relative z-10 p-6">
           {/* Top row: Photo + Info */}
           <div className="flex items-start gap-4">
-            {/* Avatar */}
             <div className="relative flex-shrink-0">
-              <div className="h-16 w-16 rounded-full bg-gradient-to-br from-white/40 to-white/10 p-[2px] shadow-lg">
+              <div className="h-16 w-16 rounded-2xl bg-[#E6DEC8]/25 p-[2px] shadow-lg">
                 {profilePhotoUrl ? (
                   <img
                     src={profilePhotoUrl}
                     alt={`${firstName} ${lastName}`}
-                    className="h-full w-full rounded-full object-cover"
+                    className="h-full w-full rounded-[14px] object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center rounded-full bg-white/20 text-lg font-bold text-white">
+                  <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-[#E6DEC8] text-lg font-extrabold text-[#0A1628]">
                     {initials}
                   </div>
                 )}
               </div>
-              {/* Online indicator */}
-              <div className="absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-white/30 bg-emerald-400 shadow-sm" />
+              <div className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#0E1F3D] bg-emerald-400" />
             </div>
 
-            {/* Name & Title */}
             <div className="min-w-0 flex-1">
-              <h3 className="text-lg font-bold text-white truncate">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E6DEC8]/75 mb-0.5">
+                VIMS Verified Card
+              </p>
+              <h3 className="text-lg font-extrabold text-white truncate">
                 {firstName} {lastName}
               </h3>
-              <p className="text-sm font-medium text-white/80 truncate">
+              <p className="text-sm font-medium text-[#E6DEC8] truncate">
                 {designation}
               </p>
               <div className="mt-1 flex items-center gap-1.5">
                 {companyLogoUrl && (
                   <img src={companyLogoUrl} alt={company} className="h-3.5 w-3.5 rounded-sm" />
                 )}
-                <span className="text-xs text-white/60 truncate">{company}</span>
+                <span className="text-xs text-slate-300 truncate">{company}</span>
               </div>
             </div>
           </div>
 
           {/* Industry & City */}
-          <div className="mt-4 flex items-center gap-2">
-            <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/90 uppercase tracking-wider backdrop-blur-sm">
-              {industry}
-            </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-medium text-white/70 backdrop-blur-sm">
-              {city}
-            </span>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {industry && (
+              <span className="rounded-full bg-[#E6DEC8]/15 border border-[#E6DEC8]/25 px-2.5 py-0.5 text-[10px] font-bold text-[#E6DEC8] uppercase tracking-wider">
+                {industry}
+              </span>
+            )}
+            {city && (
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-medium text-slate-200">
+                {city}
+              </span>
+            )}
           </div>
 
           {/* Services */}
@@ -119,13 +126,13 @@ export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
               {services.slice(0, 4).map((svc) => (
                 <span
                   key={svc}
-                  className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70"
+                  className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-200"
                 >
                   {svc}
                 </span>
               ))}
               {services.length > 4 && (
-                <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/50">
+                <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-300">
                   +{services.length - 4} more
                 </span>
               )}
@@ -133,52 +140,50 @@ export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
           )}
 
           {/* Divider */}
-          <div className="my-4 h-px bg-white/10" />
+          <div className="my-4 h-px bg-[#E6DEC8]/15" />
 
           {/* QR + Contact Row */}
-          <div className="flex items-end justify-between">
-            {/* Contact info */}
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-white/60">
-                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+          <div className="flex items-end justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center gap-2 text-slate-200">
+                <svg className="h-3.5 w-3.5 shrink-0 text-[#E6DEC8]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
                 </svg>
                 <span className="text-[11px] truncate">{email}</span>
               </div>
-              <div className="flex items-center gap-2 text-white/60">
-                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <div className="flex items-center gap-2 text-slate-200">
+                <svg className="h-3.5 w-3.5 shrink-0 text-[#E6DEC8]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
                 </svg>
                 <span className="text-[11px]">{phone}</span>
               </div>
             </div>
 
-            {/* QR Code */}
-            <div className="rounded-lg bg-white p-1.5 shadow-lg">
+            <div className="rounded-xl bg-white p-1.5 shadow-lg shrink-0">
               <QRCodeSVG
                 value={profileUrl}
                 size={64}
                 level="H"
                 bgColor="#ffffff"
-                fgColor="#4F46E5"
+                fgColor="#0E1F3D"
                 imageSettings={undefined}
               />
             </div>
           </div>
 
           {/* Stats */}
-          <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-white/5 p-2.5 backdrop-blur-sm">
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/[0.07] border border-[#E6DEC8]/15 p-2.5">
             <div className="text-center">
-              <p className="text-sm font-bold text-white">{profileViewCount}</p>
-              <p className="text-[9px] text-white/50 uppercase tracking-wider">Views</p>
+              <p className="text-sm font-extrabold text-[#E6DEC8] tabular-nums">{profileViewCount}</p>
+              <p className="text-[9px] text-slate-300 uppercase tracking-wider">Views</p>
             </div>
-            <div className="text-center border-x border-white/10">
-              <p className="text-sm font-bold text-white">{cardShareCount}</p>
-              <p className="text-[9px] text-white/50 uppercase tracking-wider">Shared</p>
+            <div className="text-center border-x border-[#E6DEC8]/15">
+              <p className="text-sm font-extrabold text-[#E6DEC8] tabular-nums">{cardShareCount}</p>
+              <p className="text-[9px] text-slate-300 uppercase tracking-wider">Shared</p>
             </div>
             <div className="text-center">
-              <p className="text-sm font-bold text-white">{qrScanCount}</p>
-              <p className="text-[9px] text-white/50 uppercase tracking-wider">Scans</p>
+              <p className="text-sm font-extrabold text-[#E6DEC8] tabular-nums">{qrScanCount}</p>
+              <p className="text-[9px] text-slate-300 uppercase tracking-wider">Scans</p>
             </div>
           </div>
         </div>

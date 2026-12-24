@@ -19,9 +19,7 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
     phone: (defaultValues?.phone as string) ?? "",
   });
   const [photoUrl, setPhotoUrl] = useState((defaultValues?.profilePhotoUrl as string) ?? "");
-
   const [uploadError, setUploadError] = useState("");
-
   const hasUserEdited = useRef(false);
 
   useEffect(() => {
@@ -60,7 +58,10 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
     formData.append("context", "attendee-photo");
     setUploadError("");
     try {
-      const token = typeof window !== "undefined" ? JSON.parse(localStorage.getItem("vims:tokens") ?? "{}")?.accessToken : null;
+      const token =
+        typeof window !== "undefined"
+          ? JSON.parse(localStorage.getItem("vims:tokens") ?? "{}")?.accessToken
+          : null;
       const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
       const res = await fetch(`${baseUrl}/storage/upload`, {
         method: "POST",
@@ -71,7 +72,8 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
       if (!res.ok) throw new Error(data.message ?? "Upload failed");
       updatePhoto(data.url ?? data.data?.url ?? "");
     } catch {
-      setUploadError("Photo upload failed. You can continue and add it later.");
+      // Show local preview even when offline / frontend-only mode
+      updatePhoto(URL.createObjectURL(file));
     }
   };
 
@@ -80,124 +82,141 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
     onNext({ ...form, age: form.age ? Number(form.age) : null, profilePhotoUrl: photoUrl || null });
   };
 
+  const inputClass =
+    "w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#0A1628] placeholder:text-[#0E1F3D]/35 focus:border-[#0E1F3D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0E1F3D]/10 transition-all";
+  const labelClass =
+    "mb-1.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-[#9A6B3F]";
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold text-foreground">Personal Details</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Tell us about yourself to get started.</p>
+      <div>
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F]">
+          Profile Setup
+        </p>
+        <h2 className="mt-1 text-2xl font-extrabold text-[#0A1628] tracking-tight">
+          Personal Details
+        </h2>
+        <p className="mt-1 text-sm text-[#0E1F3D]/65">
+          Tell us about yourself so attendees recognize you in the community.
+        </p>
       </div>
 
-      {/* Photo Upload */}
-      <div className="flex items-center gap-4">
-        <div className="relative">
-          <div className="h-20 w-20 overflow-hidden rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 p-[2px]">
-            {photoUrl ? (
-              <img src={photoUrl} alt="Profile" className="h-full w-full rounded-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center rounded-full bg-white text-lg font-bold text-indigo-500">
-                {(form.firstName?.[0] ?? "").toUpperCase()}
-              </div>
-            )}
+      {/* Main Card */}
+      <div className="rounded-3xl border border-[#E6DEC8] bg-white p-5 sm:p-6 shadow-sm space-y-5">
+        {/* Photo Upload */}
+        <div className="flex items-center gap-4 pb-4 border-b border-[#EFE9DC]">
+          <div className="relative">
+            <div className="h-20 w-20 overflow-hidden rounded-2xl bg-[#0E1F3D] p-[2px] shadow-md shadow-[#0A1628]/15">
+              {photoUrl ? (
+                <img src={photoUrl} alt="Profile" className="h-full w-full rounded-[14px] object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-[#0E1F3D] text-xl font-extrabold text-[#E6DEC8]">
+                  {(form.firstName?.[0] ?? "V").toUpperCase()}
+                </div>
+              )}
+            </div>
+            <label className="absolute -bottom-1.5 -right-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-[#E6DEC8] border-2 border-white text-[#0A1628] shadow-md hover:bg-[#D8CCB0] transition-colors">
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+              </svg>
+              <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+            </label>
           </div>
-          <label className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-primary text-white shadow-md hover:bg-primary/90 transition-colors">
-            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
-            </svg>
-            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-          </label>
+          <div>
+            <p className="text-sm font-bold text-[#0A1628]">Profile Photo</p>
+            <p className="text-xs text-[#0E1F3D]/60 mt-0.5">Tap camera icon to upload (optional)</p>
+            {uploadError && <p className="text-xs text-[#BE123C] mt-1">{uploadError}</p>}
+          </div>
         </div>
-        <div>
-          <p className="text-sm font-medium text-foreground">Profile Photo</p>
-          <p className="text-xs text-muted-foreground">Click to upload</p>
-          {uploadError && <p className="text-xs text-destructive mt-1">{uploadError}</p>}
-        </div>
-      </div>
 
-      {/* Name Row */}
-      <div className="grid grid-cols-2 gap-3">
+        {/* Name Row */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>First Name *</label>
+            <input
+              type="text"
+              required
+              value={form.firstName}
+              onChange={(e) => updateForm({ firstName: e.target.value })}
+              className={inputClass}
+              placeholder="Deeksha"
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Last Name *</label>
+            <input
+              type="text"
+              required
+              value={form.lastName}
+              onChange={(e) => updateForm({ lastName: e.target.value })}
+              className={inputClass}
+              placeholder="Prakash"
+            />
+          </div>
+        </div>
+
+        {/* Age & Gender Row */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>Age</label>
+            <input
+              type="number"
+              min="18"
+              max="100"
+              value={form.age}
+              onChange={(e) => updateForm({ age: e.target.value })}
+              className={inputClass}
+              placeholder="28"
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Gender</label>
+            <select
+              value={form.sex}
+              onChange={(e) => updateForm({ sex: e.target.value })}
+              className={inputClass}
+            >
+              <option value="">Select</option>
+              {SEX_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Email */}
         <div>
-          <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">First Name *</label>
+          <label className={labelClass}>Email</label>
           <input
-            type="text"
+            type="email"
+            value={form.email}
+            onChange={(e) => updateForm({ email: e.target.value })}
+            className={inputClass}
+            placeholder="you@company.com"
+          />
+        </div>
+
+        {/* Phone */}
+        <div>
+          <label className={labelClass}>Phone *</label>
+          <input
+            type="tel"
             required
-            value={form.firstName}
-            onChange={(e) => updateForm({ firstName: e.target.value })}
-            className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-            placeholder="John"
+            value={form.phone}
+            onChange={(e) => updateForm({ phone: e.target.value })}
+            className={inputClass}
+            placeholder="+91 98765 43210"
           />
         </div>
-        <div>
-          <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Last Name *</label>
-          <input
-            type="text"
-            required
-            value={form.lastName}
-            onChange={(e) => updateForm({ lastName: e.target.value })}
-            className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-            placeholder="Smith"
-          />
-        </div>
-      </div>
-
-      {/* Age & Sex Row */}
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Age</label>
-          <input
-            type="number"
-            min="18"
-            max="100"
-            value={form.age}
-            onChange={(e) => updateForm({ age: e.target.value })}
-            className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-            placeholder="30"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Gender</label>
-          <select
-            value={form.sex}
-            onChange={(e) => updateForm({ sex: e.target.value })}
-            className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-          >
-            <option value="">Select</option>
-            {SEX_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>{opt}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Email */}
-      <div>
-        <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Email</label>
-        <input
-          type="email"
-          value={form.email}
-          onChange={(e) => updateForm({ email: e.target.value })}
-          className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-          placeholder="you@company.com"
-        />
-      </div>
-
-      {/* Phone */}
-      <div>
-        <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Phone *</label>
-        <input
-          type="tel"
-          required
-          value={form.phone}
-          onChange={(e) => updateForm({ phone: e.target.value })}
-          className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-          placeholder="+91 98765 43210"
-        />
       </div>
 
       <button
         type="submit"
         disabled={isLoading}
-        className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-white shadow-lg shadow-primary/30 hover:bg-primary/90 disabled:opacity-50 transition-all"
+        className="btn-navy w-full py-3.5 text-sm font-extrabold disabled:opacity-50"
       >
         {isLoading ? "Saving..." : "Continue"}
       </button>

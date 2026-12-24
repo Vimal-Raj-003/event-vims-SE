@@ -27,12 +27,11 @@ interface SuggestionCardProps {
   reasons: string[];
 }
 
-export function SuggestionCard({ attendee, score, reasons }: SuggestionCardProps) {
+export function SuggestionCard({ attendee, reasons }: SuggestionCardProps) {
   const { activeEventId } = useAuthStore();
   const [connecting, setConnecting] = useState(false);
   const [sent, setSent] = useState(false);
   const initials = `${attendee.firstName?.[0] ?? ""}${attendee.lastName?.[0] ?? ""}`.toUpperCase();
-  const matchPercent = Math.round(score * 100);
 
   const handleConnect = async () => {
     if (!activeEventId || sent) return;
@@ -60,17 +59,13 @@ export function SuggestionCard({ attendee, score, reasons }: SuggestionCardProps
               <img
                 src={attendee.profilePhotoUrl}
                 alt={`${attendee.firstName} ${attendee.lastName}`}
-                className="h-12 w-12 rounded-full object-cover"
+                className="h-12 w-12 rounded-2xl object-cover"
               />
             ) : (
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 text-sm font-bold text-white">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0E1F3D] text-sm font-extrabold text-[#E6DEC8]">
                 {initials}
               </div>
             )}
-            {/* Match badge */}
-            <div className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white shadow-md">
-              {matchPercent}
-            </div>
           </div>
         </Link>
 
