@@ -43,12 +43,12 @@ export class OcrService {
       throw new BadRequestException('Visiting card image is required');
     }
 
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.mimetype)) {
+    const resolvedMime = this.detectImageMime(file.buffer, file.mimetype, file.originalname);
+    if (!resolvedMime) {
       throw new BadRequestException('Only JPEG, PNG, or WebP images are supported');
     }
 
-    const ext = file.mimetype === 'image/png' ? 'png' : file.mimetype === 'image/webp' ? 'webp' : 'jpg';
+    const ext = resolvedMime === 'image/png' ? 'png' : resolvedMime === 'image/webp' ? 'webp' : 'jpg';
     const tmpPath = path.join(os.tmpdir(), `vims-card-${crypto.randomBytes(8).toString('hex')}.${ext}`);
 
     try {
@@ -57,7 +57,7 @@ export class OcrService {
 
       // Stage 2: Trigger AI Vision fallback ONLY if OCR could not cleanly extract the card
       if (ocrResult.needsAiFallback) {
-        const aiResult = await this.tryAiVisionFallback(file.buffer, file.mimetype, ocrResult);
+        const aiResult = await this.tryAiVisionFallback(file.buffer, resolvedMime, ocrResult);
         if (aiResult) {
           return aiResult;
         }
@@ -68,6 +68,40 @@ export class OcrService {
       // DPDP privacy-first: never keep raw visiting card photos on disk
       await fs.unlink(tmpPath).catch(() => {});
     }
+  }
+
+  private detectImageMime(buffer: Buffer, mimetype?: string, originalname?: string): string | null {
+    // Check magic bytes first (handles Flutter/Dart sending application/octet-stream)
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    ) {
+      return 'image/png';
+    }
+    if (
+      buffer.length >= 12 &&
+      buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (mimetype && allowed.includes(mimetype.toLowerCase())) {
+      return mimetype.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimetype.toLowerCase();
+    }
+
+    const lower = (originalname ?? '').toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return null;
   }
 
   private async runLocalRapidOcr(imagePath: string): Promise<ScanCardResponse> {
