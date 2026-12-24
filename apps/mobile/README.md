@@ -1,21 +1,16 @@
-# VIMS Events — Mobile App (`apps/mobile`)
+# VIMS Events — Flutter Mobile App (`apps/mobile`) + Rust Backend (`apps/api-rust`)
 
-React Native (Expo + TypeScript) mobile frontend for VIMS Events, styled with the light sky-blue card aesthetic and connected to the same `apps/api` backend.
-
-## Quick Start (Preview on Phone via Expo Go)
-
-```bash
-cd apps/mobile
-npm install
-npx expo start --tunnel
+## Run Rust Backend (`apps/api-rust`)
+```powershell
+cd apps/api-rust
+cargo run
+# Runs on http://127.0.0.1:4001/api/v1 (connects to PostgreSQL event_vims_se)
 ```
 
-1. Install **Expo Go** from Google Play Store / Apple App Store.
-2. Scan the QR code shown in your terminal.
-3. Open the **Settings** tab in the app and set your **Backend Server URL** (e.g. your Cloudflare Tunnel `https://.../api/v1` or `https://se.vimsenterprise.com/api/v1`).
-
-## Screens Included
-- **Home:** Greeting header, Live Event card, Profile Status card, primary `Scan Event QR / Visiting Card` CTA, `Who do you want to connect?`, Today's Event Summary.
-- **Scan:** Camera / Gallery Visiting Card scan (`POST /api/v1/ocr/scan-card` RapidOCR + AI fallback) → Auto-filled form + Profile Completeness % → `Who do you want to connect?` with default-checked `Connect to all [Category]` + Top Rated search.
-- **Network:** Event-isolated community feed with search, category filter, `⭐ Top Rated` badges, and Connect requests.
-- **Settings:** Digital Visiting Card preview, Backend Server URL switcher, Sign Out.
+## Run Flutter Mobile App (`apps/mobile`)
+```powershell
+cd apps/mobile
+flutter pub get
+flutter run
+```
+Set your **Rust Backend API URL** inside the app's **Settings** tab.
