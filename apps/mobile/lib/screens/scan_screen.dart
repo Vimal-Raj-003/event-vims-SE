@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
@@ -74,7 +73,8 @@ class _ScanScreenState extends State<ScanScreen> {
 
     setState(() => _scanning = true);
     try {
-      final res = await ApiService.scanVisitingCard(File(picked.path));
+      final bytes = await picked.readAsBytes();
+      final res = await ApiService.scanVisitingCardBytes(bytes, picked.name);
       if (!mounted) return;
       setState(() {
         if (res.fields.firstName.isNotEmpty) _firstNameCtrl.text = res.fields.firstName;

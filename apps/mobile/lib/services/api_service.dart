@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -157,7 +157,7 @@ class MobileSession {
 class ApiService {
   static const _apiUrlKey = 'vims_rust_api_url';
   static const _sessionKey = 'vims_mobile_session';
-  static const defaultApiUrl = 'https://se.vimsenterprise.com/api/v1';
+  static const defaultApiUrl = 'http://localhost:4000/api/v1';
 
   static Future<String> getApiUrl() async {
     final prefs = await SharedPreferences.getInstance();
@@ -191,11 +191,11 @@ class ApiService {
     await prefs.remove(_sessionKey);
   }
 
-  /// Calls Rust Axum `POST /api/v1/ocr/scan-card` (RapidOCR + OpenCV + AI fallback)
-  static Future<OcrScanResult> scanVisitingCard(File imageFile) async {
+  /// Calls `POST /api/v1/ocr/scan-card` (works on Android, iOS, and Web)
+  static Future<OcrScanResult> scanVisitingCardBytes(Uint8List bytes, String filename) async {
     final baseUrl = await getApiUrl();
     final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/ocr/scan-card'));
-    req.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+    req.files.add(http.MultipartFile.fromBytes('image', bytes, filename: filename));
     final streamed = await req.send();
     final body = await streamed.stream.bytesToString();
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {

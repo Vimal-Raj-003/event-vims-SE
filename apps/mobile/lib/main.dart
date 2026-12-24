@@ -77,22 +77,30 @@ class _MainShellState extends State<_MainShell> {
     ];
 
     return Scaffold(
-      body: SafeArea(child: pages[_tab]),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.card,
-          border: Border(top: BorderSide(color: AppColors.border)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              _navBtn(0, Icons.home_rounded, 'Home'),
-              _navBtn(1, Icons.groups_rounded, 'Network'),
-              _navBtn(2, Icons.qr_code_scanner_rounded, 'Scan'),
-              _navBtn(3, Icons.settings_rounded, 'Settings'),
-            ],
+      backgroundColor: const Color(0xFFE8F0FE),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
+          child: Scaffold(
+            body: SafeArea(child: pages[_tab]),
+            bottomNavigationBar: Container(
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    _navBtn(0, Icons.home_rounded, 'Home'),
+                    _navBtn(1, Icons.groups_rounded, 'Network'),
+                    _navBtn(2, Icons.qr_code_scanner_rounded, 'Scan'),
+                    _navBtn(3, Icons.settings_rounded, 'Settings'),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
