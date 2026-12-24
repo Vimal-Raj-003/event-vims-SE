@@ -1,4 +1,4 @@
-import { Controller, Get, Header, NotFoundException, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { PrismaService } from '../prisma/prisma.service';
@@ -221,5 +221,93 @@ export class PublicController {
       organisation: e.organiser?.organisation ?? '',
       bucket: bucketFor(e.startAt, e.endAt, now),
     }));
+  }
+
+  @Get('events/:eventId/preview-attendees')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ medium: { limit: 60, ttl: 10_000 } })
+  @ApiOperation({
+    summary:
+      'Event-scoped public attendee preview (name, role, company, industry, profile completeness) sorted by Top Rated (100% completed first). Never leaks phone/email/address.',
+  })
+  async previewAttendees(
+    @Param('eventId') eventId: string,
+    @Query('category') category?: string,
+    @Query('search') search?: string,
+  ) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, status: true },
+    });
+    if (!event || event.status === 'DELETED') {
+      throw new NotFoundException('Event not found');
+    }
+
+    const attendees = await this.prisma.attendee.findMany({
+      where: {
+        eventId,
+        isPaused: false,
+        firstName: { not: '' },
+        ...(category && category !== 'All'
+          ? {
+              OR: [
+                { industry: { contains: category, mode: 'insensitive' } },
+                { designation: { contains: category, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+        ...(search && search.trim()
+          ? {
+              OR: [
+                { firstName: { contains: search.trim(), mode: 'insensitive' } },
+                { lastName: { contains: search.trim(), mode: 'insensitive' } },
+                { company: { contains: search.trim(), mode: 'insensitive' } },
+                { designation: { contains: search.trim(), mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        designation: true,
+        company: true,
+        industry: true,
+        city: true,
+        phone: true,
+        address: true,
+        websiteUrl: true,
+        profileCompleted: true,
+      },
+      take: 60,
+    });
+
+    return attendees
+      .map((a) => {
+        const fields = [
+          a.firstName,
+          a.lastName,
+          a.designation,
+          a.company,
+          a.industry,
+          a.city,
+          a.phone,
+          a.address || a.websiteUrl,
+        ];
+        const filled = fields.filter((v) => v && String(v).trim().length > 0).length;
+        const completeness = Math.round((filled / fields.length) * 100);
+        return {
+          id: a.id,
+          name: `${a.firstName} ${a.lastName}`.trim(),
+          designation: a.designation,
+          company: a.company,
+          industry: a.industry,
+          city: a.city,
+          completeness,
+          isTopRated: completeness >= 85 || a.profileCompleted,
+        };
+      })
+      .sort((a, b) => b.completeness - a.completeness);
   }
 }

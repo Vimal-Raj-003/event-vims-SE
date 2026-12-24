@@ -33,3 +33,5 @@ apps/api/uploads/
 
 # Local PostgreSQL cluster data
 .pgdata/
+.tools/
+**/.ocr-venv/

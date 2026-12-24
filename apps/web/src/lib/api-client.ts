@@ -1,6 +1,18 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+function resolveApiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window !== "undefined") {
+    const h = window.location.hostname;
+    // When accessed from phone via HTTPS tunnel or LAN IP, use same-origin Next.js proxy
+    if (h !== "localhost" && h !== "127.0.0.1") {
+      return "/api/v1";
+    }
+  }
+  return "http://localhost:4000/api/v1";
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 interface TokenPayload {
   accessToken: string;

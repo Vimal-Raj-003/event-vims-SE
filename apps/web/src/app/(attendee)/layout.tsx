@@ -68,12 +68,27 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
   const apiProfileCompleted = profileWithMeta?.profileCompleted;
 
   useEffect(() => {
-    const auth = localStorage.getItem("vims:auth");
+    // Public event QR landing page doesn't require an attendee session
+    if (pathname.startsWith("/e/")) return;
+
+    const authRaw = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
-    if (!auth && !tokens) {
+    if (!authRaw && !tokens) {
+      router.replace("/auth/attendee/login");
+      return;
+    }
+
+    // If the browser currently holds a super-admin or organiser session, redirect to attendee login
+    try {
+      const parsed = authRaw ? JSON.parse(authRaw) : null;
+      const role = parsed?.state?.user?.role;
+      if (role && role !== "attendee") {
+        router.replace("/auth/attendee/login");
+      }
+    } catch {
       router.replace("/auth/attendee/login");
     }
-  }, [router]);
+  }, [pathname, router]);
 
   // Sync API profileCompleted into the auth store (source of truth for guard).
   useEffect(() => {

@@ -15,6 +15,7 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
     lastName: (defaultValues?.lastName as string) ?? "",
     age: (defaultValues?.age as string) ?? "",
     sex: (defaultValues?.sex as string) ?? "",
+    email: (defaultValues?.email as string) ?? "",
     phone: (defaultValues?.phone as string) ?? "",
   });
   const [photoUrl, setPhotoUrl] = useState((defaultValues?.profilePhotoUrl as string) ?? "");
@@ -31,6 +32,7 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
       lastName: (defaultValues.lastName as string) ?? "",
       age: (defaultValues.age as string) ?? "",
       sex: (defaultValues.sex as string) ?? "",
+      email: (defaultValues.email as string) ?? "",
       phone: (defaultValues.phone as string) ?? "",
     });
     setPhotoUrl((defaultValues.profilePhotoUrl as string) ?? "");
@@ -167,14 +169,15 @@ export function StepPersonal({ defaultValues, onNext, isLoading }: StepPersonalP
         </div>
       </div>
 
-      {/* Email (readonly) */}
+      {/* Email */}
       <div>
         <label className="mb-1.5 block text-xs font-semibold text-muted-foreground uppercase tracking-wider">Email</label>
         <input
           type="email"
-          readOnly
-          value={(defaultValues?.email as string) ?? ""}
-          className="w-full rounded-xl border border-border bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground cursor-not-allowed"
+          value={form.email}
+          onChange={(e) => updateForm({ email: e.target.value })}
+          className="w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
+          placeholder="you@company.com"
         />
       </div>
 

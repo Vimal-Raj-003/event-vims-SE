@@ -559,6 +559,157 @@ export class AuthService {
     };
   }
 
+  async quickOnboardAttendee(dto: {
+    eventId: string;
+    email: string;
+    firstName: string;
+    lastName?: string;
+    phone?: string;
+    designation?: string;
+    company?: string;
+    industry?: string;
+    businessType?: string;
+    city?: string;
+    address?: string;
+    websiteUrl?: string;
+    targetCategory?: string;
+    connectToAllCategory?: boolean;
+    selectedAttendeeIds?: string[];
+  }) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: dto.eventId },
+      select: { id: true, name: true, status: true },
+    });
+
+    if (!event || event.status === 'DELETED') {
+      throw new BadRequestException('Event not found or no longer active');
+    }
+
+    const normalizedEmail = dto.email.toLowerCase().trim();
+    const now = new Date();
+    const interestedIn = dto.targetCategory ? [dto.targetCategory] : [];
+
+    const attendee = await this.prisma.attendee.upsert({
+      where: {
+        eventId_email: {
+          eventId: dto.eventId,
+          email: normalizedEmail,
+        },
+      },
+      update: {
+        firstName: dto.firstName.trim(),
+        lastName: (dto.lastName ?? '').trim(),
+        phone: (dto.phone ?? '').trim(),
+        designation: (dto.designation ?? '').trim(),
+        company: (dto.company ?? '').trim(),
+        industry: (dto.industry ?? '').trim(),
+        businessType: (dto.businessType ?? 'Business').trim(),
+        city: (dto.city ?? '').trim(),
+        address: dto.address?.trim() || null,
+        websiteUrl: dto.websiteUrl?.trim() || null,
+        interestedIn,
+        consentGiven: true,
+        consentedAt: now,
+        profileCompleted: true,
+        profileCompletedAt: now,
+        lastActiveAt: now,
+      },
+      create: {
+        eventId: dto.eventId,
+        email: normalizedEmail,
+        firstName: dto.firstName.trim(),
+        lastName: (dto.lastName ?? '').trim(),
+        phone: (dto.phone ?? '').trim(),
+        designation: (dto.designation ?? '').trim(),
+        company: (dto.company ?? '').trim(),
+        industry: (dto.industry ?? '').trim(),
+        businessType: (dto.businessType ?? 'Business').trim(),
+        city: (dto.city ?? '').trim(),
+        address: dto.address?.trim() || null,
+        websiteUrl: dto.websiteUrl?.trim() || null,
+        interestedIn,
+        consentGiven: true,
+        consentedAt: now,
+        profileCompleted: true,
+        profileCompletedAt: now,
+        lastActiveAt: now,
+      },
+    });
+
+    // Determine connection targets strictly inside this event community
+    let targetIds: string[] = [];
+    if (dto.connectToAllCategory && dto.targetCategory) {
+      const matches = await this.prisma.attendee.findMany({
+        where: {
+          eventId: dto.eventId,
+          id: { not: attendee.id },
+          isPaused: false,
+          OR: [
+            { industry: { contains: dto.targetCategory, mode: 'insensitive' } },
+            { designation: { contains: dto.targetCategory, mode: 'insensitive' } },
+          ],
+        },
+        select: { id: true },
+        take: 100,
+      });
+      targetIds = matches.map((m) => m.id);
+    } else if (dto.selectedAttendeeIds && dto.selectedAttendeeIds.length > 0) {
+      const validTargets = await this.prisma.attendee.findMany({
+        where: {
+          eventId: dto.eventId,
+          id: { in: dto.selectedAttendeeIds.filter((id) => id !== attendee.id) },
+          isPaused: false,
+        },
+        select: { id: true },
+      });
+      targetIds = validTargets.map((m) => m.id);
+    }
+
+    let connectionsSentCount = 0;
+    if (targetIds.length > 0) {
+      const created = await this.prisma.connectionRequest.createMany({
+        data: targetIds.map((receiverId) => ({
+          eventId: dto.eventId,
+          senderId: attendee.id,
+          receiverId,
+          status: 'PENDING',
+          message: dto.targetCategory
+            ? `Hi! I'd love to connect around ${dto.targetCategory} at ${event.name}.`
+            : `Hi! I'd love to connect at ${event.name}.`,
+        })),
+        skipDuplicates: true,
+      });
+      connectionsSentCount = created.count;
+    }
+
+    const tokens = await this.generateTokenPair({
+      sub: attendee.id,
+      email: attendee.email,
+      role: 'attendee',
+      eventId: dto.eventId,
+      isSuperAdmin: false,
+    });
+
+    await this.storeRefreshToken(attendee.id, 'attendee', tokens.refreshToken);
+
+    this.logger.log(
+      `Attendee quick-onboarded: ${attendee.email} (event: ${dto.eventId}, connectionsSent: ${connectionsSentCount})`,
+    );
+
+    return {
+      ...tokens,
+      connectionsSentCount,
+      user: {
+        id: attendee.id,
+        email: attendee.email,
+        name: `${attendee.firstName} ${attendee.lastName}`.trim() || attendee.email,
+        role: 'attendee',
+        eventId: dto.eventId,
+        profileCompleted: true,
+      },
+    };
+  }
+
   // ──────────────────────────────────────────────
   // Token Management
   // ──────────────────────────────────────────────

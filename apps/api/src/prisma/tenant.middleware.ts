@@ -35,6 +35,8 @@ export class TenantMiddleware implements NestMiddleware {
       '/api/v1/auth/organiser/reset-password',
       '/api/v1/auth/attendee/request-otp',
       '/api/v1/auth/attendee/verify-otp',
+      '/api/v1/auth/attendee/quick-onboard',
+      '/api/v1/ocr/scan-card',
       '/api/v1/health',
     ];
 

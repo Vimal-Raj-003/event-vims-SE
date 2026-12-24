@@ -7,7 +7,7 @@ import {
   UseGuards,
   SerializeOptions,
 } from '@nestjs/common';
-import { IsEmail, IsString, MinLength, IsNotEmpty, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, IsNotEmpty, IsOptional, IsBoolean, IsArray } from 'class-validator';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -55,6 +55,24 @@ class VerifyOtpDto {
   @IsEmail() email: string;
   @IsString() @IsNotEmpty() eventId: string;
   @IsString() @IsNotEmpty() otp: string;
+}
+
+class QuickOnboardAttendeeDto {
+  @IsString() @IsNotEmpty() eventId: string;
+  @IsEmail() email: string;
+  @IsString() @IsNotEmpty() firstName: string;
+  @IsOptional() @IsString() lastName?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() designation?: string;
+  @IsOptional() @IsString() company?: string;
+  @IsOptional() @IsString() industry?: string;
+  @IsOptional() @IsString() businessType?: string;
+  @IsOptional() @IsString() city?: string;
+  @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsString() websiteUrl?: string;
+  @IsOptional() @IsString() targetCategory?: string;
+  @IsOptional() @IsBoolean() connectToAllCategory?: boolean;
+  @IsOptional() @IsArray() @IsString({ each: true }) selectedAttendeeIds?: string[];
 }
 
 class RefreshTokenDto {
@@ -139,6 +157,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.authService.verifyOtp(dto);
+  }
+
+  @Post('attendee/quick-onboard')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async quickOnboardAttendee(@Body() dto: QuickOnboardAttendeeDto) {
+    return this.authService.quickOnboardAttendee(dto);
   }
 
   // ──────────────────────────────────────────────

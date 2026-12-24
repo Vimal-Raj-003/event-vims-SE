@@ -25,6 +25,7 @@ import { SmartMatchingModule } from './smart-matching/smart-matching.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { ActivityModule } from './activity/activity.module';
 import { MailModule } from './mail/mail.module';
+import { OcrModule } from './ocr/ocr.module';
 import { HealthController } from './health/health.controller';
 import { PublicController } from './public/public.controller';
 
@@ -96,6 +97,7 @@ import { PublicController } from './public/public.controller';
     AnalyticsModule,
     ActivityModule,
     MailModule,
+    OcrModule,
   ],
   controllers: [HealthController, PublicController],
 })
