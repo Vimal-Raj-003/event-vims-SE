@@ -1,0 +1,32 @@
+export const COLORS = {
+  bg: "#F4F8FF",
+  card: "#FFFFFF",
+  primary: "#2563EB",
+  primaryDark: "#1D4ED8",
+  primarySoft: "#EFF6FF",
+  primaryBorder: "#DBEAFE",
+  emerald: "#10B981",
+  emeraldSoft: "#ECFDF5",
+  emeraldBorder: "#D1FAE5",
+  amber: "#D97706",
+  amberSoft: "#FEF3C7",
+  coral: "#EF4444",
+  coralSoft: "#FEF2F2",
+  coralBorder: "#FECACA",
+  text: "#0F172A",
+  textMuted: "#64748B",
+  border: "#E2E8F0",
+};
+
+export const CATEGORIES = [
+  "Software",
+  "Logistics",
+  "Content Creator",
+  "Sales & Executive",
+  "Marketing",
+  "Finance",
+  "Healthcare",
+  "Manufacturing",
+  "Consulting",
+  "Other",
+];

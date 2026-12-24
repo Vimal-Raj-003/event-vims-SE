@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "VIMS Events",
+    "slug": "vims-events-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "vimsevents",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "VIMS Events uses your camera to scan event QR codes and visiting cards."
+      }
+    },
+    "android": {
+      "package": "com.vimsenterprise.events",
+      "permissions": ["CAMERA"]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow VIMS Events to access your camera to scan event QR codes and visiting cards."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow VIMS Events to access your photos to upload visiting cards."
+        }
+      ]
+    ]
+  }
+}
