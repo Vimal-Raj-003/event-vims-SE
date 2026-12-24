@@ -22,15 +22,15 @@ const COLUMNS: ReadonlyArray<TrackColumn> = [
     steps: [
       {
         title: "Set up in 5 minutes",
-        body: "A guided wizard handles branding, registration fields, and networking rules. No drafts to revisit.",
+        body: "A guided wizard handles branding, registration fields, and networking rules in one pass.",
       },
       {
-        title: "Share the event link",
-        body: "Attendees join with one tap from any phone browser. No app downloads.",
+        title: "Share one event QR",
+        body: "Attendees join with one scan from any phone browser. No app downloads or login friction.",
       },
       {
         title: "Track ROI in real time",
-        body: "Live analytics, top connectors, drop-off, exportable Excel.",
+        body: "Live engagement analytics, top connectors, drop-off, and structured Excel exports.",
       },
     ],
   },
@@ -39,26 +39,26 @@ const COLUMNS: ReadonlyArray<TrackColumn> = [
     label: "For Attendees",
     steps: [
       {
-        title: "Open the event link",
-        body: "Works in any mobile browser. No app, no friction.",
+        title: "Scan the event QR or card",
+        body: "Open in any mobile browser and auto-fill your profile by scanning a visiting card.",
       },
       {
         title: "One-scan QR exchange",
-        body: "Connect with anyone in two seconds; their vCard lands in your phone.",
+        body: "Connect with anyone in two seconds; contact details stay protected until mutual consent.",
       },
       {
         title: "Walk out with a clean address book",
-        body: "Every connection saved, exportable to CSV/vCard.",
+        body: "Every connection saved with notes, exportable to vCard or CSV anytime.",
       },
     ],
   },
 ];
 
-const ORGANISER_BADGE_CLASS = "bg-emerald-100 text-emerald-700 border-emerald-200";
-const ATTENDEE_BADGE_CLASS = "bg-indigo-100 text-indigo-700 border-indigo-200";
+const ORGANISER_BADGE_CLASS = "bg-[#0E1F3D] text-[#E6DEC8] border-[#0E1F3D]";
+const ATTENDEE_BADGE_CLASS = "bg-[#EFE9DC] text-[#9A6B3F] border-[#C8B99B]";
 
-const ORGANISER_LABEL_CLASS = "bg-emerald-50 text-emerald-700 border-emerald-200";
-const ATTENDEE_LABEL_CLASS = "bg-indigo-50 text-indigo-700 border-indigo-200";
+const ORGANISER_LABEL_CLASS = "bg-[#0E1F3D]/8 text-[#0E1F3D] border-[#0E1F3D]/20";
+const ATTENDEE_LABEL_CLASS = "bg-[#9A6B3F]/10 text-[#9A6B3F] border-[#9A6B3F]/25";
 
 export function HowItWorks() {
   const { ref, revealed } = useScrollReveal<HTMLDivElement>();
@@ -66,7 +66,7 @@ export function HowItWorks() {
   return (
     <section
       id="how-it-works"
-      className="relative bg-white py-14 lg:py-20 scroll-mt-20 overflow-hidden"
+      className="relative bg-[#F7F4EE] py-16 lg:py-24 scroll-mt-20 overflow-hidden border-b border-[#E6DEC8]"
     >
       <div
         ref={ref}
@@ -75,35 +75,31 @@ export function HowItWorks() {
         }`}
       >
         <div className="max-w-2xl mb-14">
-          <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-700 mb-3">
+          <span className="inline-block rounded-full bg-[#EFE9DC] border border-[#DFD7C4] px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] mb-3">
             How it works
           </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight leading-[1.1] text-balance mb-3">
-            From setup to follow-up in three steps
+          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0A1628] tracking-tight leading-[1.1] text-balance mb-3">
+            From setup to follow-up in{" "}
+            <span className="font-serif font-semibold italic text-[#1B3B7A]">three steps</span>
           </h2>
-          <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
-            Whether you run the event or attend it, the path is short and the wins are measurable.
+          <p className="text-base sm:text-lg text-[#0E1F3D]/70 leading-relaxed">
+            Whether you host the room or work it, the path is short and every introduction is measurable.
           </p>
         </div>
 
-        {/* Journey infographic: organiser path meets attendee path at the connection node */}
-        <div
-          aria-hidden="true"
-          className="relative hidden lg:block mb-14 select-none"
-        >
-          {/* Top labels (above the line so they never collide with endpoints) */}
+        {/* Journey infographic */}
+        <div aria-hidden="true" className="relative hidden lg:block mb-14 select-none">
           <div className="relative z-10 flex items-end justify-between mb-3 px-4">
             <div className="flex flex-col items-start gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-700">Organiser</span>
-              <span className="text-xs text-slate-500">Sets up &amp; tracks ROI</span>
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#0E1F3D]">Organiser</span>
+              <span className="text-xs text-[#0E1F3D]/60">Sets up &amp; tracks ROI</span>
             </div>
             <div className="flex flex-col items-end gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-indigo-700">Attendee</span>
-              <span className="text-xs text-slate-500">Joins &amp; connects</span>
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#9A6B3F]">Attendee</span>
+              <span className="text-xs text-[#0E1F3D]/60">Joins &amp; connects</span>
             </div>
           </div>
 
-          {/* The journey graphic */}
           <div className="relative h-24">
             <svg
               viewBox="0 0 1000 100"
@@ -113,167 +109,113 @@ export function HowItWorks() {
             >
               <defs>
                 <linearGradient id="orgPath" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.6" />
-                  <stop offset="100%" stopColor="#10b981" />
+                  <stop offset="0%" stopColor="#0E1F3D" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="#1B3B7A" />
                 </linearGradient>
                 <linearGradient id="attPath" x1="1" y1="0" x2="0" y2="0">
-                  <stop offset="0%" stopColor="#6366f1" stopOpacity="0.6" />
-                  <stop offset="100%" stopColor="#6366f1" />
+                  <stop offset="0%" stopColor="#9A6B3F" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="#9A6B3F" />
                 </linearGradient>
                 <radialGradient id="hubAura" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-                  <stop offset="50%" stopColor="#6366f1" stopOpacity="0.18" />
-                  <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+                  <stop offset="0%" stopColor="#1B3B7A" stopOpacity="0.18" />
+                  <stop offset="50%" stopColor="#9A6B3F" stopOpacity="0.14" />
+                  <stop offset="100%" stopColor="#9A6B3F" stopOpacity="0" />
                 </radialGradient>
-                <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="3" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
               </defs>
 
-              {/* Organiser path — proper round dots (not dashes) */}
               <path
                 d="M 80 50 C 220 50, 340 50, 470 50"
-                stroke="#10b981"
+                stroke="#1B3B7A"
                 strokeWidth="2.5"
                 strokeDasharray="0 11"
                 strokeLinecap="round"
                 opacity="0.55"
               />
-              {/* Attendee path — proper round dots */}
               <path
                 d="M 920 50 C 780 50, 660 50, 530 50"
-                stroke="#6366f1"
+                stroke="#9A6B3F"
                 strokeWidth="2.5"
                 strokeDasharray="0 11"
                 strokeLinecap="round"
-                opacity="0.55"
+                opacity="0.6"
               />
-              {/* Solid colored leader near each endpoint to anchor the eye */}
-              <path
-                d="M 80 50 C 130 50, 170 50, 200 50"
-                stroke="url(#orgPath)"
-                strokeWidth="2"
-                strokeLinecap="round"
-                opacity="0.35"
-              />
-              <path
-                d="M 920 50 C 870 50, 830 50, 800 50"
-                stroke="url(#attPath)"
-                strokeWidth="2"
-                strokeLinecap="round"
-                opacity="0.35"
-              />
+              <path d="M 80 50 C 130 50, 170 50, 200 50" stroke="url(#orgPath)" strokeWidth="2" strokeLinecap="round" opacity="0.4" />
+              <path d="M 920 50 C 870 50, 830 50, 800 50" stroke="url(#attPath)" strokeWidth="2" strokeLinecap="round" opacity="0.4" />
 
-              {/* Center hub glow */}
               <circle cx="500" cy="50" r="55" fill="url(#hubAura)" />
 
-              {/* Slow rotating outer ring (live-activity feel) */}
               <g transform="translate(500 50)">
-                <circle r="30" fill="none" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="3 4" opacity="0.6">
-                  <animateTransform
-                    attributeName="transform"
-                    type="rotate"
-                    from="0"
-                    to="360"
-                    dur="20s"
-                    repeatCount="indefinite"
-                  />
+                <circle r="30" fill="none" stroke="#C8B99B" strokeWidth="1" strokeDasharray="3 4" opacity="0.8">
+                  <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="22s" repeatCount="indefinite" />
                 </circle>
               </g>
 
-              {/* Pulse ring */}
-              <circle cx="500" cy="50" r="22" fill="none" stroke="#10b981" strokeWidth="1.5" opacity="0.55">
+              <circle cx="500" cy="50" r="22" fill="none" stroke="#1B3B7A" strokeWidth="1.5" opacity="0.5">
                 <animate attributeName="r" values="22;42" dur="2.6s" repeatCount="indefinite" />
-                <animate attributeName="opacity" values="0.55;0" dur="2.6s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.5;0" dur="2.6s" repeatCount="indefinite" />
               </circle>
 
-              {/* Hub disc */}
-              <circle cx="500" cy="50" r="22" fill="white" stroke="#e2e8f0" strokeWidth="1.5" filter="url(#softGlow)" />
+              <circle cx="500" cy="50" r="22" fill="#FFFFFF" stroke="#E6DEC8" strokeWidth="1.5" />
 
-              {/* Connection icon — two interlocking rings (one in each accent color) */}
               <g transform="translate(500 50)" fill="none" strokeWidth="2" strokeLinecap="round">
-                {/* Emerald ring (left) */}
-                <circle cx="-3.5" cy="0" r="5.5" stroke="#10b981" />
-                {/* Indigo ring (right) */}
-                <circle cx="3.5" cy="0" r="5.5" stroke="#6366f1" />
-                {/* Tiny center accent — the connection point */}
-                <circle cx="0" cy="0" r="1.4" fill="#0f172a" stroke="none" />
+                <circle cx="-3.5" cy="0" r="5.5" stroke="#0E1F3D" />
+                <circle cx="3.5" cy="0" r="5.5" stroke="#9A6B3F" />
+                <circle cx="0" cy="0" r="1.4" fill="#0A1628" stroke="none" />
               </g>
 
-              {/* Endpoint: Organiser (briefcase glyph) */}
               <g transform="translate(50 50)">
-                <circle r="18" fill="white" stroke="#10b981" strokeWidth="2" />
-                <g stroke="#10b981" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
+                <circle r="18" fill="#FFFFFF" stroke="#0E1F3D" strokeWidth="2" />
+                <g stroke="#0E1F3D" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
                   <rect x="-7" y="-4" width="14" height="9" rx="1.5" />
                   <path d="M -3 -4 V -6 H 3 V -4" />
                   <path d="M -7 0 H 7" />
                 </g>
               </g>
 
-              {/* Endpoint: Attendee (person glyph) */}
               <g transform="translate(950 50)">
-                <circle r="18" fill="white" stroke="#6366f1" strokeWidth="2" />
-                <g stroke="#6366f1" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
+                <circle r="18" fill="#FFFFFF" stroke="#9A6B3F" strokeWidth="2" />
+                <g stroke="#9A6B3F" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
                   <circle cx="0" cy="-3" r="3" />
                   <path d="M -6 7 C -6 3, -3 1, 0 1 C 3 1, 6 3, 6 7" />
                 </g>
               </g>
 
-              {/* Animated traveling pulse dots with trailing glow */}
-              <circle r="5" fill="#10b981" filter="url(#softGlow)">
+              <circle r="4.5" fill="#1B3B7A">
                 <animateMotion dur="2.6s" repeatCount="indefinite" path="M 80 50 C 220 50, 340 50, 470 50" />
                 <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.85;1" dur="2.6s" repeatCount="indefinite" />
               </circle>
-              <circle r="3" fill="#10b981" opacity="0.5">
-                <animateMotion dur="2.6s" begin="0.15s" repeatCount="indefinite" path="M 80 50 C 220 50, 340 50, 470 50" />
-                <animate attributeName="opacity" values="0;0.5;0.5;0" keyTimes="0;0.1;0.85;1" dur="2.6s" begin="0.15s" repeatCount="indefinite" />
-              </circle>
-
-              <circle r="5" fill="#6366f1" filter="url(#softGlow)">
+              <circle r="4.5" fill="#9A6B3F">
                 <animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite" path="M 920 50 C 780 50, 660 50, 530 50" />
                 <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.85;1" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
               </circle>
-              <circle r="3" fill="#6366f1" opacity="0.5">
-                <animateMotion dur="2.6s" begin="1.45s" repeatCount="indefinite" path="M 920 50 C 780 50, 660 50, 530 50" />
-                <animate attributeName="opacity" values="0;0.5;0.5;0" keyTimes="0;0.1;0.85;1" dur="2.6s" begin="1.45s" repeatCount="indefinite" />
-              </circle>
             </svg>
 
-            {/* Center "Connection" pill — anchored above, not on the line */}
             <div className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-3">
-              <div className="relative">
-                <div className="absolute -inset-2 rounded-full bg-gradient-to-r from-emerald-400/30 via-white to-indigo-400/30 blur-md" />
-                <div className="relative inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700 shadow-sm">
-                  <span className="relative flex h-1.5 w-1.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  </span>
-                  Connection
-                </div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#E6DEC8] bg-white px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0E1F3D] shadow-sm">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#0F766E]" />
+                Connection
               </div>
             </div>
           </div>
 
-          {/* Bottom timing strip */}
-          <div className="relative mt-3 flex items-center justify-between px-4 text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-400">
+          <div className="relative mt-3 flex items-center justify-between px-4 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9A6B3F]/80">
             <span>5 min</span>
             <span>Live event</span>
             <span>2 sec</span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {COLUMNS.map((col) => {
             const badgeClass =
               col.track === "organiser" ? ORGANISER_BADGE_CLASS : ATTENDEE_BADGE_CLASS;
             const labelClass =
               col.track === "organiser" ? ORGANISER_LABEL_CLASS : ATTENDEE_LABEL_CLASS;
             return (
-              <div key={col.track} className="relative">
+              <div
+                key={col.track}
+                className="relative rounded-3xl border border-[#E6DEC8] bg-white p-7 sm:p-8 shadow-sm"
+              >
                 <span
                   className={`inline-block rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-[0.15em] mb-6 ${labelClass}`}
                 >
@@ -283,22 +225,22 @@ export function HowItWorks() {
                 <div className="relative">
                   <div
                     aria-hidden="true"
-                    className="absolute left-5 top-10 bottom-10 w-px bg-slate-200"
+                    className="absolute left-5 top-10 bottom-10 w-px bg-[#E6DEC8]"
                   />
 
-                  <ol className="flex flex-col gap-8">
+                  <ol className="flex flex-col gap-7">
                     {col.steps.map((step, idx) => (
                       <li key={step.title} className="relative flex items-start gap-4">
                         <div
-                          className={`relative z-10 flex-shrink-0 w-10 h-10 rounded-full border flex items-center justify-center text-sm font-bold ${badgeClass}`}
+                          className={`relative z-10 flex-shrink-0 w-10 h-10 rounded-full border flex items-center justify-center text-xs font-extrabold ${badgeClass}`}
                         >
                           {String(idx + 1).padStart(2, "0")}
                         </div>
-                        <div className="flex-1 pt-1">
-                          <h3 className="text-lg font-semibold text-slate-900 mb-1.5">
+                        <div className="flex-1 pt-0.5">
+                          <h3 className="text-base font-bold text-[#0A1628] mb-1">
                             {step.title}
                           </h3>
-                          <p className="text-sm text-slate-600 leading-relaxed">
+                          <p className="text-sm text-[#0E1F3D]/70 leading-relaxed">
                             {step.body}
                           </p>
                         </div>

@@ -1,0 +1,11 @@
+{
+  "name": "VIMS Events",
+  "short_name": "VIMS Events",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#4F46E5",
+  "description": "Smart event-networking platform for conferences, meetups, and corporate events.",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false
+}

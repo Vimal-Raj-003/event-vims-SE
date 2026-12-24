@@ -212,6 +212,44 @@ function AttendeeRegisterContent() {
   async function handleCompleteJoin() {
     setError("");
     setSubmitting(true);
+
+    // Frontend design preview mode (no backend required for demo-event-2026)
+    if (eventId === "demo-event-2026") {
+      const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`.trim() || "Deeksha Prakash";
+      const demoUser = {
+        id: "demo-attendee-1",
+        email: form.email.trim() || "deeksha.prakash@vims.events",
+        name: fullName,
+        role: "attendee" as const,
+        eventId: "demo-event-2026",
+      };
+      try {
+        localStorage.setItem(
+          "vims:demo_profile",
+          JSON.stringify({
+            firstName: form.firstName.trim() || "Deeksha",
+            lastName: form.lastName.trim() || "Prakash",
+            email: demoUser.email,
+            phone: form.phone.trim() || "+91 98401 23456",
+            designation: form.designation.trim() || "Product Design Lead",
+            company: form.company.trim() || "VIMS Enterprise Solutions",
+            industry: form.industry.trim() || "Software",
+            city: form.city.trim() || "Bengaluru",
+            event: { id: "demo-event-2026", name: eventName },
+            profileCompleted: true,
+          }),
+        );
+      } catch {
+        // ignore storage errors
+      }
+      setStoredTokens({ accessToken: "demo-access-token", refreshToken: "demo-refresh-token" });
+      login(demoUser, "demo-access-token", "demo-refresh-token");
+      setProfileCompleted(true);
+      setSubmitting(false);
+      router.replace("/home");
+      return;
+    }
+
     try {
       const { data } = await apiClient.post<{
         accessToken: string;

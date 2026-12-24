@@ -70,22 +70,22 @@ export default function DashboardPage() {
       </div>
 
       {/* Networking Score */}
-      <div className="mb-5 rounded-2xl border border-border bg-gradient-to-br from-indigo-50 to-purple-50 p-5">
+      <div className="mb-5 rounded-3xl vims-navy-card border border-[#E6DEC8]/20 p-5 text-white shadow-lg shadow-[#0A1628]/15">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Networking Score</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-3xl font-black text-foreground">{a.networkingScore}</span>
-              <span className="text-sm text-muted-foreground">/ 100</span>
+            <p className="text-[10px] font-bold text-[#E6DEC8]/80 uppercase tracking-[0.18em]">Networking Score</p>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-4xl font-extrabold text-white tabular-nums">{a.networkingScore}</span>
+              <span className="text-sm text-[#E6DEC8]/70">/ 100</span>
             </div>
           </div>
           <div className="flex flex-col items-center">
             <div className="relative flex h-20 w-20 items-center justify-center">
               <svg className="h-20 w-20 -rotate-90" viewBox="0 0 36 36">
-                <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-indigo-100" strokeWidth="2.5" />
+                <circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(230,222,200,0.2)" strokeWidth="2.5" />
                 <circle
                   cx="18" cy="18" r="15.5" fill="none"
-                  className="stroke-primary"
+                  stroke="#E6DEC8"
                   strokeWidth="2.5"
                   strokeDasharray={`${a.networkingScore} 100`}
                   strokeLinecap="round"

@@ -244,18 +244,18 @@ export function HeroBackground() {
         );
       })}
 
-      {/* Layer 3 — diagonal gradient tint (text contrast guard) */}
+      {/* Layer 3 — diagonal midnight navy tint (text contrast guard) */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(135deg, rgba(15,23,42,0.85) 0%, rgba(30,27,75,0.7) 50%, rgba(15,23,42,0.6) 100%)",
+            "linear-gradient(135deg, rgba(7,17,34,0.92) 0%, rgba(14,31,61,0.84) 50%, rgba(27,59,122,0.72) 100%)",
         }}
       />
 
-      {/* Layer 4 — soft accent orbs */}
-      <div className="absolute top-[10%] left-[5%] h-[300px] w-[300px] rounded-full bg-indigo-600/[0.04] blur-[80px] pointer-events-none" />
-      <div className="absolute bottom-[15%] right-[10%] h-[250px] w-[250px] rounded-full bg-violet-600/[0.03] blur-[70px] pointer-events-none" />
+      {/* Layer 4 — soft warm sand & royal navy ambient glow */}
+      <div className="absolute top-[10%] left-[5%] h-[320px] w-[320px] rounded-full bg-[#1B3B7A]/20 blur-[90px] pointer-events-none" />
+      <div className="absolute bottom-[15%] right-[10%] h-[260px] w-[260px] rounded-full bg-[#E6DEC8]/[0.06] blur-[80px] pointer-events-none" />
 
       {/* Layer 5 — fine film grain */}
       <div
@@ -266,8 +266,8 @@ export function HeroBackground() {
         }}
       />
 
-      {/* Layer 6 — bottom fade into page background */}
-      <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-b from-transparent to-background pointer-events-none" />
+      {/* Layer 6 — bottom fade into warm cream page background */}
+      <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-b from-transparent to-[#F7F4EE] pointer-events-none" />
 
       {/* Slide indicators (visible on lg+ for clarity, no buttons — pure decoration) */}
       <div className="hidden lg:flex absolute bottom-6 right-6 z-10 items-center gap-1.5">

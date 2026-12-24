@@ -66,7 +66,7 @@ export default function CardPage() {
       {/* Share Button */}
       <button
         onClick={() => setShareOpen(true)}
-        className="mt-5 w-full rounded-xl bg-gradient-to-r from-primary to-indigo-500 py-3.5 text-sm font-semibold text-white shadow-lg shadow-primary/30 hover:opacity-90 transition-all"
+        className="mt-5 w-full btn-navy py-3.5 text-sm font-bold shadow-lg shadow-[#0A1628]/20"
       >
         Share My Card
       </button>
