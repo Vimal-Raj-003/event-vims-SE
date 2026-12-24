@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export interface LiquidNavTab {
   href: string;
@@ -19,8 +19,8 @@ const OVERHANG = 28;
 const BAR_HEIGHT = 64;
 const CIRCLE_RADIUS = 25;
 const GAP = 7;
-const SHOULDER = 20;
-const DURATION_MS = 520;
+const SHOULDER = 18;
+const DURATION_MS = 500;
 
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -50,19 +50,24 @@ function buildDipPath(
 ): string {
   const half = radius + shoulder;
   const depth = radius;
-  const x0 = dipX - half;
+  const corner = Math.min(18, Math.max(0, dipX - half - 4));
+  const rightCorner = Math.min(18, Math.max(0, width - (dipX + half) - 4));
+
+  const x0 = Math.max(corner, dipX - half);
+  const x1 = Math.min(width - rightCorner, dipX + half);
   const c1x = dipX - half + shoulder * 0.9;
   const c2x = dipX - radius * 0.95;
   const c3x = dipX + radius * 0.95;
   const c4x = dipX + half - shoulder * 0.9;
-  const x1 = dipX + half;
 
   return [
-    `M 0 ${top}`,
+    `M 0 ${top + corner}`,
+    corner > 0 ? `Q 0 ${top}, ${corner} ${top}` : `L 0 ${top}`,
     `L ${x0} ${top}`,
     `C ${c1x} ${top}, ${c2x} ${top + depth}, ${dipX} ${top + depth}`,
     `C ${c3x} ${top + depth}, ${c4x} ${top}, ${x1} ${top}`,
-    `L ${width} ${top}`,
+    `L ${width - rightCorner} ${top}`,
+    rightCorner > 0 ? `Q ${width} ${top}, ${width} ${top + rightCorner}` : `L ${width} ${top}`,
     `L ${width} ${height}`,
     `L 0 ${height}`,
     "Z",
@@ -72,9 +77,8 @@ function buildDipPath(
 export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
   const safeActive = activeIndex >= 0 && activeIndex < tabs.length ? activeIndex : 0;
   const containerRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(448);
+  const [width, setWidth] = useState(512);
 
-  // Liquid wave animation state (in tab units)
   const animRef = useRef({
     circleFrom: safeActive,
     dipFrom: safeActive,
@@ -91,18 +95,22 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
     sink: 0,
   });
 
-  // Track container width responsively
-  useEffect(() => {
+  // Measure exact rendered width synchronously & on every resize
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const update = () => {
-      const w = el.getBoundingClientRect().width;
+    const measure = () => {
+      const w = Math.round(el.clientWidth);
       if (w > 0) setWidth(w);
     };
-    update();
-    const ro = new ResizeObserver(update);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, []);
 
   // Animate circle (leads with overshoot) + liquid dip (follows a beat later) + sink
@@ -136,11 +144,8 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
     const tick = (now: number) => {
       const t = clamp01((now - startTime) / DURATION_MS);
 
-      // Circle leads (0..0.85) with easeOutBack overshoot
       const circleT = easeOutBack(clamp01(t / 0.85));
-      // Dip follows a beat later (0.10..1.0) with easeInOutCubic
       const dipT = easeInOutCubic(clamp01((t - 0.1) / 0.9));
-      // Circle sinks slightly mid-move before rising into place
       const sink = Math.sin(Math.PI * t) * 9;
 
       state.circlePos = lerp(state.circleFrom, state.to, circleT);
@@ -168,11 +173,10 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
   }, [safeActive]);
 
   const count = tabs.length;
-  const cell = width / count;
-  const centreX = (pos: number) => cell * pos + cell / 2;
+  const cellPct = 100 / count;
+  const centrePct = (pos: number) => (pos + 0.5) * cellPct;
 
-  const dipX = centreX(renderState.dipPos);
-  const circleX = centreX(renderState.circlePos);
+  const dipX = ((renderState.dipPos + 0.5) / count) * width;
   const circleY = OVERHANG + 4 + renderState.sink;
   const totalHeight = OVERHANG + BAR_HEIGHT;
   const dipPath = buildDipPath(
@@ -196,18 +200,18 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
         className="relative mx-auto w-full max-w-lg pointer-events-auto select-none"
         style={{ height: totalHeight }}
       >
-        {/* Liquid dipped Midnight Navy bar */}
+        {/* Liquid dipped Midnight Navy bar — exact pixel match */}
         <svg
           width={width}
           height={totalHeight}
           viewBox={`0 0 ${width} ${totalHeight}`}
-          className="absolute inset-0 h-full w-full overflow-visible drop-shadow-[0_-6px_18px_rgba(10,22,40,0.28)]"
+          className="absolute inset-0 block overflow-visible drop-shadow-[0_-6px_18px_rgba(10,22,40,0.28)]"
           aria-hidden="true"
         >
           <path d={dipPath} fill="#0A1628" />
         </svg>
 
-        {/* Inactive tab buttons */}
+        {/* Inactive tab buttons — percentage-aligned so all 5 cells stay evenly distributed */}
         {tabs.map((tab, i) => {
           const isActive = i === safeActive;
           return (
@@ -218,8 +222,8 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
               aria-label={tab.label}
               className="absolute flex items-center justify-center transition-opacity duration-150"
               style={{
-                left: cell * i,
-                width: cell,
+                left: `${i * cellPct}%`,
+                width: `${cellPct}%`,
                 top: OVERHANG,
                 height: BAR_HEIGHT,
                 opacity: isActive ? 0 : 1,
@@ -232,16 +236,15 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
           );
         })}
 
-        {/* Active tab label sitting smoothly under the floating orb */}
+        {/* Active tab label centered right underneath the dip */}
         <div
-          className="pointer-events-none absolute text-center"
+          className="pointer-events-none absolute -translate-x-1/2 text-center"
           style={{
-            left: dipX - cell / 2,
-            width: cell,
+            left: `${centrePct(renderState.dipPos)}%`,
             top: OVERHANG + CIRCLE_RADIUS + GAP + 7,
           }}
         >
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6DEC8]">
+          <span className="text-[9px] font-extrabold uppercase tracking-wide text-[#E6DEC8] whitespace-nowrap">
             {activeTab.label}
           </span>
         </div>
@@ -250,9 +253,9 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
         <Link
           href={activeTab.href}
           aria-label={activeTab.label}
-          className="absolute flex items-center justify-center rounded-full text-[#0A1628] ring-2 ring-[#E6DEC8]/30"
+          className="absolute -translate-x-1/2 flex items-center justify-center rounded-full text-[#0A1628] ring-2 ring-[#E6DEC8]/30"
           style={{
-            left: circleX - CIRCLE_RADIUS,
+            left: `${centrePct(renderState.circlePos)}%`,
             top: circleY - CIRCLE_RADIUS,
             width: CIRCLE_RADIUS * 2,
             height: CIRCLE_RADIUS * 2,

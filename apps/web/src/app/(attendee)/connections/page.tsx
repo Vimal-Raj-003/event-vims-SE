@@ -1,147 +1,283 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { apiClient } from "@/lib/api-client";
-import { useAuthStore } from "@/lib/stores/auth-store";
-import { AvatarWithStar, RoleChip } from "@/components/profile/RoleBadge";
-import type { AttendeeRole } from "@/lib/role-utils";
+import { useState } from "react";
+import Link from "next/link";
+import { showToast } from "@/hooks/use-toast";
 
-interface Connection {
-  connectionId: string;
-  connectedAt: string | null;
-  attendee: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    designation: string;
-    company: string;
-    industry: string;
-    email: string;
-    phone: string;
-    profilePhotoUrl?: string;
-    services: string[];
-    tags: string[];
-    role?: AttendeeRole;
-  };
+type NotificationKind = "request" | "announcement" | "activity";
+
+interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  subtitle: string;
+  detail: string;
+  time: string;
+  unread: boolean;
+  initials?: string;
+  actionState?: "pending" | "accepted" | "declined";
+  profileId?: string;
 }
 
-export default function ConnectionsPage() {
-  const eventId = useAuthStore((s) => s.activeEventId) ?? "";
-  const [connections, setConnections] = useState<Connection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<string | null>(null);
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: "n-1",
+    kind: "request",
+    title: "Arjun Mehta",
+    subtitle: "VP of Engineering · CloudScale India",
+    detail: "Sent you a connection request at TechSummit Bengaluru 2026",
+    time: "2m ago",
+    unread: true,
+    initials: "AM",
+    actionState: "pending",
+    profileId: "m-1",
+  },
+  {
+    id: "n-2",
+    kind: "request",
+    title: "Sneha Venkatesh",
+    subtitle: "Enterprise Partnerships · Nexa Manufacturing",
+    detail: "Wants to connect and exchange contact details",
+    time: "18m ago",
+    unread: true,
+    initials: "SV",
+    actionState: "pending",
+    profileId: "m-4",
+  },
+  {
+    id: "n-3",
+    kind: "announcement",
+    title: "Keynote Starting in 10 Minutes",
+    subtitle: "TechSummit Bengaluru 2026 · Organiser",
+    detail: "Head to Main Hall A for the opening keynote on AI & Enterprise Product Design.",
+    time: "32m ago",
+    unread: true,
+  },
+  {
+    id: "n-4",
+    kind: "activity",
+    title: "Priya Nair viewed your profile",
+    subtitle: "Co-Founder & CEO · FinBridge Labs",
+    detail: "Scanned your digital business card QR code",
+    time: "1h ago",
+    unread: false,
+    initials: "PN",
+    profileId: "m-2",
+  },
+  {
+    id: "n-5",
+    kind: "announcement",
+    title: "Networking Lounge & Coffee Open",
+    subtitle: "TechSummit Bengaluru 2026 · Organiser",
+    detail: "Meet fellow founders and speakers at the Courtyard Terrace until 5:30 PM.",
+    time: "2h ago",
+    unread: false,
+  },
+];
 
-  useEffect(() => {
-    if (!eventId) { setLoading(false); return; }
-    apiClient
-      .get<Connection[]>(`/events/${eventId}/connections`)
-      .then(({ data }) => setConnections(Array.isArray(data) ? data : []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [eventId]);
+export default function NotificationsPage() {
+  const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [filter, setFilter] = useState<"all" | "request" | "announcement">("all");
 
-  async function downloadVCard(attendeeId: string, _name: string) {
-    try {
-      const { data } = await apiClient.get<{ content: string; filename: string }>(
-        `/attendees/${attendeeId}/vcard`
-      );
-      const blob = new Blob([data.content], { type: "text/vcard" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = data.filename;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert("Failed to download vCard.");
-    }
+  const unreadCount = items.filter((i) => i.unread).length;
+
+  const filtered = items.filter((item) => {
+    if (filter === "all") return true;
+    return item.kind === filter;
+  });
+
+  function markAllRead() {
+    setItems((prev) => prev.map((x) => ({ ...x, unread: false })));
+    showToast("All notifications marked as read");
   }
 
-  if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">Loading…</div>;
+  function handleRequestAction(id: string, name: string, decision: "accepted" | "declined") {
+    setItems((prev) =>
+      prev.map((x) =>
+        x.id === id ? { ...x, unread: false, actionState: decision } : x,
+      ),
+    );
+    showToast(
+      decision === "accepted"
+        ? `Connected with ${name} — contact details unlocked`
+        : `Request from ${name} declined`,
+    );
+  }
 
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-foreground">My Connections</h1>
-        <span className="rounded-full bg-primary-100 px-2.5 py-0.5 text-xs font-semibold text-primary">
-          {connections.length}
-        </span>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        People you&apos;ve connected with at this event
-      </p>
-
-      {connections.length === 0 ? (
-        <div className="mt-12 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <svg className="h-8 w-8 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
-            </svg>
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-extrabold text-[#0A1628]">Notifications</h1>
+            {unreadCount > 0 && (
+              <span className="rounded-full bg-[#0E1F3D] px-2.5 py-0.5 text-[11px] font-extrabold text-[#E6DEC8]">
+                {unreadCount} new
+              </span>
+            )}
           </div>
-          <p className="mt-4 text-sm font-medium text-foreground">No connections yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">Browse the directory and send connection requests</p>
+          <p className="mt-0.5 text-xs text-[#0E1F3D]/65">
+            Connection requests, organiser announcements &amp; card activity
+          </p>
+        </div>
+
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            onClick={markAllRead}
+            className="shrink-0 rounded-xl border border-[#DFD7C4] bg-white px-3 py-1.5 text-[11px] font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+          >
+            Mark all read
+          </button>
+        )}
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#DFD7C4] bg-[#EFE9DC] p-1">
+        {(
+          [
+            { key: "all", label: "All" },
+            { key: "request", label: "Requests" },
+            { key: "announcement", label: "Event Updates" },
+          ] as const
+        ).map((tab) => {
+          const active = filter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilter(tab.key)}
+              className={`rounded-xl py-2 text-xs font-bold transition-all ${
+                active
+                  ? "bg-[#0E1F3D] text-[#E6DEC8] shadow-sm"
+                  : "text-[#0E1F3D]/70 hover:text-[#0A1628]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Notifications List */}
+      {filtered.length === 0 ? (
+        <div className="rounded-3xl border border-[#E6DEC8] bg-white p-10 text-center">
+          <p className="text-sm font-bold text-[#0A1628]">You&apos;re all caught up</p>
+          <p className="mt-1 text-xs text-[#0E1F3D]/60">
+            New connection requests and event updates will appear here.
+          </p>
         </div>
       ) : (
-        <div className="mt-4 space-y-3">
-          {connections.map((conn) => (
-            <div key={conn.connectionId} className="rounded-xl border border-border bg-white">
-              <button
-                className="w-full p-4 text-left"
-                onClick={() => setExpanded(expanded === conn.connectionId ? null : conn.connectionId)}
-              >
-                <div className="flex items-center gap-3">
-                  <AvatarWithStar role={conn.attendee.role}>
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-semibold text-primary">
-                      {conn.attendee.firstName[0]}{conn.attendee.lastName[0]}
+        <div className="space-y-3">
+          {filtered.map((item) => (
+            <div
+              key={item.id}
+              onClick={() => {
+                if (item.unread) {
+                  setItems((prev) =>
+                    prev.map((x) => (x.id === item.id ? { ...x, unread: false } : x)),
+                  );
+                }
+              }}
+              className={`rounded-3xl border p-4 transition-all ${
+                item.unread
+                  ? "border-[#0E1F3D]/25 bg-white shadow-sm"
+                  : "border-[#E6DEC8] bg-white/80"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {/* Leading Icon / Avatar */}
+                {item.initials ? (
+                  <div className="relative shrink-0">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0E1F3D] text-xs font-extrabold text-[#E6DEC8]">
+                      {item.initials}
                     </div>
-                  </AvatarWithStar>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <p className="text-sm font-semibold text-foreground truncate">
-                        {conn.attendee.firstName} {conn.attendee.lastName}
-                      </p>
-                      <RoleChip role={conn.attendee.role} />
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {conn.attendee.designation} · {conn.attendee.company}
-                    </p>
+                    {item.unread && (
+                      <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#0F766E]" />
+                    )}
                   </div>
-                  <svg
-                    className={`h-4 w-4 text-muted-foreground transition-transform ${expanded === conn.connectionId ? "rotate-180" : ""}`}
-                    fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </button>
+                ) : (
+                  <div className="relative shrink-0">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EFE9DC] border border-[#DFD7C4] text-[#9A6B3F]">
+                      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535" />
+                      </svg>
+                    </div>
+                    {item.unread && (
+                      <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#9A6B3F]" />
+                    )}
+                  </div>
+                )}
 
-              {expanded === conn.connectionId && (
-                <div className="border-t border-border px-4 pb-4 pt-3">
-                  <div className="space-y-2 text-sm">
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                      <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" /></svg>
-                      <span>{conn.attendee.email}</span>
+                {/* Content */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      {item.profileId ? (
+                        <Link
+                          href={`/profile/${item.profileId}?from=notifications`}
+                          className="text-sm font-extrabold text-[#0A1628] hover:text-[#1B3B7A] truncate block"
+                        >
+                          {item.title}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-extrabold text-[#0A1628] truncate">
+                          {item.title}
+                        </p>
+                      )}
+                      <p className="text-[11px] font-semibold text-[#9A6B3F] truncate">
+                        {item.subtitle}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                      <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" /></svg>
-                      <span>{conn.attendee.phone}</span>
-                    </div>
+                    <span className="shrink-0 text-[10px] font-semibold text-[#0E1F3D]/45">
+                      {item.time}
+                    </span>
                   </div>
-                  {conn.attendee.services.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {conn.attendee.services.map((s) => (
-                        <span key={s} className="rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-medium text-primary">{s}</span>
-                      ))}
+
+                  <p className="mt-1.5 text-xs text-[#0E1F3D]/75 leading-relaxed">
+                    {item.detail}
+                  </p>
+
+                  {/* Accept / Decline actions for incoming requests */}
+                  {item.kind === "request" && (
+                    <div className="mt-3 flex items-center gap-2">
+                      {item.actionState === "pending" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRequestAction(item.id, item.title, "accepted");
+                            }}
+                            className="rounded-xl bg-[#0E1F3D] px-4 py-1.5 text-xs font-bold text-[#E6DEC8] hover:bg-[#1B3B7A] transition-colors"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRequestAction(item.id, item.title, "declined");
+                            }}
+                            className="rounded-xl border border-[#DFD7C4] bg-[#F7F4EE] px-4 py-1.5 text-xs font-bold text-[#0E1F3D]/75 hover:bg-[#EFE9DC] transition-colors"
+                          >
+                            Decline
+                          </button>
+                        </>
+                      ) : item.actionState === "accepted" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/25 px-3 py-1 text-[11px] font-bold text-[#0F766E]">
+                          ✓ Connected
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-[#EFE9DC] px-3 py-1 text-[11px] font-semibold text-[#0E1F3D]/55">
+                          Declined
+                        </span>
+                      )}
                     </div>
                   )}
-                  <button
-                    onClick={() => downloadVCard(conn.attendee.id, `${conn.attendee.firstName} ${conn.attendee.lastName}`)}
-                    className="mt-3 w-full rounded-lg border border-border py-2 text-xs font-medium text-foreground hover:bg-muted"
-                  >
-                    Download vCard
-                  </button>
                 </div>
-              )}
+              </div>
             </div>
           ))}
         </div>
