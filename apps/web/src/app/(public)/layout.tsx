@@ -40,7 +40,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             />
             <div className="flex flex-col">
               <span className="text-sm sm:text-base font-extrabold tracking-tight leading-none text-white">
-                VIMS <span className="text-[#D96B52]">Events</span>
+                VIMS <span className="text-[#5EEAD4]">Events</span>
               </span>
               <span className="text-[9px] font-bold uppercase tracking-[0.18em] mt-0.5 text-[#E6DEC8]/80">
                 Attend · Connect · Grow
@@ -220,7 +220,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                 />
                 <div>
                   <span className="text-lg font-extrabold text-white tracking-tight block leading-none">
-                    VIMS <span className="text-[#D96B52]">Events</span>
+                    VIMS <span className="text-[#5EEAD4]">Events</span>
                   </span>
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D]">
                     Attend · Connect · Grow

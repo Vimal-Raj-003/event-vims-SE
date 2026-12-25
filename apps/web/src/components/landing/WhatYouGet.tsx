@@ -224,11 +224,11 @@ export function WhatYouGet() {
             </p>
           </div>
 
-          {/* Desktop segmented control */}
+          {/* Desktop oval pill toggle */}
           <div
             role="tablist"
             aria-label="Audience"
-            className="hidden sm:inline-flex rounded-2xl border border-[#DFD7C4] bg-[#EFE9DC] p-1"
+            className="hidden sm:inline-flex items-center rounded-full border border-[#DFD7C4] bg-[#EFE9DC] p-1.5 shadow-inner"
           >
             <button
               ref={organiserDesktopRef}
@@ -239,13 +239,20 @@ export function WhatYouGet() {
               tabIndex={role === "organiser" ? 0 : -1}
               onClick={() => setRole("organiser")}
               onKeyDown={(e) => switchRoleByKey(e, "desktop")}
-              className={`rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${
+              className={`relative rounded-full px-6 py-2.5 text-sm font-bold transition-colors ${
                 role === "organiser"
-                  ? "bg-[#0E1F3D] text-[#E6DEC8] shadow-sm"
+                  ? "text-[#E6DEC8]"
                   : "text-[#0E1F3D]/70 hover:text-[#0A1628]"
               }`}
             >
-              For Organisers
+              {role === "organiser" && (
+                <motion.span
+                  layoutId="features-role-oval-d"
+                  transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                  className="absolute inset-0 rounded-full bg-[#0E1F3D] shadow-md"
+                />
+              )}
+              <span className="relative z-10">For Organisers</span>
             </button>
             <button
               ref={attendeeDesktopRef}
@@ -256,19 +263,30 @@ export function WhatYouGet() {
               tabIndex={role === "attendee" ? 0 : -1}
               onClick={() => setRole("attendee")}
               onKeyDown={(e) => switchRoleByKey(e, "desktop")}
-              className={`rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${
+              className={`relative rounded-full px-6 py-2.5 text-sm font-bold transition-colors ${
                 role === "attendee"
-                  ? "bg-[#0E1F3D] text-[#E6DEC8] shadow-sm"
+                  ? "text-[#E6DEC8]"
                   : "text-[#0E1F3D]/70 hover:text-[#0A1628]"
               }`}
             >
-              For Attendees
+              {role === "attendee" && (
+                <motion.span
+                  layoutId="features-role-oval-d"
+                  transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                  className="absolute inset-0 rounded-full bg-[#0E1F3D] shadow-md"
+                />
+              )}
+              <span className="relative z-10">For Attendees</span>
             </button>
           </div>
         </div>
 
-        {/* Mobile segmented control */}
-        <div role="tablist" aria-label="Audience" className="sm:hidden flex gap-2 mt-8">
+        {/* Mobile oval pill toggle */}
+        <div
+          role="tablist"
+          aria-label="Audience"
+          className="sm:hidden flex items-center rounded-full border border-[#DFD7C4] bg-[#EFE9DC] p-1.5 mt-8 shadow-inner"
+        >
           <button
             ref={organiserMobileRef}
             id="tab-organiser-m"
@@ -278,11 +296,18 @@ export function WhatYouGet() {
             tabIndex={role === "organiser" ? 0 : -1}
             onClick={() => setRole("organiser")}
             onKeyDown={(e) => switchRoleByKey(e, "mobile")}
-            className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors ${
-              role === "organiser" ? "bg-[#0E1F3D] text-[#E6DEC8]" : "bg-[#EFE9DC] text-[#0E1F3D]/70"
+            className={`relative flex-1 py-2.5 rounded-full text-sm font-bold transition-colors ${
+              role === "organiser" ? "text-[#E6DEC8]" : "text-[#0E1F3D]/70"
             }`}
           >
-            Organisers
+            {role === "organiser" && (
+              <motion.span
+                layoutId="features-role-oval-m"
+                transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                className="absolute inset-0 rounded-full bg-[#0E1F3D] shadow-md"
+              />
+            )}
+            <span className="relative z-10">Organisers</span>
           </button>
           <button
             ref={attendeeMobileRef}
@@ -293,11 +318,18 @@ export function WhatYouGet() {
             tabIndex={role === "attendee" ? 0 : -1}
             onClick={() => setRole("attendee")}
             onKeyDown={(e) => switchRoleByKey(e, "mobile")}
-            className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors ${
-              role === "attendee" ? "bg-[#0E1F3D] text-[#E6DEC8]" : "bg-[#EFE9DC] text-[#0E1F3D]/70"
+            className={`relative flex-1 py-2.5 rounded-full text-sm font-bold transition-colors ${
+              role === "attendee" ? "text-[#E6DEC8]" : "text-[#0E1F3D]/70"
             }`}
           >
-            Attendees
+            {role === "attendee" && (
+              <motion.span
+                layoutId="features-role-oval-m"
+                transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                className="absolute inset-0 rounded-full bg-[#0E1F3D] shadow-md"
+              />
+            )}
+            <span className="relative z-10">Attendees</span>
           </button>
         </div>
 

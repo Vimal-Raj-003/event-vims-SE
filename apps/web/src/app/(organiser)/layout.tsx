@@ -140,7 +140,7 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
           {!collapsed && (
             <div className="overflow-hidden">
               <p className="text-sm font-extrabold text-white leading-none truncate">
-                VIMS <span className="text-[#D96B52]">Events</span>
+                VIMS <span className="text-[#5EEAD4]">Events</span>
               </p>
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D] mt-1">Organiser</p>
             </div>

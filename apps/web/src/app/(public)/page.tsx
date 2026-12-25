@@ -2,6 +2,7 @@ import Hero from "@/components/Hero";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { ProofMoments } from "@/components/landing/ProofMoments";
 import { WhatYouGet } from "@/components/landing/WhatYouGet";
+import { PlatformShowcase } from "@/components/landing/PlatformShowcase";
 import { PricingSimple } from "@/components/landing/PricingSimple";
 import { FinalCTA } from "@/components/landing/FinalCTA";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
@@ -13,6 +14,7 @@ export default function LandingPage() {
       <HowItWorks />
       <ProofMoments />
       <WhatYouGet />
+      <PlatformShowcase />
       <PricingSimple />
       {/* Smooth Cream -> Dark Navy-Cream Mix transition into Final CTA */}
       <div

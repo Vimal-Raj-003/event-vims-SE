@@ -6,18 +6,17 @@ interface VimsLogoProps {
   /** Pixel size of the logo mark */
   size?: number;
   /**
-   * "onDark" = transparent background, Warm Cream + Champagne Gold mark (for dark navbars/sidebars/footers).
-   * "onLight" = transparent background, Midnight Navy + Champagne Gold mark (for light headers/surfaces).
-   * "navy" = Midnight Navy rounded app-icon tile (for Install App icon preview).
+   * "onDark" = transparent background, Warm Cream + Champagne Gold mosaic V (for dark headers/sidebars/footers).
+   * "onLight" = transparent background, Midnight Navy + Champagne Gold mosaic V (for light surfaces).
+   * "navy" = Midnight Navy rounded app-icon tile (for Install App icon).
    */
   variant?: "onDark" | "onLight" | "navy";
   className?: string;
 }
 
 /**
- * Official VIMS Events Brand Mark (Two connecting figures forming a V,
- * orbiting connection ring, and 4-point star sparkle) — transparent background
- * by default, colored to match Midnight Navy, Warm Cream & Champagne Gold.
+ * Original VIMS geometric mosaic-pill-and-dot "V" emblem, recolored to match
+ * the Midnight Navy, Warm Cream & Champagne Gold palette.
  */
 export function VimsLogo({
   size = 38,
@@ -25,15 +24,20 @@ export function VimsLogo({
   className = "",
 }: VimsLogoProps) {
   const uid = useId().replace(/:/g, "");
-  const leftGradId = `vims-left-${uid}`;
-  const ringGradId = `vims-ring-${uid}`;
+  const leftGradId = `vims-orig-left-${uid}`;
+  const rightBarGradId = `vims-orig-bar-${uid}`;
+  const clipId = `vims-orig-clip-${uid}`;
 
   const useLightInk = variant === "onDark" || variant === "navy";
 
   const containerStyle =
     variant === "navy"
-      ? "rounded-xl bg-gradient-to-br from-[#0E1F3D] via-[#13294F] to-[#081224] ring-1 ring-[#D4B483]/35 shadow-md shadow-[#0A1628]/25 p-1"
+      ? "rounded-xl bg-gradient-to-br from-[#0E1F3D] via-[#13294F] to-[#081224] ring-1 ring-[#D4B483]/35 shadow-md shadow-[#0A1628]/25 p-1.5"
       : "";
+
+  const accentDot = useLightInk ? "#D4B483" : "#C69B6D";
+  const softDot = useLightInk ? "#F7F4EE" : "#1B3B7A";
+  const deepDot = useLightInk ? "#5EEAD4" : "#0D9488";
 
   return (
     <span
@@ -50,78 +54,69 @@ export function VimsLogo({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={leftGradId} x1="18" y1="24" x2="54" y2="80" gradientUnits="userSpaceOnUse">
+          <linearGradient id={leftGradId} x1="12" y1="14" x2="54" y2="86" gradientUnits="userSpaceOnUse">
             {useLightInk ? (
               <>
                 <stop offset="0%" stopColor="#F5EBD8" />
-                <stop offset="100%" stopColor="#C69B6D" />
+                <stop offset="55%" stopColor="#D4B483" />
+                <stop offset="100%" stopColor="#B88A56" />
               </>
             ) : (
               <>
                 <stop offset="0%" stopColor="#1B3B7A" />
+                <stop offset="60%" stopColor="#0E1F3D" />
+                <stop offset="100%" stopColor="#0A1628" />
+              </>
+            )}
+          </linearGradient>
+
+          <linearGradient id={rightBarGradId} x1="74" y1="14" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+            {useLightInk ? (
+              <>
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#D4B483" />
+              </>
+            ) : (
+              <>
+                <stop offset="0%" stopColor="#D4B483" />
                 <stop offset="100%" stopColor="#9A6B3F" />
               </>
             )}
           </linearGradient>
-          <linearGradient id={ringGradId} x1="12" y1="68" x2="86" y2="34" gradientUnits="userSpaceOnUse">
-            {useLightInk ? (
-              <>
-                <stop offset="0%" stopColor="#D4B483" />
-                <stop offset="55%" stopColor="#F7F4EE" />
-                <stop offset="100%" stopColor="#C69B6D" />
-              </>
-            ) : (
-              <>
-                <stop offset="0%" stopColor="#0E1F3D" />
-                <stop offset="50%" stopColor="#C69B6D" />
-                <stop offset="100%" stopColor="#1B3B7A" />
-              </>
-            )}
-          </linearGradient>
+
+          {/* Clean V-shaped outer silhouette clip matching the original logo */}
+          <clipPath id={clipId}>
+            <path d="M12 16 C12 12 16 10 21 12 L34 12 L50 47 L66 12 L79 12 C84 10 88 12 88 16 L58 84 C55 90 45 90 42 84 Z" />
+          </clipPath>
         </defs>
 
-        {/* Left head */}
-        <circle
-          cx="32"
-          cy="25"
-          r="7.2"
-          fill={useLightInk ? "#E6DEC8" : "#1B3B7A"}
-        />
+        <g clipPath={`url(#${clipId})`}>
+          {/* Left arm mosaic pills & dot */}
+          <rect x="12" y="13" width="23" height="11" rx="5.5" fill={`url(#${leftGradId})`} />
+          <rect x="13" y="27" width="14" height="10" rx="5" fill={`url(#${leftGradId})`} />
+          <circle cx="36" cy="39" r="8" fill={accentDot} />
+          <rect x="18" y="40" width="10" height="9" rx="4.5" fill={`url(#${leftGradId})`} />
+          <rect x="22" y="51" width="24" height="11" rx="5.5" fill={`url(#${leftGradId})`} />
+          <rect x="31" y="65" width="18" height="18" rx="9" fill={`url(#${leftGradId})`} />
 
-        {/* Right head */}
-        <circle
-          cx="63.5"
-          cy="25"
-          r="7.2"
-          fill={useLightInk ? "#FFFFFF" : "#0A1628"}
-        />
+          {/* Right arm sleek diagonal pill */}
+          <path
+            d="M68.5 14.5 C71.5 12.5 75.5 14.2 74.5 18.2 L59.5 51.5 C57.8 55 53 54.5 51.5 51 C50.5 48.8 51.2 46.2 52.5 43.8 Z"
+            fill={`url(#${rightBarGradId})`}
+          />
 
-        {/* Left figure sweeping into V apex */}
-        <path
-          d="M21 38.5 C26 33.5 36.5 34 41.5 41.5 L53.5 64.5 L45.5 76.5 C43.5 79.5 40.5 78.5 38.5 74.5 L24 46.5 C22.5 43.5 19 40.5 21 38.5 Z"
-          fill={`url(#${leftGradId})`}
-        />
+          {/* Bottom-right diagonal pill */}
+          <path
+            d="M61 63.5 C63.5 61.5 67.2 63.2 66.2 66.8 L58 83 C56.2 86.2 51.5 85.8 50.2 82.4 C49.4 80.2 50.2 77.8 51.5 75.5 Z"
+            fill={`url(#${leftGradId})`}
+          />
 
-        {/* Right figure sweeping into V apex */}
-        <path
-          d="M75 36.5 C69.5 33.5 59.5 34.5 55 42.5 L42.5 68.5 C40.5 72.5 43.2 80 49.2 80 C53.8 80 56.5 76.5 58.5 72.5 L73 43.5 C74.5 40.5 76.8 37.5 75 36.5 Z"
-          fill={useLightInk ? "#F7F4EE" : "#0A1628"}
-        />
-
-        {/* Orbiting connection swoosh ring */}
-        <path
-          d="M71.5 34.5 C86.5 31.5 91 41.5 76 53.5 C60 66 25 74.5 15.5 66.5 C10 61.8 15.5 54.8 25.5 51.2"
-          stroke={`url(#${ringGradId})`}
-          strokeWidth="4.6"
-          strokeLinecap="round"
-        />
-
-        {/* 4-point Champagne Gold sparkle star */}
-        <path
-          d="M81 11 L82.9 16.6 L88.5 18.5 L82.9 20.4 L81 26 L79.1 20.4 L73.5 18.5 L79.1 16.6 Z"
-          fill="#D4B483"
-          className="origin-center animate-pulse"
-        />
+          {/* Right outer edge 4 stacked circles */}
+          <circle cx="82" cy="18" r="4.6" fill={softDot} />
+          <circle cx="77" cy="29" r="4.6" fill={deepDot} />
+          <circle cx="72" cy="40" r="4.6" fill={softDot} />
+          <circle cx="67" cy="51" r="4.6" fill={accentDot} />
+        </g>
       </svg>
     </span>
   );

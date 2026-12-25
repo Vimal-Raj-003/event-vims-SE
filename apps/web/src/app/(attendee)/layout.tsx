@@ -134,7 +134,7 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
             <Link href="/" className="flex items-center gap-2.5">
               <VimsLogo size={36} variant="onLight" />
               <span className="text-sm font-extrabold tracking-tight text-[#0A1628]">
-                VIMS <span className="text-[#C2563F]">Events</span>
+                VIMS <span className="text-[#0D9488]">Events</span>
               </span>
             </Link>
             <Link
@@ -174,7 +174,7 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
             <VimsLogo size={38} variant="onDark" className="transition-transform group-hover:scale-105" />
             <div>
               <p className="text-sm font-extrabold text-white leading-none">
-                VIMS <span className="text-[#D96B52]">Events</span>
+                VIMS <span className="text-[#5EEAD4]">Events</span>
               </p>
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D] mt-1">
                 Attendee Portal
@@ -277,7 +277,7 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-extrabold tracking-tight text-[#0A1628] leading-none">
-                      VIMS <span className="text-[#C2563F]">Events</span>
+                      VIMS <span className="text-[#0D9488]">Events</span>
                     </span>
                     <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E] animate-pulse" />
                   </div>

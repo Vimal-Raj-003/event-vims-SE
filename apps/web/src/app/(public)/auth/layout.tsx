@@ -224,7 +224,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             />
             <div>
               <span className="text-lg font-extrabold tracking-tight text-[#0A1628] block leading-none">
-                VIMS <span className="text-[#C2563F]">Events</span>
+                VIMS <span className="text-[#0D9488]">Events</span>
               </span>
               <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F]">
                 Attend · Connect · Grow
