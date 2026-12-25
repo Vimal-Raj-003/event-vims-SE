@@ -35,3 +35,6 @@ apps/api/uploads/
 .pgdata/
 .tools/
 **/.ocr-venv/
+apps/api-rust/target/
+apps/mobile/.dart_tool/
+apps/mobile/build/
