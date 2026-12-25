@@ -224,20 +224,31 @@ function AttendeeRegisterContent() {
         eventId: "demo-event-2026",
       };
       try {
+        const profileObj = {
+          id: `demo-att-${Date.now()}`,
+          firstName: form.firstName.trim() || "Deeksha",
+          lastName: form.lastName.trim() || "Prakash",
+          email: demoUser.email,
+          phone: form.phone.trim() || "+91 98401 23456",
+          designation: form.designation.trim() || "Product Design Lead",
+          company: form.company.trim() || "VIMS Enterprise Solutions",
+          industry: form.industry.trim() || "Software",
+          businessType: profileMode,
+          city: form.city.trim() || "Bengaluru",
+          event: { id: "demo-event-2026", name: eventName },
+          profileCompleted: true,
+          registeredAt: new Date().toISOString(),
+          isPaused: false,
+          role: "ATTENDEE",
+        };
+        localStorage.setItem("vims:demo_profile", JSON.stringify(profileObj));
+
+        // Also push to Organiser's demo attendee list so Organiser sees every registered person immediately
+        const existingRaw = localStorage.getItem("vims:demo_event_attendees");
+        const existing = existingRaw ? (JSON.parse(existingRaw) as unknown[]) : [];
         localStorage.setItem(
-          "vims:demo_profile",
-          JSON.stringify({
-            firstName: form.firstName.trim() || "Deeksha",
-            lastName: form.lastName.trim() || "Prakash",
-            email: demoUser.email,
-            phone: form.phone.trim() || "+91 98401 23456",
-            designation: form.designation.trim() || "Product Design Lead",
-            company: form.company.trim() || "VIMS Enterprise Solutions",
-            industry: form.industry.trim() || "Software",
-            city: form.city.trim() || "Bengaluru",
-            event: { id: "demo-event-2026", name: eventName },
-            profileCompleted: true,
-          }),
+          "vims:demo_event_attendees",
+          JSON.stringify([profileObj, ...existing.slice(0, 49)]),
         );
       } catch {
         // ignore storage errors
@@ -276,7 +287,7 @@ function AttendeeRegisterContent() {
         city: form.city.trim(),
         address: form.address.trim(),
         websiteUrl: form.websiteUrl.trim(),
-        targetCategory,
+        targetCategory: connectToAll ? "ALL" : targetCategory,
         connectToAllCategory: connectToAll,
         selectedAttendeeIds: connectToAll ? [] : selectedIds,
       });
@@ -734,22 +745,8 @@ function AttendeeRegisterContent() {
           </div>
 
           <div className="rounded-3xl border border-[#E6DEC8] bg-white p-5 shadow-sm space-y-4">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1.5">
-                Select Category
-              </label>
-              <select
-                value={targetCategory}
-                onChange={(e) => setTargetCategory(e.target.value)}
-                className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-4 py-3 text-sm font-bold text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-
-            <label className="flex items-start gap-3 rounded-2xl border border-[#DFD7C4] bg-[#F7F4EE] p-4 cursor-pointer">
+            {/* Default-checked: Connect to all categories & business persons */}
+            <label className="flex items-start gap-3 rounded-2xl border-2 border-[#0E1F3D]/25 bg-[#F7F4EE] p-4 cursor-pointer transition-colors hover:border-[#0E1F3D]/45">
               <input
                 type="checkbox"
                 checked={connectToAll}
@@ -757,75 +754,102 @@ function AttendeeRegisterContent() {
                 className="mt-0.5 h-5 w-5 rounded border-[#0E1F3D] accent-[#0E1F3D]"
               />
               <div>
-                <p className="text-sm font-bold text-[#0A1628]">
-                  Connect to all {targetCategory}
+                <p className="text-sm font-extrabold text-[#0A1628]">
+                  Connect to all categories &amp; business persons
                 </p>
                 <p className="text-xs text-[#0E1F3D]/65 mt-0.5 leading-relaxed">
-                  Automatically send connection requests to everyone in {targetCategory} at this event. Uncheck to pick specific people.
+                  Automatically connect with business persons across all occupations at this event — or choose a specific occupation below.
                 </p>
               </div>
             </label>
 
-            {!connectToAll && (
-              <div className="space-y-3 pt-1">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search person by name or company…"
-                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
-                />
-                <div className="max-h-52 overflow-y-auto space-y-2">
-                  {loadingPreview ? (
-                    <p className="py-4 text-center text-xs text-[#0E1F3D]/55">Loading attendees…</p>
-                  ) : previewList.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[#0E1F3D]/55">
-                      No matching attendees in {targetCategory} yet — you&apos;ll be among the first!
-                    </p>
-                  ) : (
-                    previewList.map((person) => {
-                      const checked = selectedIds.includes(person.id);
-                      return (
-                        <button
-                          key={person.id}
-                          type="button"
-                          onClick={() => toggleAttendee(person.id)}
-                          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all ${
-                            checked
-                              ? "border-[#0E1F3D] bg-[#F7F4EE]"
-                              : "border-[#E6DEC8] hover:bg-[#F7F4EE]/60"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <p className="truncate text-sm font-bold text-[#0A1628]">{person.name}</p>
-                              {person.isTopRated && (
-                                <span className="shrink-0 rounded-full bg-[#EFE9DC] px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F]">
-                                  Top Rated
-                                </span>
-                              )}
-                            </div>
-                            <p className="truncate text-xs text-[#0E1F3D]/65">
-                              {person.designation || person.industry}
-                              {person.company ? ` · ${person.company}` : ""}
-                            </p>
-                          </div>
-                          <span
-                            className={`ml-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${
+            {/* Always-visible Specific Occupation / Category dropdown */}
+            <div className="space-y-4 pt-1">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.1em] text-[#9A6B3F] mb-1.5">
+                  Or Select a Specific Occupation / Category
+                </label>
+                <select
+                  value={connectToAll ? "__ALL__" : targetCategory}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "__ALL__") {
+                      setConnectToAll(true);
+                    } else {
+                      setConnectToAll(false);
+                      setTargetCategory(val);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-4 py-3 text-sm font-bold text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                >
+                  <option value="__ALL__">All Occupations &amp; Categories</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              {!connectToAll && (
+                <div className="space-y-3">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={`Search people in ${targetCategory} by name or company…`}
+                    className="w-full rounded-xl border border-[#DFD7C4] bg-[#FBF9F5] px-3.5 py-2.5 text-sm text-[#0A1628] focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                  />
+                  <div className="max-h-52 overflow-y-auto space-y-2">
+                    {loadingPreview ? (
+                      <p className="py-4 text-center text-xs text-[#0E1F3D]/55">Loading attendees…</p>
+                    ) : previewList.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-[#0E1F3D]/55">
+                        No matching attendees in {targetCategory} yet — you&apos;ll be among the first!
+                      </p>
+                    ) : (
+                      previewList.map((person) => {
+                        const checked = selectedIds.includes(person.id);
+                        return (
+                          <button
+                            key={person.id}
+                            type="button"
+                            onClick={() => toggleAttendee(person.id)}
+                            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all ${
                               checked
-                                ? "border-[#0E1F3D] bg-[#0E1F3D] text-[#E6DEC8]"
-                                : "border-[#DFD7C4] bg-white"
+                                ? "border-[#0E1F3D] bg-[#F7F4EE]"
+                                : "border-[#E6DEC8] hover:bg-[#F7F4EE]/60"
                             }`}
                           >
-                            {checked ? "✓" : ""}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-sm font-bold text-[#0A1628]">{person.name}</p>
+                                {person.isTopRated && (
+                                  <span className="shrink-0 rounded-full bg-[#EFE9DC] px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F]">
+                                    Top Rated
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-xs text-[#0E1F3D]/65">
+                                {person.designation || person.industry}
+                                {person.company ? ` · ${person.company}` : ""}
+                              </p>
+                            </div>
+                            <span
+                              className={`ml-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${
+                                checked
+                                  ? "border-[#0E1F3D] bg-[#0E1F3D] text-[#E6DEC8]"
+                                  : "border-[#DFD7C4] bg-white"
+                              }`}
+                            >
+                              {checked ? "✓" : ""}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <div className="flex gap-2.5 pt-1">

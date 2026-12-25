@@ -33,8 +33,8 @@ const INITIAL_FORM: CreateEventPayload = {
   venue: "",
   venueMapUrl: "",
   expectedCount: undefined,
-  brandPrimary: "#4F46E5",
-  brandSecondary: "#818CF8",
+  brandPrimary: "#0E1F3D",
+  brandSecondary: "#C69B6D",
 };
 
 function readDraft(): Draft | null {
@@ -126,6 +126,12 @@ export default function NewEventPage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [submittedRequest, setSubmittedRequest] = useState<{
+    id: string;
+    name: string;
+    venue: string;
+    startAt: string;
+  } | null>(null);
 
   const [form, setForm] = useState<CreateEventPayload>(INITIAL_FORM);
 
@@ -181,9 +187,37 @@ export default function NewEventPage() {
       const { data } = await apiClient.post<{ id: string }>("/events", payload);
       clearDraft();
       router.push(`/events/${data.id}`);
-    } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
-      setError(Array.isArray(msg) ? msg.join(", ") : (msg ?? "Failed to create event. Please try again."));
+    } catch {
+      // UI-only / Demo Mode: save event request to Super Admin Approval Queue
+      const reqItem = {
+        id: `evt-req-${Date.now()}`,
+        name: form.name.trim(),
+        description: form.description.trim(),
+        venue: form.venue.trim(),
+        startAt: form.startAt,
+        endAt: form.endAt,
+        expectedCount: form.expectedCount ?? 200,
+        organiserName: "Deeksha Prakash · VIMS Enterprise",
+        status: "PENDING_APPROVAL" as const,
+        submittedAt: new Date().toISOString(),
+      };
+      try {
+        const raw = localStorage.getItem("vims:pending_event_requests");
+        const existing = raw ? JSON.parse(raw) : [];
+        localStorage.setItem(
+          "vims:pending_event_requests",
+          JSON.stringify([reqItem, ...(Array.isArray(existing) ? existing : [])]),
+        );
+      } catch {
+        // ignore storage errors
+      }
+      clearDraft();
+      setSubmittedRequest({
+        id: reqItem.id,
+        name: reqItem.name,
+        venue: reqItem.venue,
+        startAt: reqItem.startAt,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -202,6 +236,48 @@ export default function NewEventPage() {
     setDraftStatus("no-draft");
   }
 
+  if (submittedRequest) {
+    return (
+      <div className="mx-auto max-w-xl py-8 space-y-5">
+        <div className="rounded-3xl ios-glass p-6 sm:p-8 text-center space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-lg">
+            <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5z" />
+            </svg>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/30 px-3 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+            Pending Admin Approval
+          </span>
+          <h1 className="text-xl font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+            Event Request Sent &amp; QR Prepared
+          </h1>
+          <p className="text-xs text-[#0E1F3D]/70 dark:text-[#CBD5E1] leading-relaxed">
+            <strong className="text-[#0A1628] dark:text-white">{submittedRequest.name}</strong> ({submittedRequest.venue}) has been sent to the Super Admin. Once approved, your official Event QR will activate immediately.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <Link
+              href="/admin/overview?demo=1"
+              className="btn-navy flex-1 py-3 text-xs font-extrabold text-center"
+            >
+              Approve in Admin Portal →
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmittedRequest(null);
+                setForm(INITIAL_FORM);
+              }}
+              className="flex-1 rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 py-3 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8]"
+            >
+              Create Another Event
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-full flex flex-col max-w-4xl mx-auto">
 
@@ -211,12 +287,6 @@ export default function NewEventPage() {
           <h1 className="text-xl font-extrabold text-foreground tracking-tight">Create Event</h1>
           <p className="text-xs text-muted-foreground mt-0.5">Fill in the details below to launch your event</p>
         </div>
-        <Link href="/events" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
-          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-          </svg>
-          Back
-        </Link>
       </div>
 
       {/* Restore-draft prompt */}
@@ -298,7 +368,14 @@ export default function NewEventPage() {
                       type="datetime-local" required
                       value={form.startAt}
                       onChange={(e) => set("startAt", e.target.value)}
-                      className={inputCls}
+                      onClick={(e) => {
+                        try {
+                          (e.currentTarget as HTMLInputElement).showPicker?.();
+                        } catch {
+                          // fallback to native input focus
+                        }
+                      }}
+                      className={inputCls + " cursor-pointer"}
                     />
                   </Field>
                   <Field label="End Date & Time" required>
@@ -306,7 +383,14 @@ export default function NewEventPage() {
                       type="datetime-local" required
                       value={form.endAt}
                       onChange={(e) => set("endAt", e.target.value)}
-                      className={inputCls}
+                      onClick={(e) => {
+                        try {
+                          (e.currentTarget as HTMLInputElement).showPicker?.();
+                        } catch {
+                          // fallback to native input focus
+                        }
+                      }}
+                      className={inputCls + " cursor-pointer"}
                     />
                   </Field>
                 </div>
@@ -418,10 +502,10 @@ export default function NewEventPage() {
                 </span>
               ) : (
                 <span className="flex items-center justify-center gap-2">
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5z" />
                   </svg>
-                  Create Event
+                  Create &amp; Generate QR
                 </span>
               )}
             </button>

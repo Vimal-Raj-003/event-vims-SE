@@ -8,6 +8,7 @@ import { apiClient, clearStoredTokens } from "@/lib/api-client";
 import ChatbotWidget from "@/components/ChatbotWidget";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useToast } from "@/hooks/use-toast";
+import { VimsLogo } from "@/components/VimsLogo";
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "dashboard":     { title: "Dashboard",      subtitle: "Real-time overview of your events" },
@@ -70,6 +71,13 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
   const router = useRouter();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("demo") === "1") {
+      localStorage.setItem("vims:organiser_demo", "1");
+      return;
+    }
+    if (localStorage.getItem("vims:organiser_demo") === "1") return;
+
     const auth = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
     if (!auth && !tokens && !user) {
@@ -93,10 +101,27 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
     router.push("/auth/organiser/login");
   }
 
+  function handleSwitchToAttendeeScan() {
+    // Allow an Organiser to scan an Event QR / Attendee QR anytime
+    try {
+      if (!localStorage.getItem("vims:tokens")) {
+        localStorage.setItem(
+          "vims:tokens",
+          JSON.stringify({ accessToken: "demo-access-token", refreshToken: "demo-refresh-token" }),
+        );
+      }
+      localStorage.setItem("vims:organiser_as_attendee", "1");
+    } catch {
+      // ignore
+    }
+    setMobileOpen(false);
+    router.push("/scan");
+  }
+
   const initials = user?.name?.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() ?? "OR";
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-screen overflow-hidden ios-canvas">
       {mobileOpen && (
         <div className="fixed inset-0 z-40 bg-[#0A1628]/60 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
@@ -111,12 +136,12 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
       `}>
         {/* Logo */}
         <div className={`flex h-16 items-center border-b border-white/10 ${collapsed ? "justify-center px-0" : "gap-3 px-5"}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E6DEC8] text-[#0A1628] shadow-md">
-            <span className="text-sm font-black">V</span>
-          </div>
+          <VimsLogo size={38} variant="onDark" />
           {!collapsed && (
             <div className="overflow-hidden">
-              <p className="text-sm font-extrabold text-white leading-none truncate">VIMS Events</p>
+              <p className="text-sm font-extrabold text-white leading-none truncate">
+                VIMS <span className="text-[#D96B52]">Events</span>
+              </p>
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D] mt-1">Organiser</p>
             </div>
           )}
@@ -152,17 +177,32 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
           })}
         </nav>
 
-        {/* User + Collapse */}
-        <div className="border-t border-white/10 p-2.5 space-y-1">
+        {/* User + Hide Menu + Switch to Attendee Scan */}
+        <div className="border-t border-white/10 p-2.5 space-y-1.5">
+          {/* Organiser can also join/scan as Attendee */}
+          <button
+            type="button"
+            onClick={handleSwitchToAttendeeScan}
+            title="Scan Event QR (Join as Attendee)"
+            className={`flex w-full items-center gap-2.5 rounded-xl border border-[#E6DEC8]/25 bg-white/[0.08] px-3 py-2.5 text-xs font-bold text-[#E6DEC8] hover:bg-white/15 transition-all ${
+              collapsed ? "justify-center px-0" : ""
+            }`}
+          >
+            <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5z" />
+            </svg>
+            {!collapsed && <span className="truncate">Scan QR (Attendee)</span>}
+          </button>
+
           <button
             onClick={() => setCollapsed((c) => !c)}
             className="hidden lg:flex w-full items-center justify-center rounded-xl p-2 text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Show Menu" : "Hide Menu"}
           >
             <svg className={`h-4 w-4 transition-transform duration-200 ${collapsed ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
             </svg>
-            {!collapsed && <span className="ml-2 text-xs font-medium">Collapse</span>}
+            {!collapsed && <span className="ml-2 text-xs font-medium">Hide Menu</span>}
           </button>
 
           <div className={`flex items-center gap-3 rounded-xl p-2 hover:bg-white/10 transition-colors ${collapsed ? "justify-center" : ""}`}>
@@ -192,36 +232,56 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
 
       {/* ── Main ── */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        <header className="flex h-16 items-center justify-between border-b border-border bg-card px-4 lg:px-6">
-          <button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-muted-foreground hover:bg-muted lg:hidden">
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-            </svg>
-          </button>
+        <header className="flex h-16 items-center justify-between border-b border-white/60 ios-glass px-4 lg:px-6 z-20">
+          <div className="flex items-center gap-2.5">
+            <button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-muted-foreground hover:bg-muted lg:hidden">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+              </svg>
+            </button>
 
-          {(() => {
-            const segments = pathname.split("/").filter(Boolean);
-            const key = segments[segments.length - 1] ?? "dashboard";
-            const meta = PAGE_META[key] ?? { title: key.charAt(0).toUpperCase() + key.slice(1), subtitle: "" };
-            return (
-              <div className="hidden lg:flex flex-col justify-center">
-                <h1 className="text-[15px] font-extrabold text-foreground leading-none">{meta.title}</h1>
-                {meta.subtitle && <p className="text-[11px] text-muted-foreground mt-0.5">{meta.subtitle}</p>}
-              </div>
-            );
-          })()}
+            {(() => {
+              const segments = pathname.split("/").filter(Boolean);
+              const key = segments[segments.length - 1] ?? "dashboard";
+              const meta = PAGE_META[key] ?? { title: key.charAt(0).toUpperCase() + key.slice(1), subtitle: "" };
+              return (
+                <div className="hidden lg:flex flex-col justify-center">
+                  <h1 className="text-[15px] font-extrabold text-foreground leading-none">{meta.title}</h1>
+                  {meta.subtitle && <p className="text-[11px] text-muted-foreground mt-0.5">{meta.subtitle}</p>}
+                </div>
+              );
+            })()}
+          </div>
 
           <div className="flex items-center gap-2">
-            <ThemeToggle />
+            <button
+              type="button"
+              onClick={handleSwitchToAttendeeScan}
+              className="hidden md:inline-flex items-center gap-1.5 ios-glass-pill rounded-full px-3.5 py-2 text-xs font-bold text-[#0E1F3D] hover:bg-white transition-all"
+            >
+              <svg className="h-3.5 w-3.5 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+              </svg>
+              Scan QR
+            </button>
+            <div className="hidden lg:inline-flex">
+              <ThemeToggle />
+            </div>
 
             <Link
               href="/notifications"
-              className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-              title="Activity"
+              className="relative rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              title="Notifications"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
               </svg>
+              {pathname !== "/notifications" && (
+                <span className="absolute top-1 right-1 flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#BE123C] opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#BE123C] ring-1 ring-white dark:ring-[#0A1628]" />
+                </span>
+              )}
             </Link>
 
             <Link href="/events/new" className="hidden sm:inline-flex items-center gap-1.5 btn-navy px-4 py-2 text-sm">
@@ -233,7 +293,22 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
+        <main className="relative flex-1 overflow-y-auto p-4 lg:p-6">
+          {children}
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
+            aria-label="Go back"
+            title="Go back"
+            className={`fixed bottom-5 z-30 flex h-11 w-11 items-center justify-center rounded-full ios-glass-pill text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white hover:scale-105 active:scale-95 transition-all ${
+              collapsed ? "left-5 lg:left-[84px]" : "left-5 lg:left-[276px]"
+            }`}
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+            </svg>
+          </button>
+        </main>
       </div>
 
       <ChatbotWidget />

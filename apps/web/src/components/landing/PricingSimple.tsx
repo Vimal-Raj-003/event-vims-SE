@@ -24,7 +24,10 @@ export function PricingSimple() {
   return (
     <section
       id="pricing"
-      className="relative bg-white py-16 lg:py-24 scroll-mt-20 overflow-hidden border-b border-[#E6DEC8]"
+      className="relative py-16 lg:py-24 scroll-mt-20 overflow-hidden"
+      style={{
+        background: "linear-gradient(180deg, #EFE9DC 0%, #F4EFE4 55%, #E7E4DC 100%)",
+      }}
     >
       <div
         ref={ref}

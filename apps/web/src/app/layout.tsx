@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { Providers } from "@/lib/query-client";
 import { ThemeProvider } from "@/components/theme-provider";
+import { InitialSplashLoader } from "@/components/InitialSplashLoader";
+import { AmbientBackground } from "@/components/AmbientBackground";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -87,6 +89,8 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-background text-foreground font-sans antialiased">
         <ThemeProvider>
+          <AmbientBackground />
+          <InitialSplashLoader />
           <Providers>{children}</Providers>
         </ThemeProvider>
       </body>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { apiClient } from "@/lib/api-client";
 import PhotoUpload from "@/components/PhotoUpload";
+import ThemeToggle from "@/components/ThemeToggle";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
@@ -180,9 +181,15 @@ export default function OrganiserSettingsPage() {
     <div className="max-w-3xl space-y-6">
       {toast && <Toast msg={toast.msg} type={toast.type} />}
 
-      <div>
-        <h1 className="text-2xl font-extrabold text-foreground tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Manage your profile, event defaults, and preferences</p>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-foreground tracking-tight">Settings</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Manage your profile, appearance, event defaults, and preferences</p>
+        </div>
+        <div className="flex items-center gap-2 rounded-2xl ios-glass px-3 py-2">
+          <span className="text-xs font-bold text-foreground">Theme</span>
+          <ThemeToggle />
+        </div>
       </div>
 
       <div className="flex gap-6">

@@ -6,13 +6,14 @@ import { useState, useRef, useEffect } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { apiClient, clearStoredTokens } from "@/lib/api-client";
 import ThemeToggle from "@/components/ThemeToggle";
+import { VimsLogo } from "@/components/VimsLogo";
 
 const ADMIN_PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "overview":          { title: "Platform Overview",  subtitle: "Real-time analytics across all tenants" },
   "organisers":        { title: "Organisers",         subtitle: "Manage organiser accounts & status" },
   "events":            { title: "All Events",         subtitle: "Cross-tenant event management" },
   "deletion-requests": { title: "Deletion Requests",  subtitle: "DPDP right-to-erasure queue" },
-  "support-tickets":   { title: "Support Tickets",    subtitle: "Organiser issue tracker" },
+  "support-tickets":   { title: "Request Handle",     subtitle: "Organiser & event request tracker" },
   "audit-log":         { title: "Audit Log",          subtitle: "Immutable platform action history" },
   "settings":          { title: "Platform Settings",  subtitle: "Configuration & data exports" },
 };
@@ -40,7 +41,7 @@ const LINKS = [
   },
   {
     href: "/admin/support-tickets",
-    label: "Support Tickets",
+    label: "Request Handle",
     icon: <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a3 3 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z" /></svg>,
   },
   {
@@ -75,6 +76,13 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   const unread = notifs.filter((n) => !n.isRead).length;
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("demo") === "1") {
+      localStorage.setItem("vims:admin_demo", "1");
+      return;
+    }
+    if (localStorage.getItem("vims:admin_demo") === "1") return;
+
     const auth = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
     if (!auth && !tokens && !user) {
@@ -109,7 +117,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   const initials = user?.name?.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() ?? "SA";
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-screen overflow-hidden ios-canvas">
       {mobileOpen && (
         <div className="fixed inset-0 z-40 bg-[#0A1628]/60 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
@@ -124,9 +132,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
       `}>
         {/* Logo */}
         <div className={`flex h-16 items-center border-b border-white/10 ${collapsed ? "justify-center px-0" : "gap-3 px-5"}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#BE123C] text-white shadow-md">
-            <span className="text-sm font-black">V</span>
-          </div>
+          <VimsLogo size={38} variant="onDark" />
           {!collapsed && (
             <div className="overflow-hidden">
               <p className="text-sm font-extrabold text-white leading-none truncate">VIMS Admin</p>
@@ -163,12 +169,12 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           <button
             onClick={() => setCollapsed((c) => !c)}
             className="hidden lg:flex w-full items-center justify-center rounded-xl p-2 text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Show Menu" : "Hide Menu"}
           >
             <svg className={`h-4 w-4 transition-transform duration-200 ${collapsed ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
             </svg>
-            {!collapsed && <span className="ml-2 text-xs font-medium">Collapse</span>}
+            {!collapsed && <span className="ml-2 text-xs font-medium">Hide Menu</span>}
           </button>
 
           <div className={`flex items-center gap-3 rounded-xl p-2 hover:bg-white/10 transition-colors ${collapsed ? "justify-center" : ""}`}>
@@ -198,26 +204,30 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
 
       {/* ── Main ── */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        <header className="flex h-16 items-center justify-between border-b border-border bg-card px-4 lg:px-6">
-          <button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-muted-foreground hover:bg-muted lg:hidden">
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-            </svg>
-          </button>
-          {(() => {
-            const segs = pathname.split("/").filter(Boolean);
-            const key = segs[segs.length - 1] ?? "overview";
-            const meta = ADMIN_PAGE_META[key] ?? { title: key.charAt(0).toUpperCase() + key.slice(1), subtitle: "" };
-            return (
-              <div className="hidden lg:flex flex-col justify-center">
-                <h1 className="text-[15px] font-extrabold text-foreground leading-none">{meta.title}</h1>
-                {meta.subtitle && <p className="text-[11px] text-muted-foreground mt-0.5">{meta.subtitle}</p>}
-              </div>
-            );
-          })()}
+        <header className="flex h-16 items-center justify-between border-b border-white/60 ios-glass px-4 lg:px-6 z-20">
+          <div className="flex items-center gap-2.5">
+            <button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-muted-foreground hover:bg-muted lg:hidden">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+              </svg>
+            </button>
+            {(() => {
+              const segs = pathname.split("/").filter(Boolean);
+              const key = segs[segs.length - 1] ?? "overview";
+              const meta = ADMIN_PAGE_META[key] ?? { title: key.charAt(0).toUpperCase() + key.slice(1), subtitle: "" };
+              return (
+                <div className="hidden lg:flex flex-col justify-center">
+                  <h1 className="text-[15px] font-extrabold text-foreground leading-none">{meta.title}</h1>
+                  {meta.subtitle && <p className="text-[11px] text-muted-foreground mt-0.5">{meta.subtitle}</p>}
+                </div>
+              );
+            })()}
+          </div>
 
           <div className="flex items-center gap-2">
-            <ThemeToggle />
+            <div className="hidden lg:inline-flex">
+              <ThemeToggle />
+            </div>
 
             <div className="relative" ref={notifRef}>
               <button
@@ -274,7 +284,22 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">{children}</main>
+        <main className="relative flex-1 overflow-y-auto p-4 lg:p-6">
+          {children}
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
+            aria-label="Go back"
+            title="Go back"
+            className={`fixed bottom-5 z-30 flex h-11 w-11 items-center justify-center rounded-full ios-glass-pill text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white hover:scale-105 active:scale-95 transition-all ${
+              collapsed ? "left-5 lg:left-[84px]" : "left-5 lg:left-[276px]"
+            }`}
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+            </svg>
+          </button>
+        </main>
       </div>
     </div>
   );

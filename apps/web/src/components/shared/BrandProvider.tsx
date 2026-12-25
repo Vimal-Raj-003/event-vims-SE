@@ -17,8 +17,8 @@ export interface EventBrand {
 }
 
 const defaultBrand: EventBrand = {
-  primaryColor: "#4F46E5",
-  secondaryColor: "#818CF8",
+  primaryColor: "#0E1F3D",
+  secondaryColor: "#C69B6D",
   eventName: "VIMS Events",
 };
 

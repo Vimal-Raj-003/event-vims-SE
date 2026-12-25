@@ -59,7 +59,7 @@ const SHARE_METHODS = [
   {
     id: "vcard",
     label: "Save Contact",
-    color: "bg-violet-500",
+    color: "bg-[#0E1F3D]",
     icon: (
       <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
@@ -190,7 +190,7 @@ export function ShareDrawer({ isOpen, onClose, cardRef, attendeeName, attendeeId
           {showQR ? (
             <div className="flex flex-col items-center gap-4 py-4">
               <div className="rounded-2xl bg-white p-4 shadow-lg border">
-                <QRCodeSVG value={profileUrl} size={200} level="H" fgColor="#4F46E5" />
+                <QRCodeSVG value={profileUrl} size={200} level="H" fgColor="#0E1F3D" />
               </div>
               <p className="text-sm text-muted-foreground">Scan to view profile</p>
               <button

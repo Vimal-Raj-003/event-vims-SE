@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import { apiClient } from "@/lib/api-client";
+import { ConnectingFiguresAnimation } from "@/components/ConnectingFiguresAnimation";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 
 interface EventInfo {
   id: string;
@@ -74,7 +77,16 @@ export default function EventEntryPage() {
 
   const [event, setEvent] = useState<EventInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showWelcomeSplash, setShowWelcomeSplash] = useState(true);
   const [error, setError] = useState("");
+
+  // Show the 1-second Welcome Connecting Logo right after scanning the QR
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowWelcomeSplash(false);
+    }, 1050);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!shortHash) {
@@ -158,8 +170,41 @@ export default function EventEntryPage() {
 
   return (
     <div className="pb-10 space-y-5">
+      {/* 1-Second Welcome Loading Logo Splash right after QR Scan */}
+      <AnimatePresence>
+        {showWelcomeSplash && (
+          <motion.div
+            key="qr-welcome-splash"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 ios-canvas px-6 text-center"
+          >
+            <ConnectingFiguresAnimation variant="auto" width={148} />
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35 }}
+              className="space-y-1"
+            >
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#9A6B3F] dark:text-[#D4B483]">
+                Welcome
+              </p>
+              <p className="text-lg font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                {event.name}
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Editorial Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl vims-hero text-white shadow-xl shadow-[#0A1628]/20 border border-[#E6DEC8]/20">
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 220, damping: 24, delay: 0.15 }}
+        className="relative overflow-hidden rounded-3xl vims-hero text-white shadow-xl shadow-[#0A1628]/20 border border-[#E6DEC8]/20"
+      >
         {event.bannerUrl && (
           <div
             className="absolute inset-0 bg-cover bg-center opacity-30"
@@ -246,23 +291,35 @@ export default function EventEntryPage() {
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* About Event Card */}
       {event.description && (
-        <div className="rounded-3xl border border-[#E6DEC8] bg-white p-6 shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] mb-2">
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.97 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.2 }}
+          transition={{ type: "spring", stiffness: 240, damping: 24 }}
+          className="rounded-3xl ios-glass p-6"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] dark:text-[#D4B483] mb-2">
             About This Event
           </p>
-          <p className="text-sm text-[#0E1F3D]/80 leading-relaxed whitespace-pre-line">
+          <p className="text-sm text-[#0E1F3D]/80 dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line">
             {event.description}
           </p>
-        </div>
+        </motion.div>
       )}
 
       {/* 3-Step Quick Onboarding Preview */}
-      <div className="rounded-3xl border border-[#E6DEC8] bg-white p-6 shadow-sm">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] mb-4">
+      <motion.div
+        initial={{ opacity: 0, y: 18, scale: 0.97 }}
+        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+        viewport={{ once: false, amount: 0.2 }}
+        transition={{ type: "spring", stiffness: 240, damping: 24 }}
+        className="rounded-3xl ios-glass p-6"
+      >
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] dark:text-[#D4B483] mb-4">
           How Registration Works
         </p>
         <div className="space-y-3.5">
@@ -270,7 +327,7 @@ export default function EventEntryPage() {
             {
               step: "01",
               title: "Scan your visiting card or fill quick details",
-              desc: "AI OCR extracts your name, company, role & email in seconds.",
+              desc: "Automatically fills your name, company, role & email in seconds.",
             },
             {
               step: "02",
@@ -284,17 +341,17 @@ export default function EventEntryPage() {
             },
           ].map((item) => (
             <div key={item.step} className="flex items-start gap-3.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE9DC] border border-[#DFD7C4] text-[11px] font-extrabold text-[#0E1F3D]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE9DC] dark:bg-white/10 border border-[#DFD7C4] dark:border-white/15 text-[11px] font-extrabold text-[#0E1F3D] dark:text-[#E6DEC8]">
                 {item.step}
               </div>
               <div>
-                <p className="text-sm font-bold text-[#0A1628]">{item.title}</p>
-                <p className="text-xs text-[#0E1F3D]/65 mt-0.5 leading-relaxed">{item.desc}</p>
+                <p className="text-sm font-bold text-[#0A1628] dark:text-[#F5F0E6]">{item.title}</p>
+                <p className="text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1] mt-0.5 leading-relaxed">{item.desc}</p>
               </div>
             </div>
           ))}
         </div>
-      </div>
+      </motion.div>
 
       {/* Primary & Secondary CTAs */}
       <div className="space-y-3 pt-1">
@@ -309,18 +366,21 @@ export default function EventEntryPage() {
         </Link>
         <Link
           href={loginUrl}
-          className="flex w-full items-center justify-center rounded-xl border border-[#DFD7C4] bg-white py-3.5 text-sm font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+          className="flex w-full items-center justify-center rounded-2xl ios-glass py-3.5 text-sm font-bold text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white transition-colors"
         >
           Already Registered? Log In
         </Link>
       </div>
 
+      {/* Install VIMS Events App */}
+      <InstallAppBanner compact />
+
       {/* Privacy Trust Footnote */}
-      <div className="flex items-center justify-center gap-2 pt-2 text-center text-xs text-[#0E1F3D]/55">
+      <div className="flex items-center justify-center gap-2 pt-2 text-center text-xs text-[#0E1F3D]/55 dark:text-slate-400">
         <svg className="h-3.5 w-3.5 text-[#0F766E]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
         </svg>
-        <span>Powered by VIMS Enterprise · DPDP-compliant private networking</span>
+        <span>Powered by VIMS Enterprise · Private &amp; secure networking</span>
       </div>
     </div>
   );

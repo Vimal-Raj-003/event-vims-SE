@@ -164,7 +164,7 @@ export default function AttendeeProfilePage({
 
   return (
     <div className="space-y-4 pb-24">
-      <div className="relative rounded-3xl p-6 sm:p-8 overflow-hidden bg-gradient-to-br from-indigo-500 via-violet-500 to-pink-500 text-white">
+      <div className="relative rounded-3xl p-6 sm:p-8 overflow-hidden vims-hero border border-[#E6DEC8]/20 text-white">
         <div className="flex flex-col items-center text-center">
           <AvatarWithStar role={profile.role}>
             {profile.profilePhotoUrl ? (

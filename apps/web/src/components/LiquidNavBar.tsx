@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 export interface LiquidNavTab {
   href: string;
   label: string;
+  badge?: number;
   icon: (active: boolean) => ReactNode;
 }
 
@@ -229,8 +230,16 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
                 opacity: isActive ? 0 : 1,
               }}
             >
-              <span className="text-[#94A3B8] hover:text-[#E6DEC8] transition-colors">
+              <span className="relative inline-flex items-center justify-center text-[#94A3B8] hover:text-[#E6DEC8] transition-colors">
                 {tab.icon(false)}
+                {tab.badge !== undefined && tab.badge > 0 && (
+                  <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#BE123C] opacity-70" />
+                    <span className="relative inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#BE123C] px-1 text-[9px] font-extrabold text-white shadow-sm ring-1 ring-[#0A1628]">
+                      {tab.badge > 9 ? "9+" : tab.badge}
+                    </span>
+                  </span>
+                )}
               </span>
             </Link>
           );
@@ -264,7 +273,17 @@ export function LiquidNavBar({ tabs, activeIndex }: LiquidNavBarProps) {
               "0 8px 22px -2px rgba(198, 155, 109, 0.55), 0 4px 10px rgba(10, 22, 40, 0.35)",
           }}
         >
-          {activeTab.icon(true)}
+          <span className="relative inline-flex items-center justify-center">
+            {activeTab.icon(true)}
+            {activeTab.badge !== undefined && activeTab.badge > 0 && (
+              <span className="absolute -top-2 -right-2.5 flex h-4 min-w-[16px] items-center justify-center">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#BE123C] opacity-70" />
+                <span className="relative inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#BE123C] px-1 text-[9px] font-extrabold text-white shadow-sm">
+                  {activeTab.badge > 9 ? "9+" : activeTab.badge}
+                </span>
+              </span>
+            )}
+          </span>
         </Link>
       </div>
 

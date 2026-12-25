@@ -93,7 +93,202 @@
   h1,h2,h3,h4,h5,h6 { @apply tracking-tight; }
 }
 
-/* ─── Editorial Surfaces ───────────────────────────────────────── */
+/* ─── Editorial & iOS Liquid Glass Surfaces ────────────────────── */
+.ios-canvas {
+  background-color: #f7f4ee;
+  background-image:
+    radial-gradient(at 12% 8%, rgba(27, 59, 122, 0.08) 0px, transparent 42%),
+    radial-gradient(at 88% 12%, rgba(198, 155, 109, 0.14) 0px, transparent 45%),
+    radial-gradient(at 50% 92%, rgba(15, 118, 110, 0.07) 0px, transparent 48%);
+  background-attachment: fixed;
+}
+
+.dark .ios-canvas {
+  background-color: #050911;
+  background-image:
+    radial-gradient(at 14% 10%, rgba(27, 59, 122, 0.22) 0px, transparent 42%),
+    radial-gradient(at 86% 14%, rgba(198, 155, 109, 0.12) 0px, transparent 40%),
+    radial-gradient(at 50% 90%, rgba(15, 118, 110, 0.1) 0px, transparent 44%);
+}
+
+.ios-glass {
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 10px 30px -10px rgba(10, 22, 40, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.dark .ios-glass {
+  background: rgba(20, 34, 58, 0.84);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(212, 180, 131, 0.22);
+  box-shadow:
+    0 14px 36px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.ios-glass-pill {
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(223, 215, 196, 0.85);
+  box-shadow:
+    0 4px 14px -4px rgba(10, 22, 40, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .ios-glass-pill {
+  background: rgba(19, 36, 62, 0.86);
+  border: 1px solid rgba(230, 222, 200, 0.2);
+  color: #f5f0e6;
+  box-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.dark .ios-glass-pill:hover {
+  background: rgba(27, 59, 122, 0.75);
+}
+
+.ios-glass-dark {
+  background: rgba(10, 22, 40, 0.84);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(230, 222, 200, 0.18);
+  box-shadow:
+    0 14px 36px -12px rgba(7, 16, 30, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Ensure crisp 3-tier contrast in dark mode: Obsidian canvas -> Elevated Slate-Navy cards -> Recessed deep inputs */
+.dark .bg-white,
+.dark .bg-white\/95,
+.dark .bg-white\/90,
+.dark .bg-white\/85,
+.dark .bg-white\/80,
+.dark .bg-white\/75,
+.dark .bg-white\/70,
+.dark .bg-white\/60,
+.dark .bg-white\/55 {
+  background-color: #14223a !important;
+}
+.dark .bg-\[\#FBF9F5\],
+.dark .bg-\[\#F7F4EE\],
+.dark .bg-\[\#EFE9DC\] {
+  background-color: #0b1526 !important;
+}
+.dark .border-\[\#E6DEC8\],
+.dark .border-\[\#DFD7C4\],
+.dark .border-\[\#EFE9DC\] {
+  border-color: rgba(212, 180, 131, 0.22) !important;
+}
+.dark .text-\[\#0A1628\],
+.dark .text-\[\#0E1F3D\] {
+  color: #f5f0e6 !important;
+}
+.dark .text-\[\#0E1F3D\]\/75,
+.dark .text-\[\#0E1F3D\]\/70,
+.dark .text-\[\#0E1F3D\]\/65,
+.dark .text-\[\#0E1F3D\]\/60,
+.dark .text-\[\#0E1F3D\]\/55 {
+  color: #cbd5e1 !important;
+}
+/* Keep crisp Midnight Navy ink on light Warm Sand buttons, active pills & badges in Dark Mode */
+.dark .btn-primary,
+.dark .btn-primary *,
+.dark .bg-\[\#E6DEC8\],
+.dark .bg-\[\#E6DEC8\] *,
+.dark .dark\:bg-\[\#E6DEC8\],
+.dark .dark\:bg-\[\#E6DEC8\] * {
+  color: #0a1628 !important;
+}
+.dark .btn-navy {
+  background-color: #1b3b7a !important;
+  color: #f7f4ee !important;
+  border: 1px solid rgba(230, 222, 200, 0.22);
+}
+.dark .btn-navy:hover {
+  background-color: #254d9c !important;
+}
+
+/* Keep the public editorial website crisp on its intentional Warm Cream + Midnight Navy canvas even when App Night Mode is active */
+.dark [data-light-surface="true"] .bg-white,
+.dark [data-light-surface="true"] .bg-white\/95,
+.dark [data-light-surface="true"] .bg-white\/90,
+.dark [data-light-surface="true"] .bg-white\/85,
+.dark [data-light-surface="true"] .bg-white\/80,
+.dark [data-light-surface="true"] .bg-white\/75,
+.dark [data-light-surface="true"] .bg-white\/70,
+.dark [data-light-surface="true"] .bg-white\/60,
+.dark [data-light-surface="true"] .bg-white\/55 {
+  background-color: #ffffff !important;
+}
+.dark [data-light-surface="true"] .bg-\[\#FBF9F5\] {
+  background-color: #fbf9f5 !important;
+}
+.dark [data-light-surface="true"] .bg-\[\#F7F4EE\] {
+  background-color: #f7f4ee !important;
+}
+.dark [data-light-surface="true"] .bg-\[\#EFE9DC\] {
+  background-color: #efe9dc !important;
+}
+.dark [data-light-surface="true"] .text-\[\#0A1628\] {
+  color: #0a1628 !important;
+}
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\] {
+  color: #0e1f3d !important;
+}
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\]\/75,
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\]\/70,
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\]\/65,
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\]\/60,
+.dark [data-light-surface="true"] .text-\[\#0E1F3D\]\/55 {
+  color: rgba(14, 31, 61, 0.72) !important;
+}
+.dark [data-light-surface="true"] .ios-glass {
+  background: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(230, 222, 200, 0.85) !important;
+}
+.dark [data-light-surface="true"] input,
+.dark [data-light-surface="true"] textarea,
+.dark [data-light-surface="true"] select {
+  background-color: #ffffff !important;
+  color: #0a1628 !important;
+  border-color: #dfd7c4 !important;
+}
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #08101e !important;
+  color: #f5f0e6 !important;
+  border-color: rgba(212, 180, 131, 0.28) !important;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #94a3b8 !important;
+}
+.dark input[type="datetime-local"],
+.dark input[type="date"],
+.dark input[type="time"] {
+  color-scheme: dark;
+}
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.85;
+}
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+.dark input[type="date"]::-webkit-calendar-picker-indicator,
+.dark input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.92) sepia(0.12) saturate(1.4);
+  opacity: 1;
+}
+
 .vims-hero {
   background: radial-gradient(circle at 22% 28%, #1b3b7a 0%, #0e1f3d 48%, #071122 100%);
 }

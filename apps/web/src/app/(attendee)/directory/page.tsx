@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { apiClient } from "@/lib/api-client";
 import { AvatarWithStar, RoleChip } from "@/components/profile/RoleBadge";
@@ -631,14 +632,20 @@ export default function MyGroupsPage() {
         </div>
       ) : (
         <div className="space-y-3.5">
-          {filteredGroups.map((group) => {
+          {filteredGroups.map((group, idx) => {
             const isLive = group.status === "LIVE";
             return (
-              <button
+              <motion.button
                 key={group.id}
                 type="button"
+                initial={{ opacity: 0, y: 22, scale: 0.97 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: false, amount: 0.2 }}
+                transition={{ type: "spring", stiffness: 260, damping: 24, delay: idx * 0.04 }}
+                whileHover={{ y: -3, scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
                 onClick={() => setSelectedGroupId(group.id)}
-                className="group w-full text-left rounded-3xl border border-[#E6DEC8] bg-white p-5 shadow-sm hover:border-[#0E1F3D]/40 hover:shadow-md hover:-translate-y-0.5 transition-all"
+                className="group w-full text-left rounded-3xl ios-glass p-5 hover:shadow-lg transition-shadow"
               >
                 {/* Top row: status + date */}
                 <div className="flex items-center justify-between gap-2">
@@ -708,7 +715,7 @@ export default function MyGroupsPage() {
                     </svg>
                   </span>
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </div>

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { VimsLogo } from "@/components/VimsLogo";
 import type { ReactNode } from "react";
 
 type Role = "organiser" | "attendee" | "super-admin";
@@ -217,15 +217,17 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-12 xl:px-20">
         <div className="mx-auto w-full max-w-md">
           <Link href="/" className="flex items-center gap-2.5 mb-10 group w-fit">
-            <div className="relative h-10 w-10 overflow-hidden rounded-xl shadow-md shadow-[#0A1628]/20 ring-1 ring-[#E6DEC8] transition-transform duration-200 group-hover:scale-105">
-              <Image src="/logo.png" alt="VIMS Events" fill className="object-cover" />
-            </div>
+            <VimsLogo
+              size={42}
+              variant="onLight"
+              className="transition-transform duration-200 group-hover:scale-105"
+            />
             <div>
               <span className="text-lg font-extrabold tracking-tight text-[#0A1628] block leading-none">
-                VIMS <span className="text-[#1B3B7A]">Events</span>
+                VIMS <span className="text-[#C2563F]">Events</span>
               </span>
               <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F]">
-                Smart Business Networking
+                Attend · Connect · Grow
               </span>
             </div>
           </Link>

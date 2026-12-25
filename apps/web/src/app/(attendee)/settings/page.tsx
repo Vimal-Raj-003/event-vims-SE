@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useAttendeeProfile } from "@/lib/hooks/use-attendee";
 import { showToast } from "@/hooks/use-toast";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function AttendeeSettingsPage() {
   const logout = useAuthStore((s) => s.logout);
@@ -94,6 +95,19 @@ export default function AttendeeSettingsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold text-foreground">Settings</h1>
+
+      {/* Appearance (Light / Dark Mode) */}
+      <section className="rounded-2xl ios-glass p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <h2 className="font-semibold text-foreground">Appearance</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Switch between Light Mode and Night Mode.
+            </p>
+          </div>
+          <ThemeToggle />
+        </div>
+      </section>
 
       {/* Pause profile */}
       <section className="rounded-xl border border-border bg-white p-5">

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, useEffect, Fragment } from "react";
+import { motion } from "framer-motion";
+import { VimsLogo } from "@/components/VimsLogo";
 
 const NAV_LINKS = [
   { label: "How It Works", href: "/#how-it-works" },
@@ -13,22 +14,9 @@ const NAV_LINKS = [
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isHome = pathname === "/";
   const isAuth = pathname.startsWith("/auth");
-  const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
-
-  useEffect(() => {
-    const check = () => {
-      const y = window.scrollY;
-      setScrolled(y > 64);
-      setScrollProgress(Math.min(y / 64, 1));
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    return () => window.removeEventListener("scroll", check);
-  }, []);
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -36,93 +24,64 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
 
   if (isAuth) return <Fragment>{children}</Fragment>;
 
-  const transparent = isHome && !scrolled;
-
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#0A1628]">
-      {/* ── Header ─────────────────────────────────────────────────── */}
-      <header
-        style={
-          isHome
-            ? {
-                backgroundColor: `rgba(247, 244, 238, ${0.94 * scrollProgress})`,
-                borderBottomColor: `rgba(230, 222, 200, ${0.95 * scrollProgress})`,
-                boxShadow:
-                  scrollProgress > 0.4
-                    ? `0 2px 12px rgba(10, 22, 40, ${0.06 * scrollProgress})`
-                    : "none",
-                backdropFilter:
-                  scrollProgress > 0
-                    ? `blur(${14 * scrollProgress}px) saturate(160%)`
-                    : "none",
-                WebkitBackdropFilter:
-                  scrollProgress > 0
-                    ? `blur(${14 * scrollProgress}px) saturate(160%)`
-                    : "none",
-              }
-            : undefined
-        }
-        className={`fixed inset-x-0 top-0 z-50 border-b transition-colors duration-200 ${
-          isHome
-            ? "border-transparent"
-            : "border-[#E6DEC8] bg-[#F7F4EE]/95 shadow-sm backdrop-blur-xl"
-        }`}
-      >
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Logo */}
-          <Link href="/" className="group flex items-center gap-2.5">
-            <div className="relative h-9 w-9 overflow-hidden rounded-xl shadow-md shadow-[#0A1628]/25 ring-1 ring-[#E6DEC8]/30 transition-transform duration-200 group-hover:scale-105">
-              <Image src="/logo.png" alt="VIMS Events" fill className="object-cover" priority />
-            </div>
+    <div data-light-surface="true" className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#0A1628]">
+      {/* ── Static-Ink Frosted Liquid Glass Header (glass on bg plate only) ── */}
+      <header className="fixed inset-x-0 top-3 z-50 px-3 sm:px-6 pointer-events-none">
+        <div
+          className="pointer-events-auto mx-auto flex h-14 sm:h-[60px] max-w-6xl items-center justify-between rounded-full px-3 sm:px-5 bg-[#0A1628]/80 border border-[#D4B483]/35 shadow-[0_14px_40px_-10px_rgba(10,22,40,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl saturate-180"
+        >
+          {/* Logo — static crisp ink */}
+          <Link href="/" className="group flex items-center gap-2.5 pl-1">
+            <VimsLogo
+              size={40}
+              variant="onDark"
+              className="transition-transform duration-300 group-hover:scale-105"
+            />
             <div className="flex flex-col">
-              <span
-                className={`text-base font-extrabold tracking-tight leading-none transition-colors duration-300 ${
-                  transparent ? "text-white" : "text-[#0A1628]"
-                }`}
-              >
-                VIMS{" "}
-                <span className={transparent ? "text-[#E6DEC8]" : "text-[#1B3B7A]"}>
-                  Events
-                </span>
+              <span className="text-sm sm:text-base font-extrabold tracking-tight leading-none text-white">
+                VIMS <span className="text-[#D96B52]">Events</span>
               </span>
-              <span
-                className={`text-[9px] font-bold uppercase tracking-[0.18em] mt-0.5 transition-colors duration-300 ${
-                  transparent ? "text-[#E6DEC8]/70" : "text-[#9A6B3F]"
-                }`}
-              >
-                Smart Networking
+              <span className="text-[9px] font-bold uppercase tracking-[0.18em] mt-0.5 text-[#E6DEC8]/80">
+                Attend · Connect · Grow
               </span>
             </div>
           </Link>
 
-          {/* Desktop nav */}
-          <nav className="hidden items-center gap-1 md:flex">
-            {NAV_LINKS.map(({ label, href }) => (
-              <a
-                key={label}
-                href={href}
-                className={`rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-200 ${
-                  transparent
-                    ? "text-white/85 hover:text-white hover:bg-white/10"
-                    : "text-[#0E1F3D]/75 hover:text-[#0A1628] hover:bg-[#EFE9DC]"
-                }`}
-              >
-                {label}
-              </a>
-            ))}
+          {/* Desktop interactive sliding-pill glass nav — static crisp ink */}
+          <nav
+            onMouseLeave={() => setHoveredNav(null)}
+            className="hidden items-center gap-1 rounded-full p-1 md:flex bg-white/[0.08] border border-[#D4B483]/25"
+          >
+            {NAV_LINKS.map(({ label, href }) => {
+              const isHovered = hoveredNav === label;
+              return (
+                <a
+                  key={label}
+                  href={href}
+                  onMouseEnter={() => setHoveredNav(label)}
+                  className={`relative rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-colors duration-200 ${
+                    isHovered ? "text-[#0A1628]" : "text-white/90"
+                  }`}
+                >
+                  {isHovered && (
+                    <motion.span
+                      layoutId="public-nav-glass-pill"
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                      className="absolute inset-0 rounded-full bg-gradient-to-r from-[#F2EBDA] to-[#D4B483] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </a>
+              );
+            })}
           </nav>
 
-          {/* Actions */}
-          <div className="flex items-center gap-2.5">
+          {/* Actions — static crisp ink */}
+          <div className="flex items-center gap-2">
             {/* Login dropdown */}
             <div className="relative group hidden sm:block">
-              <button
-                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 ${
-                  transparent
-                    ? "text-white/90 hover:text-white hover:bg-white/10"
-                    : "text-[#0E1F3D] hover:bg-[#EFE9DC]"
-                }`}
-              >
+              <button className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/12 transition-colors duration-200">
                 Log In
                 <svg
                   className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-180"
@@ -134,48 +93,30 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </button>
-              <div
-                className={`absolute right-0 top-full mt-2 w-52 rounded-2xl border shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 overflow-hidden ${
-                  transparent
-                    ? "border-[#E6DEC8]/20 bg-[#0E1F3D]/95 backdrop-blur-xl"
-                    : "border-[#E6DEC8] bg-white/98 backdrop-blur-xl"
-                }`}
-              >
+              <div className="absolute right-0 top-full mt-3 w-56 rounded-3xl border border-[#E6DEC8]/25 bg-[#0A1628]/95 backdrop-blur-2xl shadow-2xl opacity-0 invisible translate-y-1.5 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 transition-all duration-200 overflow-hidden">
                 <Link
                   href="/auth/organiser/login"
-                  className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium transition-colors duration-150 ${
-                    transparent
-                      ? "text-white/85 hover:text-[#E6DEC8] hover:bg-white/10"
-                      : "text-[#0E1F3D]/80 hover:text-[#0A1628] hover:bg-[#F7F4EE]"
-                  }`}
+                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white/90 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
                 >
-                  <svg className="h-4 w-4 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" />
                   </svg>
                   Organiser Portal
                 </Link>
                 <Link
                   href="/auth/attendee/login"
-                  className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium transition-colors duration-150 ${
-                    transparent
-                      ? "text-white/85 hover:text-[#E6DEC8] hover:bg-white/10"
-                      : "text-[#0E1F3D]/80 hover:text-[#0A1628] hover:bg-[#F7F4EE]"
-                  }`}
+                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white/90 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
                 >
-                  <svg className="h-4 w-4 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
                   </svg>
                   Attendee Login
                 </Link>
                 <Link
                   href="/auth/super-admin/login"
-                  className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium transition-colors duration-150 border-t ${
-                    transparent
-                      ? "border-white/10 text-white/75 hover:text-[#E6DEC8] hover:bg-white/10"
-                      : "border-[#EFE9DC] text-[#0E1F3D]/70 hover:text-[#0A1628] hover:bg-[#F7F4EE]"
-                  }`}
+                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold border-t border-white/10 text-white/85 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
                 >
-                  <svg className="h-4 w-4 text-[#9A6B3F]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
                   </svg>
                   Super Admin
@@ -185,14 +126,10 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
 
             <Link
               href="/auth/organiser/signup"
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold shadow-md transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
-                transparent
-                  ? "bg-[#E6DEC8] text-[#0A1628] hover:bg-white shadow-black/25"
-                  : "bg-[#0E1F3D] text-[#F7F4EE] hover:bg-[#1B3B7A] shadow-[#0A1628]/20"
-              }`}
+              className="group/cta inline-flex items-center gap-1.5 rounded-full px-4 sm:px-5 py-2 text-xs sm:text-sm font-extrabold shadow-md bg-[#E6DEC8] text-[#0A1628] hover:bg-white shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]"
             >
               Get Started
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <svg className="h-3.5 w-3.5 transition-transform duration-200 group-hover/cta:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5-5 5M6 12h12" />
               </svg>
             </Link>
@@ -203,9 +140,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
               aria-controls="mobile-nav"
-              className={`md:hidden rounded-xl p-2 transition-colors duration-200 ${
-                transparent ? "text-white hover:bg-white/10" : "text-[#0A1628] hover:bg-[#EFE9DC]"
-              }`}
+              className="md:hidden rounded-full p-2 text-white hover:bg-white/15 transition-colors duration-200"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 {menuOpen ? (
@@ -218,12 +153,12 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           </div>
         </div>
 
-        {/* Mobile menu */}
+        {/* Mobile frosted glass sheet */}
         <div
           id="mobile-nav"
-          className={`md:hidden overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`pointer-events-auto mx-auto mt-2 max-w-6xl md:hidden overflow-hidden rounded-3xl transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             menuOpen
-              ? "max-h-72 border-t border-[#E6DEC8]/15 bg-[#0A1628]/98 backdrop-blur-xl"
+              ? "max-h-80 border border-[#E6DEC8]/20 bg-[#0A1628]/92 shadow-2xl backdrop-blur-2xl"
               : "max-h-0"
           }`}
         >
@@ -278,15 +213,17 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             {/* Brand */}
             <div className="lg:col-span-1">
               <Link href="/" className="flex items-center gap-2.5 group w-fit">
-                <div className="relative h-10 w-10 overflow-hidden rounded-xl shadow-md ring-1 ring-[#E6DEC8]/25 transition-transform group-hover:scale-105">
-                  <Image src="/logo.png" alt="VIMS Events" fill className="object-cover" />
-                </div>
+                <VimsLogo
+                  size={42}
+                  variant="onDark"
+                  className="transition-transform group-hover:scale-105"
+                />
                 <div>
                   <span className="text-lg font-extrabold text-white tracking-tight block leading-none">
-                    VIMS <span className="text-[#E6DEC8]">Events</span>
+                    VIMS <span className="text-[#D96B52]">Events</span>
                   </span>
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D]">
-                    Smart Business Networking
+                    Attend · Connect · Grow
                   </span>
                 </div>
               </Link>

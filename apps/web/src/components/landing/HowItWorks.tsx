@@ -26,7 +26,7 @@ const COLUMNS: ReadonlyArray<TrackColumn> = [
       },
       {
         title: "Share one event QR",
-        body: "Attendees join with one scan from any phone browser. No app downloads or login friction.",
+        body: "Attendees join with one QR scan on mobile web or right inside the VIMS Events app.",
       },
       {
         title: "Track ROI in real time",
@@ -48,7 +48,7 @@ const COLUMNS: ReadonlyArray<TrackColumn> = [
       },
       {
         title: "Walk out with a clean address book",
-        body: "Every connection saved with notes, exportable to vCard or CSV anytime.",
+        body: "Every connection saved with notes — ready to save to your phone contacts or download for Excel.",
       },
     ],
   },
@@ -66,7 +66,11 @@ export function HowItWorks() {
   return (
     <section
       id="how-it-works"
-      className="relative bg-[#F7F4EE] py-16 lg:py-24 scroll-mt-20 overflow-hidden border-b border-[#E6DEC8]"
+      className="relative py-16 lg:py-24 scroll-mt-20 overflow-hidden"
+      style={{
+        background:
+          "linear-gradient(180deg, #DCE2EC 0%, #EAE8E2 46%, #F7F4EE 100%)",
+      }}
     >
       <div
         ref={ref}
