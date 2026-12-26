@@ -50,6 +50,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
 
           {/* Desktop interactive sliding-pill glass nav — static crisp ink */}
           <nav
+            aria-label="Primary navigation"
             onMouseLeave={() => setHoveredNav(null)}
             className="hidden items-center gap-1 rounded-full p-1 md:flex bg-white/[0.08] border border-[#D4B483]/25"
           >
@@ -79,12 +80,16 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
 
           {/* Actions — static crisp ink */}
           <div className="flex items-center gap-2">
-            {/* Login dropdown */}
+            {/* Login dropdown — hover + keyboard focus-within accessible */}
             <div className="relative group hidden sm:block">
-              <button className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/12 transition-colors duration-200">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/12 transition-colors duration-200"
+              >
                 Log In
                 <svg
-                  className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-180"
+                  className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -93,7 +98,10 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </button>
-              <div className="absolute right-0 top-full mt-3 w-56 rounded-3xl border border-[#E6DEC8]/25 bg-[#0A1628]/95 backdrop-blur-2xl shadow-2xl opacity-0 invisible translate-y-1.5 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 transition-all duration-200 overflow-hidden">
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2.5 w-56 rounded-2xl border border-[#D4B483]/25 bg-[#0A1628]/96 backdrop-blur-xl shadow-2xl opacity-0 invisible translate-y-1 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 transition-all duration-180 overflow-hidden"
+              >
                 <Link
                   href="/auth/organiser/login"
                   className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white/90 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"

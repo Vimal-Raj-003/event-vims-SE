@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useAnalytics, useAttendeeProfile } from "@/lib/hooks/use-attendee";
 import { useToast } from "@/hooks/use-toast";
@@ -70,7 +70,27 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
   const { isAuthenticated, profileCompleted, setProfileCompleted } = useAuthStore();
   const { data: profile, isLoading: profileLoading } = useAttendeeProfile();
   const { data: analytics } = useAnalytics();
-  const unreadNotifs = pathname === "/connections" ? 0 : (analytics?.connections?.pending ?? 3);
+  const [extraAnnouncements, setExtraAnnouncements] = useState(0);
+
+  useEffect(() => {
+    function syncAnnouncements() {
+      try {
+        const raw = localStorage.getItem("vims:announcements");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          setExtraAnnouncements(parsed.filter((a: { unread?: boolean }) => a.unread !== false).length);
+        }
+      } catch {
+        setExtraAnnouncements(0);
+      }
+    }
+    syncAnnouncements();
+    window.addEventListener("storage", syncAnnouncements);
+    return () => window.removeEventListener("storage", syncAnnouncements);
+  }, [pathname]);
+
+  const unreadNotifs =
+    pathname === "/connections" ? 0 : (analytics?.connections?.pending ?? 3) + extraAnnouncements;
   const navTabs: LiquidNavTab[] = TABS.map((t) =>
     t.href === "/connections" ? { ...t, badge: unreadNotifs } : t,
   );
@@ -164,147 +184,32 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
     );
   }
 
+  // Dedicated Mobile App View (centered 430px phone shell on desktop, full-bleed on phones)
   return (
-    <div className="flex min-h-screen ios-canvas text-[#0A1628]">
-      {/* ── DESKTOP SIDEBAR (lg+) ──────────────────────────────────── */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0A1628] text-white border-r border-[#E6DEC8]/15 z-40">
-        {/* Brand */}
-        <div className="flex h-16 items-center gap-3 px-5 border-b border-white/10">
-          <Link href="/home" className="flex items-center gap-3 group">
-            <VimsLogo size={38} variant="onDark" className="transition-transform group-hover:scale-105" />
-            <div>
-              <p className="text-sm font-extrabold text-white leading-none">
-                VIMS <span className="text-[#5EEAD4]">Events</span>
-              </p>
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C69B6D] mt-1">
-                Attendee Portal
-              </p>
-            </div>
-          </Link>
-        </div>
-
-        {/* Active Event Pill */}
-        <div className="px-4 pt-4">
-          <div className="rounded-2xl bg-white/[0.06] border border-[#E6DEC8]/15 px-3.5 py-2.5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#E6DEC8]/70">
-                Active Event
-              </span>
-            </div>
-            <p className="mt-1 text-xs font-bold text-white truncate">{eventName}</p>
-          </div>
-        </div>
-
-        {/* Nav Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {navTabs.map((tab) => {
-            const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
-            return (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all ${
-                  active
-                    ? "bg-[#E6DEC8] text-[#0A1628] shadow-sm"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white"
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="shrink-0">{tab.icon(active)}</span>
-                  <span className="truncate">{tab.label}</span>
-                </span>
-                {tab.badge !== undefined && tab.badge > 0 && (
-                  <span className="relative flex h-5 min-w-[20px] shrink-0 items-center justify-center">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#BE123C] opacity-65" />
-                    <span className="relative inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#BE123C] px-1.5 text-[10px] font-extrabold text-white">
-                      {tab.badge > 9 ? "9+" : tab.badge}
-                    </span>
+    <div className="min-h-screen ios-canvas text-[#0A1628] flex justify-center">
+      <div className="relative flex min-h-screen w-full max-w-[430px] flex-col bg-[#F7F4EE] dark:bg-[#050911] sm:my-4 sm:min-h-[calc(100vh-2rem)] sm:rounded-[34px] sm:border sm:border-[#DFD7C4] dark:sm:border-[#D4B483]/25 sm:shadow-[0_24px_70px_-18px_rgba(10,22,40,0.35)] overflow-x-clip">
+        {/* Top Mobile App Header */}
+        <header className="sticky top-0 z-30 border-b border-[#E6DEC8] dark:border-white/10 ios-glass sm:rounded-t-[34px]">
+          <div className="flex h-14 items-center justify-between px-4">
+            <Link href="/home" className="flex items-center gap-2 min-w-0 group">
+              <VimsLogo size={34} variant="onLight" className="transition-transform group-hover:scale-105" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-extrabold tracking-tight text-[#0A1628] dark:text-[#F5F0E6] leading-none">
+                    VIMS <span className="text-[#0D9488] dark:text-[#5EEAD4]">Events</span>
                   </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Bottom Profile & Settings */}
-        <div className="border-t border-white/10 p-3 space-y-1">
-          <Link
-            href="/settings"
-            className={`flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-              pathname === "/settings"
-                ? "bg-white/15 text-white"
-                : "text-slate-400 hover:bg-white/10 hover:text-white"
-            }`}
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            Settings &amp; Privacy
-          </Link>
-
-          <Link
-            href="/card"
-            className="flex items-center gap-3 rounded-xl p-2 hover:bg-white/10 transition-colors"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1B3B7A] border border-[#E6DEC8]/25 text-xs font-extrabold text-[#E6DEC8]">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-white">
-                {profileWithMeta?.firstName
-                  ? `${profileWithMeta.firstName} ${profileWithMeta.lastName ?? ""}`.trim()
-                  : "Attendee"}
-              </p>
-              <p className="truncate text-[11px] text-slate-400">
-                {profileWithMeta?.designation || "View Digital Card"}
-              </p>
-            </div>
-          </Link>
-        </div>
-      </aside>
-
-      {/* ── MAIN SHELL (Mobile + Desktop) ──────────────────────────── */}
-      <div className="flex flex-1 flex-col min-w-0 lg:pl-64">
-        {/* Top Header — iOS Liquid Glass */}
-        <header className="sticky top-0 z-30 border-b border-white/60 ios-glass">
-          <div className="mx-auto flex h-14 lg:h-16 max-w-lg lg:max-w-5xl items-center justify-between px-4 lg:px-8">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {/* Mobile Brand */}
-              <Link href="/home" className="flex lg:hidden items-center gap-2 min-w-0 group">
-                <VimsLogo size={36} variant="onLight" className="transition-transform group-hover:scale-105" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-extrabold tracking-tight text-[#0A1628] leading-none">
-                      VIMS <span className="text-[#0D9488]">Events</span>
-                    </span>
-                    <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E] animate-pulse" />
-                  </div>
+                  <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E]" />
                 </div>
-              </Link>
-
-              {/* Desktop Page Heading */}
-              <div className="hidden lg:flex flex-col">
-                <h1 className="text-base font-extrabold text-[#0A1628] leading-none">{meta.title}</h1>
-                <p className="text-xs text-[#0E1F3D]/60 mt-1">{meta.subtitle}</p>
+                <p className="text-[10px] font-semibold text-[#0E1F3D]/55 dark:text-slate-400 truncate mt-0.5">
+                  {meta.title}
+                </p>
               </div>
-            </div>
+            </Link>
 
-            {/* Right Actions */}
-            <div className="flex items-center gap-2">
-              <Link
-                href="/scan"
-                className="hidden lg:inline-flex items-center gap-1.5 btn-navy px-4 py-2 text-xs font-bold"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
-                </svg>
-                Scan QR / Card
-              </Link>
+            <div className="flex items-center gap-1.5">
               <Link
                 href="/settings"
-                className="lg:hidden rounded-xl p-2 text-[#0E1F3D]/70 hover:bg-[#EFE9DC] hover:text-[#0A1628] transition-colors"
+                className="rounded-xl p-2 text-[#0E1F3D]/70 dark:text-slate-300 hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
                 aria-label="Settings"
               >
                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
@@ -312,32 +217,39 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
               </Link>
+              <Link
+                href="/card"
+                aria-label="My Profile Card"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0E1F3D] text-[11px] font-extrabold text-[#E6DEC8]"
+              >
+                {initials}
+              </Link>
             </div>
           </div>
         </header>
 
-        {/* Main Content — responsive width */}
-        <main className="mx-auto w-full max-w-lg lg:max-w-5xl flex-1 px-4 lg:px-8 pb-28 lg:pb-10 pt-5 lg:pt-7">
+        {/* Mobile App Single-Column Main Content */}
+        <main className="w-full flex-1 px-4 pb-28 pt-4">
           {children}
         </main>
 
-        {/* Floating iOS Glass icon-only back symbol on every Attendee page */}
+        {/* Floating icon-only back button inside mobile view */}
         <button
           type="button"
           onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
           aria-label="Go back"
           title="Go back"
-          className="fixed bottom-24 left-4 lg:bottom-6 lg:left-[276px] z-30 flex h-11 w-11 items-center justify-center rounded-full ios-glass-pill text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white hover:scale-105 active:scale-95 transition-all"
+          className="fixed bottom-24 left-4 sm:left-[calc(50%-200px)] z-30 flex h-10 w-10 items-center justify-center rounded-full ios-glass-pill text-[#0E1F3D] dark:text-[#F5F0E6] transition-all"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
           </svg>
         </button>
-      </div>
 
-      {/* ── MOBILE LIQUID BOTTOM NAV (< lg only) ───────────────────── */}
-      <div className="lg:hidden">
-        <LiquidNavBar tabs={navTabs} activeIndex={activeTabIndex} />
+        {/* Mobile Liquid Bottom Navigation (always visible in Mobile App View) */}
+        <div className="mx-auto w-full max-w-[430px]">
+          <LiquidNavBar tabs={navTabs} activeIndex={activeTabIndex} />
+        </div>
       </div>
 
       <Toaster />

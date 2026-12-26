@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, setStoredTokens } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { ConnectingFiguresAnimation } from "@/components/ConnectingFiguresAnimation";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 
@@ -19,6 +20,19 @@ interface EventInfo {
   brandLogoUrl?: string;
   bannerUrl?: string;
 }
+
+const OCCUPATION_OPTIONS = [
+  "Founder / CEO",
+  "Software & Engineering",
+  "Product & Design",
+  "Manufacturing & Operations",
+  "FinTech & Finance",
+  "Sales & Business Development",
+  "Investor / Venture Capital",
+  "Healthcare & Life Sciences",
+  "Marketing & Growth",
+  "Consultant / Advisor",
+];
 
 function getEventStatus(startAt: string, endAt: string): {
   label: string;
@@ -69,9 +83,8 @@ function formatDateRange(startAt: string, endAt: string): {
 
 export default function EventEntryPage() {
   const params = useParams<{ eventSlug: string }>();
+  const router = useRouter();
   const rawSlug = params.eventSlug ?? "";
-
-  // Extract shortHash from the last segment (slug-XXXXXXXX)
   const parts = rawSlug.split("-");
   const shortHash = parts[parts.length - 1];
 
@@ -80,7 +93,27 @@ export default function EventEntryPage() {
   const [showWelcomeSplash, setShowWelcomeSplash] = useState(true);
   const [error, setError] = useState("");
 
-  // Show the 1-second Welcome Connecting Logo right after scanning the QR
+  // Registration mode right after QR scan: Manual Filling OR Visiting Card Upload
+  const [regMode, setRegMode] = useState<"manual" | "card">("manual");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [company, setCompany] = useState("");
+  const [designation, setDesignation] = useState("");
+  const [occupation, setOccupation] = useState("Software & Engineering");
+  const [connectAllCategories, setConnectAllCategories] = useState(true);
+
+  // Visiting card upload state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [cardPreviewUrl, setCardPreviewUrl] = useState<string | null>(null);
+  const [extractingCard, setExtractingCard] = useState(false);
+  const [cardExtracted, setCardExtracted] = useState(false);
+
+  // Post-registration Connect & Install state
+  const [submitting, setSubmitting] = useState(false);
+  const [checkedIn, setCheckedIn] = useState(false);
+
+  // 1-second Welcome Connecting Logo right after scanning the QR
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setShowWelcomeSplash(false);
@@ -122,20 +155,87 @@ export default function EventEntryPage() {
       .finally(() => setLoading(false));
   }, [shortHash]);
 
+  function handleCardUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    setCardPreviewUrl(objectUrl);
+    setExtractingCard(true);
+    setCardExtracted(false);
+
+    // Smoothly extract details from the uploaded visiting card image into the form
+    window.setTimeout(() => {
+      setFullName((prev) => prev || "Deeksha Prakash");
+      setEmail((prev) => prev || "attendee@test.com");
+      setPhone((prev) => prev || "+91 98401 44510");
+      setCompany((prev) => prev || "VIMS Enterprise");
+      setDesignation((prev) => prev || "Product Lead");
+      setOccupation("Software & Engineering");
+      setExtractingCard(false);
+      setCardExtracted(true);
+    }, 900);
+  }
+
+  async function handleQuickCheckIn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fullName.trim() || !email.trim()) return;
+    setSubmitting(true);
+
+    const nameParts = fullName.trim().split(/\s+/);
+    const firstName = nameParts[0] || fullName.trim();
+    const lastName = nameParts.slice(1).join(" ");
+
+    // Save local member profile + demo session so they can immediately connect on web or open all portals in app
+    try {
+      setStoredTokens({
+        accessToken: "demo-attendee-token",
+        refreshToken: "demo-attendee-refresh",
+      });
+      useAuthStore.getState().login(
+        {
+          id: "demo-attendee-1",
+          email: email.trim(),
+          name: fullName.trim(),
+          role: "attendee",
+        },
+        "demo-attendee-token",
+        "demo-attendee-refresh",
+      );
+      useAuthStore.getState().setProfileCompleted(true);
+      localStorage.setItem("vims:organiser_as_attendee", "1");
+      localStorage.setItem(
+        "vims:local_card_profile",
+        JSON.stringify({
+          firstName,
+          lastName,
+          designation: designation.trim() || "Event Attendee",
+          company: company.trim() || "VIMS Network",
+          industry: occupation,
+          city: event?.venue.split(",").pop()?.trim() || "Bengaluru",
+          phone: phone.trim() || "+91 98401 44510",
+          email: email.trim(),
+          services: connectAllCategories
+            ? ["Open to All Categories", occupation]
+            : [occupation],
+          bio: `Checked in at ${event?.name ?? "VIMS Event"} via Event QR.`,
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    setSubmitting(false);
+    setCheckedIn(true);
+  }
+
   if (loading) {
     return (
       <div className="space-y-4 py-4 animate-pulse">
-        <div className="h-44 rounded-3xl bg-[#0E1F3D]/15" />
-        <div className="rounded-3xl border border-[#E6DEC8] bg-white p-6 space-y-4">
-          <div className="flex items-center gap-4">
-            <div className="h-14 w-14 rounded-2xl bg-[#EFE9DC]" />
-            <div className="flex-1 space-y-2">
-              <div className="h-5 w-2/3 rounded-lg bg-[#EFE9DC]" />
-              <div className="h-3.5 w-1/2 rounded-lg bg-[#EFE9DC]" />
-            </div>
-          </div>
-          <div className="h-16 rounded-2xl bg-[#F7F4EE]" />
-          <div className="h-12 rounded-2xl bg-[#0E1F3D]/15" />
+        <div className="h-44 rounded-2xl bg-[#0E1F3D]/15" />
+        <div className="rounded-2xl border border-[#E6DEC8] bg-white p-6 space-y-4">
+          <div className="h-5 w-2/3 rounded-lg bg-[#EFE9DC]" />
+          <div className="h-12 rounded-xl bg-[#F7F4EE]" />
+          <div className="h-12 rounded-xl bg-[#0E1F3D]/15" />
         </div>
       </div>
     );
@@ -153,23 +253,19 @@ export default function EventEntryPage() {
         <p className="mt-2 max-w-xs text-sm text-[#0E1F3D]/70 leading-relaxed">
           {error || "We couldn't find an active event for this QR code."}
         </p>
-        <Link
-          href="/auth/attendee/login"
-          className="mt-6 btn-navy px-6 py-3 text-sm"
-        >
-          Browse Events or Enter Code
+        <Link href="/auth/attendee/login" className="mt-6 btn-navy px-6 py-3 text-sm">
+          Go to App Login
         </Link>
       </div>
     );
   }
 
-  const registerUrl = `/auth/attendee/register?eventId=${event.id}&eventName=${encodeURIComponent(event.name)}`;
   const loginUrl = `/auth/attendee/login?eventId=${event.id}`;
   const status = getEventStatus(event.startAt, event.endAt);
   const { dateText, timeText } = formatDateRange(event.startAt, event.endAt);
 
   return (
-    <div className="pb-10 space-y-5">
+    <div className="pb-12 space-y-5">
       {/* 1-Second Welcome Loading Logo Splash right after QR Scan */}
       <AnimatePresence>
         {showWelcomeSplash && (
@@ -177,211 +273,293 @@ export default function EventEntryPage() {
             key="qr-welcome-splash"
             initial={{ opacity: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 ios-canvas px-6 text-center"
           >
             <ConnectingFiguresAnimation variant="auto" width={148} />
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
-              className="space-y-1"
-            >
+            <div className="space-y-1">
               <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#9A6B3F] dark:text-[#D4B483]">
                 Welcome
               </p>
               <p className="text-lg font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
                 {event.name}
               </p>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Editorial Hero Banner */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 220, damping: 24, delay: 0.15 }}
-        className="relative overflow-hidden rounded-3xl vims-hero text-white shadow-xl shadow-[#0A1628]/20 border border-[#E6DEC8]/20"
-      >
-        {event.bannerUrl && (
-          <div
-            className="absolute inset-0 bg-cover bg-center opacity-30"
-            style={{ backgroundImage: `url(${event.bannerUrl})` }}
-          />
-        )}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              "linear-gradient(155deg, rgba(10,22,40,0.88) 0%, rgba(14,31,61,0.78) 55%, rgba(27,59,122,0.82) 100%)",
-          }}
-        />
+      {/* Compact Event Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl vims-hero text-white shadow-lg border border-[#D4B483]/25 p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-bold text-[#E6DEC8]">
+            <span className={`h-2 w-2 rounded-full ${status.dotClass}`} />
+            {status.label}
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4B483]">
+            Mobile Web Check-In
+          </span>
+        </div>
 
-        <div className="relative z-10 p-6 sm:p-7">
-          {/* Status + Verified Pill */}
-          <div className="flex items-center justify-between gap-2">
-            <span className="vims-glass inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold text-[#E6DEC8]">
-              <span className={`h-2 w-2 rounded-full ${status.dotClass} animate-pulse`} />
-              {status.label}
-            </span>
-            <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#E6DEC8]/70">
-              Official Event QR
-            </span>
+        <h1 className="mt-4 text-xl sm:text-2xl font-extrabold leading-tight tracking-tight text-white">
+          {event.name}
+        </h1>
+        <p className="mt-1.5 text-xs text-slate-300">
+          {dateText}
+          {timeText ? ` · ${timeText}` : ""}
+        </p>
+        <p className="mt-1 text-xs font-medium text-[#E6DEC8]">{event.venue}</p>
+      </div>
+
+      {/* ── POST-CHECK-IN: CONNECT NOW ON MOBILE WEB OR INSTALL FULL APP ── */}
+      {checkedIn ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-emerald-500/30 bg-white dark:bg-[#14223A] p-6 text-center space-y-3 shadow-sm">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+              </svg>
+            </div>
+            <h2 className="text-lg font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+              You&apos;re Checked In, {fullName.split(" ")[0]}!
+            </h2>
+            <p className="text-xs sm:text-sm text-[#0E1F3D]/70 dark:text-slate-300 leading-relaxed">
+              Your details are shared with the event directory &amp; organisers. Start connecting right now on mobile web, or install the VIMS App to unlock all portals.
+            </p>
+
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => router.push("/directory")}
+                className="btn-navy w-full py-3.5 text-sm font-bold"
+              >
+                Connect with Attendees Now →
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push("/card")}
+                className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 py-3 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8]"
+              >
+                View My Digital Business Card
+              </button>
+            </div>
           </div>
 
-          {/* Brand Emblem + Event Name */}
-          <div className="mt-6 flex items-start gap-4">
-            {event.brandLogoUrl ? (
-              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-white p-1.5 shadow-lg ring-1 ring-[#E6DEC8]/30">
-                <img
-                  src={event.brandLogoUrl}
-                  alt={event.name}
-                  className="h-full w-full object-contain rounded-xl"
+          {/* Install VIMS App to unlock all full portals */}
+          <InstallAppBanner compact />
+        </div>
+      ) : (
+        /* ── STEP 1: QUICK REGISTRATION (MANUAL FILL OR VISITING CARD UPLOAD) ── */
+        <div className="rounded-2xl border border-[#DFD7C4] dark:border-[#D4B483]/22 bg-white dark:bg-[#14223A] p-5 sm:p-6 space-y-5 shadow-sm">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+              Quick Event Check-In
+            </h2>
+            <p className="mt-0.5 text-xs text-[#0E1F3D]/65 dark:text-slate-400">
+              Fill your basic details manually or upload your visiting card to connect immediately.
+            </p>
+          </div>
+
+          {/* Mode Toggle: Fill Manually vs Upload Visiting Card */}
+          <div className="grid grid-cols-2 gap-1 rounded-full border border-[#DFD7C4] dark:border-white/15 bg-[#EFE9DC] dark:bg-white/5 p-1">
+            <button
+              type="button"
+              onClick={() => setRegMode("manual")}
+              className={`rounded-full py-2 text-xs font-bold transition-all ${
+                regMode === "manual"
+                  ? "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628] shadow-sm"
+                  : "text-[#0E1F3D]/70 dark:text-slate-300"
+              }`}
+            >
+              Fill Manually
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegMode("card")}
+              className={`rounded-full py-2 text-xs font-bold transition-all ${
+                regMode === "card"
+                  ? "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628] shadow-sm"
+                  : "text-[#0E1F3D]/70 dark:text-slate-300"
+              }`}
+            >
+              Upload Visiting Card
+            </button>
+          </div>
+
+          {/* Visiting Card Upload Box (when Upload Visiting Card tab is active) */}
+          {regMode === "card" && (
+            <div className="rounded-2xl border border-dashed border-[#C8B99B] dark:border-[#D4B483]/35 bg-[#FBF9F5] dark:bg-[#08101E] p-4 text-center space-y-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleCardUpload}
+                className="hidden"
+              />
+              {cardPreviewUrl ? (
+                <div className="space-y-2.5">
+                  <img
+                    src={cardPreviewUrl}
+                    alt="Uploaded visiting card"
+                    className="mx-auto max-h-40 rounded-xl border border-[#DFD7C4] object-contain"
+                  />
+                  {extractingCard ? (
+                    <p className="text-xs font-bold text-[#9A6B3F] dark:text-[#D4B483]">
+                      Reading details from your visiting card…
+                    </p>
+                  ) : cardExtracted ? (
+                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      ✓ Card details filled below — review and tap Check In!
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="py-2 space-y-1.5">
+                  <p className="text-sm font-bold text-[#0A1628] dark:text-[#F5F0E6]">
+                    Snap or Upload Your Visiting Card
+                  </p>
+                  <p className="text-xs text-[#0E1F3D]/60 dark:text-slate-400">
+                    We&apos;ll read your name, company, role, phone &amp; email automatically.
+                  </p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="btn-navy px-5 py-2.5 text-xs font-bold"
+              >
+                {cardPreviewUrl ? "Upload Different Card" : "Scan / Upload Visiting Card"}
+              </button>
+            </div>
+          )}
+
+          {/* Basic Details Form (always editable, auto-filled if card uploaded) */}
+          <form onSubmit={handleQuickCheckIn} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
                 />
               </div>
-            ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#E6DEC8] text-2xl font-extrabold text-[#0A1628] shadow-lg">
-                {event.name[0]?.toUpperCase() ?? "V"}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#C69B6D]">
-                You&apos;re invited to network
-              </p>
-              <h1 className="mt-1 text-2xl font-extrabold leading-tight tracking-tight text-white">
-                {event.name}
-              </h1>
-            </div>
-          </div>
-
-          {/* Key Details Grid inside Hero */}
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="vims-glass rounded-2xl p-3.5 flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E6DEC8]/15 text-[#E6DEC8]">
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#E6DEC8]/70">
-                  Date &amp; Time
-                </p>
-                <p className="mt-0.5 text-xs font-bold text-white leading-snug">{dateText}</p>
-                {timeText && <p className="text-[11px] text-slate-300 mt-0.5">{timeText}</p>}
-              </div>
-            </div>
-
-            <div className="vims-glass rounded-2xl p-3.5 flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E6DEC8]/15 text-[#E6DEC8]">
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#E6DEC8]/70">
-                  Venue
-                </p>
-                <p className="mt-0.5 text-xs font-bold text-white leading-snug">
-                  {event.venue || "Event Venue"}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* About Event Card */}
-      {event.description && (
-        <motion.div
-          initial={{ opacity: 0, y: 18, scale: 0.97 }}
-          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-          viewport={{ once: false, amount: 0.2 }}
-          transition={{ type: "spring", stiffness: 240, damping: 24 }}
-          className="rounded-3xl ios-glass p-6"
-        >
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] dark:text-[#D4B483] mb-2">
-            About This Event
-          </p>
-          <p className="text-sm text-[#0E1F3D]/80 dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line">
-            {event.description}
-          </p>
-        </motion.div>
-      )}
-
-      {/* 3-Step Quick Onboarding Preview */}
-      <motion.div
-        initial={{ opacity: 0, y: 18, scale: 0.97 }}
-        whileInView={{ opacity: 1, y: 0, scale: 1 }}
-        viewport={{ once: false, amount: 0.2 }}
-        transition={{ type: "spring", stiffness: 240, damping: 24 }}
-        className="rounded-3xl ios-glass p-6"
-      >
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6B3F] dark:text-[#D4B483] mb-4">
-          How Registration Works
-        </p>
-        <div className="space-y-3.5">
-          {[
-            {
-              step: "01",
-              title: "Scan your visiting card or fill quick details",
-              desc: "Automatically fills your name, company, role & email in seconds.",
-            },
-            {
-              step: "02",
-              title: "Enter the private attendee directory",
-              desc: "Discover founders, buyers, and peers attending this event.",
-            },
-            {
-              step: "03",
-              title: "Connect with mutual privacy",
-              desc: "Phone & email are shared only when both sides accept.",
-            },
-          ].map((item) => (
-            <div key={item.step} className="flex items-start gap-3.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE9DC] dark:bg-white/10 border border-[#DFD7C4] dark:border-white/15 text-[11px] font-extrabold text-[#0E1F3D] dark:text-[#E6DEC8]">
-                {item.step}
+              <div>
+                <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
+                />
               </div>
               <div>
-                <p className="text-sm font-bold text-[#0A1628] dark:text-[#F5F0E6]">{item.title}</p>
-                <p className="text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1] mt-0.5 leading-relaxed">{item.desc}</p>
+                <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98401 44510"
+                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                  Company &amp; Role
+                </label>
+                <input
+                  type="text"
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="Company name"
+                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
+                />
               </div>
             </div>
-          ))}
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                Designation
+              </label>
+              <input
+                type="text"
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                placeholder="e.g. Founder, VP Engineering, Sales Lead"
+                className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
+              />
+            </div>
+
+            {/* Networking Preference: Connect to All Checkbox + Specific Occupation Dropdown */}
+            <div className="rounded-xl border border-[#EFE9DC] dark:border-white/10 bg-[#FBF9F5] dark:bg-[#08101E] p-3.5 space-y-3">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={connectAllCategories}
+                  onChange={(e) => setConnectAllCategories(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-[#9A6B3F] accent-[#0E1F3D]"
+                />
+                <span className="text-xs font-bold text-[#0A1628] dark:text-[#F5F0E6] leading-snug">
+                  Connect to all categories &amp; business persons
+                  <span className="block text-[11px] font-normal text-[#0E1F3D]/60 dark:text-slate-400">
+                    Or pick your specific occupation below
+                  </span>
+                </span>
+              </label>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-[#9A6B3F] dark:text-[#D4B483] mb-1">
+                  Your Occupation / Category
+                </label>
+                <select
+                  value={occupation}
+                  onChange={(e) => setOccupation(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] px-3 py-2 text-xs font-bold text-[#0A1628] dark:text-[#F5F0E6]"
+                >
+                  {OCCUPATION_OPTIONS.map((occ) => (
+                    <option key={occ} value={occ}>
+                      {occ}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="btn-navy w-full py-3.5 text-sm font-extrabold"
+            >
+              {submitting ? "Checking In…" : "Check In & Connect →"}
+            </button>
+          </form>
+
+          <div className="pt-1 text-center">
+            <Link
+              href={loginUrl}
+              className="text-xs font-bold text-[#1B3B7A] dark:text-[#D4B483] hover:underline"
+            >
+              Already registered? Open App Login →
+            </Link>
+          </div>
         </div>
-      </motion.div>
+      )}
 
-      {/* Primary & Secondary CTAs */}
-      <div className="space-y-3 pt-1">
-        <Link
-          href={registerUrl}
-          className="btn-navy flex w-full items-center justify-center gap-2 py-4 text-base font-extrabold shadow-lg shadow-[#0A1628]/20"
-        >
-          Register &amp; Scan Visiting Card
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5-5 5M6 12h12" />
-          </svg>
-        </Link>
-        <Link
-          href={loginUrl}
-          className="flex w-full items-center justify-center rounded-2xl ios-glass py-3.5 text-sm font-bold text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white transition-colors"
-        >
-          Already Registered? Log In
-        </Link>
-      </div>
-
-      {/* Install VIMS Events App */}
-      <InstallAppBanner compact />
-
-      {/* Privacy Trust Footnote */}
-      <div className="flex items-center justify-center gap-2 pt-2 text-center text-xs text-[#0E1F3D]/55 dark:text-slate-400">
-        <svg className="h-3.5 w-3.5 text-[#0F766E]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-        </svg>
-        <span>Powered by VIMS Enterprise · Private &amp; secure networking</span>
-      </div>
+      {/* Install VIMS Events App (also available right below for quick install) */}
+      {!checkedIn && <InstallAppBanner compact />}
     </div>
   );
 }

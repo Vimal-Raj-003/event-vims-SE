@@ -93,75 +93,86 @@
   h1,h2,h3,h4,h5,h6 { @apply tracking-tight; }
 }
 
-/* ─── Editorial & iOS Liquid Glass Surfaces ────────────────────── */
+/* ─── Editorial Enterprise Surfaces & Selective Glass ───────────── */
 .ios-canvas {
   background-color: #f7f4ee;
   background-image:
-    radial-gradient(at 12% 8%, rgba(27, 59, 122, 0.08) 0px, transparent 42%),
-    radial-gradient(at 88% 12%, rgba(198, 155, 109, 0.14) 0px, transparent 45%),
-    radial-gradient(at 50% 92%, rgba(15, 118, 110, 0.07) 0px, transparent 48%);
-  background-attachment: fixed;
+    radial-gradient(at 15% 6%, rgba(14, 31, 61, 0.04) 0px, transparent 40%),
+    radial-gradient(at 88% 12%, rgba(212, 180, 131, 0.07) 0px, transparent 42%);
 }
 
 .dark .ios-canvas {
   background-color: #050911;
   background-image:
-    radial-gradient(at 14% 10%, rgba(27, 59, 122, 0.22) 0px, transparent 42%),
-    radial-gradient(at 86% 14%, rgba(198, 155, 109, 0.12) 0px, transparent 40%),
-    radial-gradient(at 50% 90%, rgba(15, 118, 110, 0.1) 0px, transparent 44%);
+    radial-gradient(at 16% 8%, rgba(27, 59, 122, 0.14) 0px, transparent 42%),
+    radial-gradient(at 85% 14%, rgba(212, 180, 131, 0.06) 0px, transparent 38%);
 }
 
+/* Crisp elevated enterprise card surface (clean white/cream in light, elevated navy in dark) */
 .ios-glass {
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(22px) saturate(185%);
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: #ffffff;
+  border: 1px solid rgba(223, 215, 196, 0.9);
   box-shadow:
-    0 10px 30px -10px rgba(10, 22, 40, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 1px 2px rgba(10, 22, 40, 0.04),
+    0 8px 24px -12px rgba(10, 22, 40, 0.08);
 }
 
 .dark .ios-glass {
-  background: rgba(20, 34, 58, 0.84);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(212, 180, 131, 0.22);
+  background: #14223a;
+  border: 1px solid rgba(212, 180, 131, 0.18);
   box-shadow:
-    0 14px 36px -10px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 12px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Selective frosted glass reserved strictly for headers, floating pills & nav bars */
+header.ios-glass {
+  background: rgba(247, 244, 238, 0.88);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-bottom: 1px solid rgba(223, 215, 196, 0.85);
+  box-shadow: 0 1px 3px rgba(10, 22, 40, 0.04);
+}
+
+.dark header.ios-glass {
+  background: rgba(10, 22, 40, 0.86);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid rgba(212, 180, 131, 0.16);
 }
 
 .ios-glass-pill {
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  border: 1px solid rgba(223, 215, 196, 0.85);
-  box-shadow:
-    0 4px 14px -4px rgba(10, 22, 40, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgba(223, 215, 196, 0.9);
+  box-shadow: 0 4px 14px -4px rgba(10, 22, 40, 0.1);
 }
 
 .dark .ios-glass-pill {
-  background: rgba(19, 36, 62, 0.86);
-  border: 1px solid rgba(230, 222, 200, 0.2);
+  background: rgba(20, 34, 58, 0.9);
+  border: 1px solid rgba(212, 180, 131, 0.22);
   color: #f5f0e6;
-  box-shadow:
-    0 6px 18px -4px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.45);
 }
 
 .dark .ios-glass-pill:hover {
-  background: rgba(27, 59, 122, 0.75);
+  background: rgba(27, 59, 122, 0.8);
 }
 
 .ios-glass-dark {
-  background: rgba(10, 22, 40, 0.84);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(230, 222, 200, 0.18);
-  box-shadow:
-    0 14px 36px -12px rgba(7, 16, 30, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: #0e1f3d;
+  border: 1px solid rgba(212, 180, 131, 0.22);
+  box-shadow: 0 12px 30px -12px rgba(5, 9, 17, 0.5);
+}
+
+/* Accessible keyboard focus states across all interactive elements */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 2px;
+}
+.dark :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: #5eead4;
 }
 
 /* Ensure crisp 3-tier contrast in dark mode: Obsidian canvas -> Elevated Slate-Navy cards -> Recessed deep inputs */
@@ -637,7 +648,23 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   transform: translateY(0) scale(0.98);
 }
 
-/* ─── Global Tactile "Come Press Me" Interactive Pop-Up System ─── */
+/* ─── Refined Enterprise Micro-Interaction System ───────────────── */
+@keyframes vimsPagePop {
+  from {
+    opacity: 0.92;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+main > div {
+  animation: vimsPagePop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 1. Buttons & Action Links — Subtle, Disciplined Enterprise Lift */
 main button:not(:disabled),
 header button:not(:disabled),
 main a[class*="rounded-xl"],
@@ -647,12 +674,10 @@ header a[class*="rounded-xl"],
 header a[class*="rounded-2xl"],
 header a[class*="rounded-full"] {
   transition:
-    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 240ms ease,
-    background-color 200ms ease,
-    border-color 200ms ease,
-    filter 200ms ease;
-  will-change: transform;
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
 }
 
 main button:not(:disabled):hover,
@@ -663,8 +688,8 @@ main a[class*="rounded-full"]:hover,
 header a[class*="rounded-xl"]:hover,
 header a[class*="rounded-2xl"]:hover,
 header a[class*="rounded-full"]:hover {
-  transform: translateY(-2.5px) scale(1.028);
-  box-shadow: 0 12px 24px -8px rgba(14, 31, 61, 0.24);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(14, 31, 61, 0.18);
 }
 
 .dark main button:not(:disabled):hover,
@@ -672,7 +697,7 @@ header a[class*="rounded-full"]:hover {
 .dark main a[class*="rounded-xl"]:hover,
 .dark main a[class*="rounded-2xl"]:hover,
 .dark main a[class*="rounded-full"]:hover {
-  box-shadow: 0 12px 26px -8px rgba(212, 180, 131, 0.22);
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.5);
 }
 
 main button:not(:disabled):active,
@@ -683,15 +708,121 @@ main a[class*="rounded-full"]:active,
 header a[class*="rounded-xl"]:active,
 header a[class*="rounded-2xl"]:active,
 header a[class*="rounded-full"]:active {
-  transform: translateY(0.5px) scale(0.96);
+  transform: translateY(0) scale(0.985);
 }
 
-/* Tactile hover lift on interactive glass cards & feature tiles */
-main a.ios-glass:hover,
-main button.ios-glass:hover,
-main article:hover {
-  transform: translateY(-5px) scale(1.018);
-  box-shadow:
-    0 22px 44px -12px rgba(10, 22, 40, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+/* 2. Cards & Panels — Gentle Shadow & Border Highlight (No Aggressive Scaling) */
+main .ios-glass,
+main article,
+main div[class*="rounded-2xl"][class*="border"],
+main div[class*="rounded-3xl"][class*="border"],
+main section[class*="rounded-2xl"],
+main section[class*="rounded-3xl"] {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    border-color 180ms ease;
+}
+
+main .ios-glass:hover,
+main article:hover,
+main div[class*="rounded-2xl"][class*="border"]:hover,
+main div[class*="rounded-3xl"][class*="border"]:hover,
+main section[class*="rounded-2xl"]:hover,
+main section[class*="rounded-3xl"]:hover {
+  transform: translateY(-2px);
+  border-color: rgba(154, 107, 63, 0.38);
+  box-shadow: 0 12px 28px -12px rgba(10, 22, 40, 0.12);
+}
+
+.dark main .ios-glass:hover,
+.dark main article:hover,
+.dark main div[class*="rounded-2xl"][class*="border"]:hover,
+.dark main div[class*="rounded-3xl"][class*="border"]:hover {
+  border-color: rgba(212, 180, 131, 0.32);
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Keep 3D FlipFlashcards silky-smooth without competing CSS hover transforms on their rotating faces */
+[data-flip-card="true"] .ios-glass,
+[data-flip-card="true"] .ios-glass:hover,
+[data-flip-card="true"] .ios-glass-dark,
+[data-flip-card="true"] .ios-glass-dark:hover {
+  transform: none;
+}
+[data-flip-card="true"] .ios-glass-dark,
+[data-flip-card="true"] .ios-glass-dark:hover {
+  transform: rotateY(180deg);
+}
+
+/* 3. Sidebar Navigation Items — Clean Subtle Shift */
+aside a,
+aside button {
+  transition:
+    transform 160ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
+}
+aside a:hover,
+aside button:hover {
+  transform: translateX(2px);
+}
+aside a:active,
+aside button:active {
+  transform: scale(0.99);
+}
+
+/* 4. Table Rows — Clean Enterprise Row Highlight (No Row Scaling) */
+main tbody tr {
+  transition: background-color 150ms ease;
+}
+main tbody tr:hover {
+  background-color: rgba(230, 222, 200, 0.22);
+}
+.dark main tbody tr:hover {
+  background-color: rgba(212, 180, 131, 0.08);
+}
+
+/* 5. Form Inputs & Dropdowns — Crisp Focus Ring */
+main input,
+main select,
+main textarea {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+main input:focus,
+main select:focus,
+main textarea:focus {
+  border-color: #0d9488;
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+.dark main input:focus,
+.dark main select:focus,
+.dark main textarea:focus {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  main > div {
+    animation: none;
+  }
+  main button:hover,
+  main a:hover,
+  main .ios-glass:hover,
+  main article:hover,
+  main tbody tr:hover,
+  aside a:hover {
+    transform: none !important;
+  }
 }

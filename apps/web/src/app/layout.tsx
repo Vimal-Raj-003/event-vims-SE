@@ -37,6 +37,7 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "VIMS Events", url: "https://vims.events" }],
   creator: "VIMS Events",
+  manifest: "/manifest.json",
   openGraph: {
     type: "website",
     locale: "en_GB",

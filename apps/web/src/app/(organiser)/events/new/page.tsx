@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
+import { PrintableQrPoster } from "@/components/PrintableQrPoster";
 
 interface CreateEventPayload {
   name: string;
@@ -134,6 +135,7 @@ export default function NewEventPage() {
   } | null>(null);
 
   const [form, setForm] = useState<CreateEventPayload>(INITIAL_FORM);
+  const [showPosterPreview, setShowPosterPreview] = useState(false);
 
   const [draftStatus, setDraftStatus] = useState<"unknown" | "has-draft" | "no-draft">("unknown");
   const [pendingDraft, setPendingDraft] = useState<Draft | null>(null);
@@ -237,25 +239,29 @@ export default function NewEventPage() {
   }
 
   if (submittedRequest) {
+    const formattedDate = submittedRequest.startAt
+      ? new Date(submittedRequest.startAt).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : "Upcoming Event";
+    const slug = submittedRequest.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
     return (
-      <div className="mx-auto max-w-xl py-8 space-y-5">
-        <div className="rounded-3xl ios-glass p-6 sm:p-8 text-center space-y-4">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-lg">
-            <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5z" />
-            </svg>
-          </div>
+      <div className="mx-auto max-w-2xl py-6 space-y-5">
+        <div className="rounded-3xl ios-glass p-6 text-center space-y-3.5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/30 px-3 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
             <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
             Pending Admin Approval
           </span>
           <h1 className="text-xl font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
-            Event Request Sent &amp; QR Prepared
+            Event Request Sent &amp; Venue QR Poster Ready
           </h1>
           <p className="text-xs text-[#0E1F3D]/70 dark:text-[#CBD5E1] leading-relaxed">
-            <strong className="text-[#0A1628] dark:text-white">{submittedRequest.name}</strong> ({submittedRequest.venue}) has been sent to the Super Admin. Once approved, your official Event QR will activate immediately.
+            <strong className="text-[#0A1628] dark:text-white">{submittedRequest.name}</strong> ({submittedRequest.venue}) has been sent to the Super Admin. Download your printable A4 or Standee Venue QR Poster below!
           </p>
-          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
             <Link
               href="/admin/overview?demo=1"
               className="btn-navy flex-1 py-3 text-xs font-extrabold text-center"
@@ -274,6 +280,13 @@ export default function NewEventPage() {
             </button>
           </div>
         </div>
+
+        <PrintableQrPoster
+          eventName={submittedRequest.name}
+          venue={submittedRequest.venue}
+          dateLabel={formattedDate}
+          eventSlug={slug}
+        />
       </div>
     );
   }
@@ -282,12 +295,37 @@ export default function NewEventPage() {
     <div className="h-full flex flex-col max-w-4xl mx-auto">
 
       {/* Page title */}
-      <div className="flex items-center justify-between mb-4 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0">
         <div>
           <h1 className="text-xl font-extrabold text-foreground tracking-tight">Create Event</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Fill in the details below to launch your event</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Fill in the details below to launch your event &amp; generate a printable QR poster</p>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowPosterPreview((v) => !v)}
+          className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 px-3.5 py-2 text-xs font-extrabold text-[#0E1F3D] dark:text-[#E6DEC8]"
+        >
+          {showPosterPreview ? "Hide QR Poster Preview" : "Preview Printable QR Poster"}
+        </button>
       </div>
+
+      {showPosterPreview && (
+        <div className="mb-5 shrink-0">
+          <PrintableQrPoster
+            eventName={form.name || "TechSummit Bengaluru 2026"}
+            venue={form.venue || "Sheraton Grand, Bengaluru"}
+            dateLabel={
+              form.startAt
+                ? new Date(form.startAt).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })
+                : "24 Dec 2026"
+            }
+          />
+        </div>
+      )}
 
       {/* Restore-draft prompt */}
       {draftStatus === "has-draft" && pendingDraft && (

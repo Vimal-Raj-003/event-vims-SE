@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { showToast } from "@/hooks/use-toast";
 
@@ -78,6 +78,30 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 export default function NotificationsPage() {
   const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [filter, setFilter] = useState<"all" | "request" | "announcement">("all");
+
+  // Merge live Organiser Broadcast Announcements from localStorage
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("vims:announcements");
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const liveAnnouncements: NotificationItem[] = parsed.map(
+          (a: { id: string; event?: string; title: string; detail: string; time?: string; unread?: boolean }) => ({
+            id: a.id,
+            kind: "announcement",
+            title: a.title,
+            subtitle: `${a.event || "VIMS Event"} · Organiser Broadcast`,
+            detail: a.detail,
+            time: a.time || "Just now",
+            unread: a.unread !== false,
+          }),
+        );
+        setItems([...liveAnnouncements, ...INITIAL_NOTIFICATIONS]);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const unreadCount = items.filter((i) => i.unread).length;
 

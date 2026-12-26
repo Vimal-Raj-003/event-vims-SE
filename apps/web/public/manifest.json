@@ -1,0 +1,10 @@
+{
+  "name": "VIMS Events — Smart Networking",
+  "short_name": "VIMS Events",
+  "description": "Scan Event QR, exchange digital business cards, and connect with professionals.",
+  "start_url": "/auth/attendee/login",
+  "display": "standalone",
+  "background_color": "#0A1628",
+  "theme_color": "#0E1F3D",
+  "orientation": "portrait-primary"
+}

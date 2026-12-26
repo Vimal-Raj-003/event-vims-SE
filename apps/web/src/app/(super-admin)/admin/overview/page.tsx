@@ -192,9 +192,35 @@ export default function AdminOverviewPage() {
 
   function updateRequestStatus(id: string, nextStatus: "APPROVED" | "REJECTED") {
     setEventRequests((prev) => {
+      const target = prev.find((r) => r.id === id);
       const updated = prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r));
       try {
         localStorage.setItem("vims:pending_event_requests", JSON.stringify(updated));
+        if (target) {
+          const rawAudit = localStorage.getItem("vims:audit_trail");
+          const existingAudit = rawAudit ? JSON.parse(rawAudit) : [];
+          const entry = {
+            id: `aud-${Date.now()}`,
+            actorRole: "Super Admin",
+            action:
+              nextStatus === "APPROVED"
+                ? `Approved & Activated Event QR — ${target.name}`
+                : `Rejected Event QR Request — ${target.name}`,
+            entityType: "Event QR Approval",
+            entityId: target.id,
+            metadata: {
+              organiser: target.organiserName,
+              venue: target.venue,
+              decision: nextStatus,
+            },
+            createdAt: new Date().toISOString(),
+            organiser: { name: "Super Admin", email: "superadmin@test.com" },
+          };
+          localStorage.setItem(
+            "vims:audit_trail",
+            JSON.stringify([entry, ...(Array.isArray(existingAudit) ? existingAudit : [])].slice(0, 50)),
+          );
+        }
       } catch {
         // ignore storage errors
       }
@@ -332,11 +358,12 @@ export default function AdminOverviewPage() {
 
       {/* Event & QR Approval Requests from Organisers */}
       <motion.section
-        initial={{ opacity: 0, y: 18, scale: 0.98 }}
-        whileInView={{ opacity: 1, y: 0, scale: 1 }}
-        viewport={{ once: false, amount: 0.15 }}
-        transition={{ type: "spring", stiffness: 240, damping: 24 }}
-        className="rounded-3xl ios-glass p-6 space-y-4 border border-[#D4B483]/45"
+        id="approvals"
+        initial={{ opacity: 0, y: 12 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="scroll-mt-24 rounded-2xl ios-glass p-6 space-y-4 border border-[#D4B483]/45"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -449,9 +476,11 @@ export default function AdminOverviewPage() {
                 key={org.id}
                 initial={{ opacity: 0, y: 14, scale: 0.97 }}
                 whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                whileHover={{ y: -4, scale: 1.02 }}
+                whileTap={{ scale: 0.99 }}
                 viewport={{ once: false, amount: 0.2 }}
-                transition={{ type: "spring", stiffness: 260, damping: 24, delay: idx * 0.04 }}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6DEC8] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3.5"
+                transition={{ type: "spring", stiffness: 280, damping: 22, delay: idx * 0.04 }}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6DEC8] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3.5 hover:border-[#C69B6D] hover:bg-white dark:hover:bg-white/10 hover:shadow-md cursor-pointer transition-colors"
               >
                 <div className="min-w-0">
                   <p className="text-sm font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
@@ -498,8 +527,10 @@ export default function AdminOverviewPage() {
                 key={ev.id}
                 initial={{ opacity: 0, y: 14, scale: 0.97 }}
                 whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                whileHover={{ y: -4, scale: 1.02 }}
+                whileTap={{ scale: 0.99 }}
                 viewport={{ once: false, amount: 0.2 }}
-                transition={{ type: "spring", stiffness: 260, damping: 24, delay: idx * 0.04 }}
+                transition={{ type: "spring", stiffness: 280, damping: 22, delay: idx * 0.04 }}
               >
                 <Link
                   href={`/admin/events/${ev.id}`}

@@ -136,8 +136,8 @@ export default function DashboardPage() {
         </div>
       </motion.div>
 
-      {/* Interactive 3D Flip Flashcards Quick Stats Grid */}
-      <div className="mb-5 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* Interactive 3D Flip Flashcards Quick Stats Grid (2x2 Mobile View) */}
+      <div className="mb-5 grid grid-cols-2 gap-3">
         <FlipFlashcard
           index={0}
           className="h-[152px]"
@@ -294,161 +294,172 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* Suggestions Preview */}
-      {topSuggestions.length > 0 && (
-        <div className="mb-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-foreground">People You Should Meet</h2>
-            <Link href="/suggestions" className="text-xs font-medium text-primary hover:underline">
-              See All
+      {/* Mobile Single-Column Stack: Networking Pulse + People You Should Meet */}
+      <div className="space-y-5">
+        <div className="space-y-5">
+          {/* Smooth Networking Activity Pulse Curve */}
+          <NetworkingPulseChart />
+
+          {/* Pending Connections */}
+          {a.connections.pending > 0 && (
+            <Link
+              href="/requests"
+              className="flex items-center gap-3 rounded-2xl border border-amber-200 dark:border-amber-400/25 bg-amber-50 dark:bg-amber-500/10 p-4 transition-all hover:bg-amber-100 dark:hover:bg-amber-500/15"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-500/20">
+                <span className="text-sm font-bold text-amber-700 dark:text-amber-300">{a.connections.pending}</span>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">Pending Requests</p>
+                <p className="text-xs text-amber-700 dark:text-amber-300/80">You have {a.connections.pending} connection request(s) waiting</p>
+              </div>
+              <svg className="ml-auto h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
             </Link>
-          </div>
-          <div className="space-y-2.5">
-            {topSuggestions.map((s: { attendee: { id: string; firstName: string; lastName: string; designation: string; company: string; profilePhotoUrl: string | null }; score: number }, idx: number) => (
-              <motion.div
-                key={s.attendee.id}
-                initial={{ opacity: 0, y: 18, scale: 0.96 }}
-                whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: false, amount: 0.2 }}
-                transition={{ type: "spring", stiffness: 240, damping: 24, delay: idx * 0.05 }}
-              >
-                <Link
-                  href={`/profile/${s.attendee.id}?from=home`}
-                  className="flex items-center gap-3 rounded-2xl ios-glass p-3.5 hover:shadow-md transition-all"
-                >
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-xs font-extrabold text-[#E6DEC8]">
-                    {s.attendee.profilePhotoUrl ? (
-                      <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-xl object-cover" />
-                    ) : (
-                      `${s.attendee.firstName?.[0] ?? ""}${s.attendee.lastName?.[0] ?? ""}`
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#0A1628] dark:text-[#F5F0E6] truncate">
-                      {s.attendee.firstName} {s.attendee.lastName}
-                    </p>
-                    <p className="text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1] truncate">
-                      {s.attendee.designation} at {s.attendee.company}
-                    </p>
-                  </div>
-                  <svg className="h-4 w-4 shrink-0 text-[#0E1F3D]/40 dark:text-[#E6DEC8]/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-                  </svg>
+          )}
+        </div>
+
+        <div className="space-y-5">
+          {/* Suggestions Preview */}
+          {topSuggestions.length > 0 && (
+            <div className="rounded-3xl ios-glass p-5">
+              <div className="mb-3.5 flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">People You Should Meet</h2>
+                <Link href="/suggestions" className="text-xs font-bold text-[#9A6B3F] dark:text-[#D4B483] hover:underline">
+                  See All →
                 </Link>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      )}
+              </div>
+              <div className="space-y-2.5">
+                {topSuggestions.map((s: { attendee: { id: string; firstName: string; lastName: string; designation: string; company: string; profilePhotoUrl: string | null }; score: number }, idx: number) => (
+                  <motion.div
+                    key={s.attendee.id}
+                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    whileHover={{ y: -4, scale: 1.02 }}
+                    whileTap={{ scale: 0.99 }}
+                    viewport={{ once: false, amount: 0.2 }}
+                    transition={{ type: "spring", stiffness: 280, damping: 22, delay: idx * 0.05 }}
+                  >
+                    <Link
+                      href={`/profile/${s.attendee.id}?from=home`}
+                      className="flex items-center gap-3 rounded-2xl border border-[#E6DEC8] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/[0.04] p-3.5 hover:shadow-md transition-all"
+                    >
+                      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-xs font-extrabold text-[#E6DEC8]">
+                        {s.attendee.profilePhotoUrl ? (
+                          <img src={s.attendee.profilePhotoUrl} alt="" className="h-full w-full rounded-xl object-cover" />
+                        ) : (
+                          `${s.attendee.firstName?.[0] ?? ""}${s.attendee.lastName?.[0] ?? ""}`
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-[#0A1628] dark:text-[#F5F0E6] truncate">
+                          {s.attendee.firstName} {s.attendee.lastName}
+                        </p>
+                        <p className="text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1] truncate">
+                          {s.attendee.designation} at {s.attendee.company}
+                        </p>
+                      </div>
+                      <svg className="h-4 w-4 shrink-0 text-[#0E1F3D]/40 dark:text-[#E6DEC8]/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                      </svg>
+                    </Link>
+                  </motion.div>
+                ))}
+              </div>
+            </div>
+          )}
 
-      {/* Pending Connections */}
-      {a.connections.pending > 0 && (
+          {/* Recent Profile Viewers */}
+          {a.profileViews.recentViewers.length > 0 && (
+            <div className="rounded-3xl ios-glass p-5">
+              <h2 className="mb-3 text-sm font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">Recent Viewers</h2>
+              <div className="flex -space-x-2">
+                {a.profileViews.recentViewers.map((viewer: { id: string; firstName: string; lastName: string; profilePhotoUrl: string | null }) => (
+                  <Link key={viewer.id} href={`/profile/${viewer.id}?from=home_viewers`} title={`${viewer.firstName} ${viewer.lastName}`}>
+                    {viewer.profilePhotoUrl ? (
+                      <img
+                        src={viewer.profilePhotoUrl}
+                        alt={`${viewer.firstName} ${viewer.lastName}`}
+                        className="h-9 w-9 rounded-full border-2 border-white object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#0E1F3D] text-[10px] font-bold text-[#E6DEC8]">
+                        {viewer.firstName?.[0]}{viewer.lastName?.[0]}
+                      </div>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Action Cards: Multi-Card Snap + Host an Event */}
+      <div className="space-y-4">
         <Link
-          href="/requests"
-          className="mb-4 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 transition-all hover:bg-amber-100"
+          href="/scan?mode=visiting_card#multi-card"
+          className="flex items-center justify-between gap-4 rounded-3xl ios-glass p-5 hover:shadow-md transition-all group"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100">
-            <span className="text-sm font-bold text-amber-600">{a.connections.pending}</span>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm">
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+                1 Photo → All Mobile Contacts
+              </p>
+              <h2 className="text-sm font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                Multi-Card Snap &amp; Save to Phone
+              </h2>
+              <p className="mt-0.5 text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1]">
+                Collected many cards? Capture them all in one photo &amp; save straight to your phone contacts.
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-medium text-amber-800">Pending Requests</p>
-            <p className="text-xs text-amber-600">You have {a.connections.pending} connection request(s) waiting</p>
-          </div>
-          <svg className="ml-auto h-4 w-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-          </svg>
+          <span className="shrink-0 text-sm font-extrabold text-[#0E1F3D] dark:text-[#E6DEC8] group-hover:translate-x-0.5 transition-transform">
+            →
+          </span>
         </Link>
-      )}
 
-      {/* Recent Profile Viewers */}
-      {a.profileViews.recentViewers.length > 0 && (
-        <div className="mb-5">
-          <h2 className="mb-3 text-sm font-bold text-foreground">Recent Viewers</h2>
-          <div className="flex -space-x-2">
-            {a.profileViews.recentViewers.map((viewer: { id: string; firstName: string; lastName: string; profilePhotoUrl: string | null }) => (
-              <Link key={viewer.id} href={`/profile/${viewer.id}?from=home_viewers`} title={`${viewer.firstName} ${viewer.lastName}`}>
-                {viewer.profilePhotoUrl ? (
-                  <img
-                    src={viewer.profilePhotoUrl}
-                    alt={`${viewer.firstName} ${viewer.lastName}`}
-                    className="h-9 w-9 rounded-full border-2 border-white object-cover"
-                  />
-                ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#0E1F3D] text-[10px] font-bold text-[#E6DEC8]">
-                    {viewer.firstName?.[0]}{viewer.lastName?.[0]}
-                  </div>
-                )}
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-      {/* Multi-Card Batch Snap Quick Section */}
-      <Link
-        href="/scan?mode=visiting_card#multi-card"
-        className="mb-5 flex items-center justify-between gap-4 rounded-3xl ios-glass p-5 hover:shadow-md transition-all group"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm">
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
-              1 Photo → All Mobile Contacts
-            </p>
-            <h2 className="text-sm font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
-              Multi-Card Snap &amp; Save to Phone
-            </h2>
-            <p className="mt-0.5 text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1]">
-              Collected many cards at the event? Capture them all in one photo &amp; save straight to your phone contacts.
-            </p>
-          </div>
-        </div>
-        <span className="shrink-0 text-sm font-extrabold text-[#0E1F3D] dark:text-[#E6DEC8] group-hover:translate-x-0.5 transition-transform">
-          →
-        </span>
-      </Link>
-
-      {/* Smooth Networking Activity Pulse Curve */}
-      <NetworkingPulseChart />
-
-      {/* Host Your Own Event CTA Card */}
-      <motion.section
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        whileInView={{ opacity: 1, y: 0, scale: 1 }}
-        viewport={{ once: false, amount: 0.2 }}
-        transition={{ type: "spring", stiffness: 240, damping: 24 }}
-        className="rounded-3xl ios-glass p-5 border border-[#D4B483]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm">
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
-              Become an Organiser
-            </p>
-            <h2 className="text-sm sm:text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
-              Want to Host Your Own Event?
-            </h2>
-            <p className="mt-0.5 text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1]">
-              Create an event, generate your official QR code, and manage attendees in minutes.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleHostEvent}
-          className="btn-navy shrink-0 px-5 py-2.5 text-xs font-extrabold"
+        <motion.section
+          initial={{ opacity: 0, y: 16, scale: 0.98 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.2 }}
+          transition={{ type: "spring", stiffness: 240, damping: 24 }}
+          className="rounded-3xl ios-glass p-5 border border-[#D4B483]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
-          Host an Event →
-        </button>
-      </motion.section>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8] shadow-sm">
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+                Become an Organiser
+              </p>
+              <h2 className="text-sm sm:text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                Want to Host Your Own Event?
+              </h2>
+              <p className="mt-0.5 text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1]">
+                Create an event, generate your official QR poster, and manage attendees in minutes.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleHostEvent}
+            className="btn-navy shrink-0 px-5 py-2.5 text-xs font-extrabold"
+          >
+            Host an Event →
+          </button>
+        </motion.section>
+      </div>
 
       {/* Install VIMS Events App Section */}
       <div className="mb-5">

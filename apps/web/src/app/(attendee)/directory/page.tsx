@@ -23,6 +23,18 @@ interface AttendeeProfile {
   connectionStatus?: "none" | "pending" | "connected";
 }
 
+interface AgendaSession {
+  id: string;
+  time: string;
+  duration: string;
+  title: string;
+  speaker: string;
+  speakerRole: string;
+  stage: string;
+  track: string;
+  live?: boolean;
+}
+
 interface EventGroup {
   id: string;
   name: string;
@@ -34,6 +46,7 @@ interface EventGroup {
   category: string;
   previewInitials: string[];
   members: AttendeeProfile[];
+  agenda: AgendaSession[];
 }
 
 const SAMPLE_GROUPS: EventGroup[] = [
@@ -103,6 +116,49 @@ const SAMPLE_GROUPS: EventGroup[] = [
         connectionStatus: "none",
       },
     ],
+    agenda: [
+      {
+        id: "ag-1",
+        time: "09:30 AM",
+        duration: "45 min",
+        title: "Opening Keynote: Scaling Enterprise AI & Product Teams",
+        speaker: "Arjun Mehta",
+        speakerRole: "VP of Engineering, CloudScale India",
+        stage: "Main Hall A",
+        track: "Keynote",
+        live: true,
+      },
+      {
+        id: "ag-2",
+        time: "10:45 AM",
+        duration: "40 min",
+        title: "Fireside Chat: Building High-Trust FinTech Ecosystems",
+        speaker: "Priya Nair",
+        speakerRole: "Co-Founder & CEO, FinBridge Labs",
+        stage: "Main Hall A",
+        track: "FinTech",
+      },
+      {
+        id: "ag-3",
+        time: "12:00 PM",
+        duration: "60 min",
+        title: "Curated Networking Lunch & Visiting Card Exchange",
+        speaker: "All Attendees & Exhibitors",
+        speakerRole: "Open Networking Mixer",
+        stage: "Courtyard Terrace",
+        track: "Networking",
+      },
+      {
+        id: "ag-4",
+        time: "02:15 PM",
+        duration: "45 min",
+        title: "Design Systems That Move at Startup Speed",
+        speaker: "Rohan Kulkarni",
+        speakerRole: "Head of Product Design, Kala Systems",
+        stage: "Studio B",
+        track: "Design",
+      },
+    ],
   },
   {
     id: "demo-chennai-mixer",
@@ -145,6 +201,28 @@ const SAMPLE_GROUPS: EventGroup[] = [
         industry: "Manufacturing",
         city: "Coimbatore",
         connectionStatus: "none",
+      },
+    ],
+    agenda: [
+      {
+        id: "ag-5",
+        time: "05:30 PM",
+        duration: "30 min",
+        title: "Welcome & Design Craft Showcase",
+        speaker: "Karthik Rajan",
+        speakerRole: "Design Director, Studio Madras",
+        stage: "Chola Ballroom",
+        track: "Design",
+      },
+      {
+        id: "ag-6",
+        time: "06:15 PM",
+        duration: "45 min",
+        title: "Founder Stories: From 0 to 100 Enterprise Customers",
+        speaker: "Ananya Narayanan",
+        speakerRole: "Founder, CraftFlow AI",
+        stage: "Chola Ballroom",
+        track: "Founders",
       },
     ],
   },
@@ -192,6 +270,28 @@ const SAMPLE_GROUPS: EventGroup[] = [
         connectionStatus: "none",
       },
     ],
+    agenda: [
+      {
+        id: "ag-7",
+        time: "10:00 AM",
+        duration: "50 min",
+        title: "Playbook for $10M+ Global SaaS Revenue from India",
+        speaker: "Divya Menon",
+        speakerRole: "Chief Revenue Officer, PulseGrid Cloud",
+        stage: "Pavilion 1",
+        track: "GTM & Sales",
+      },
+      {
+        id: "ag-8",
+        time: "11:30 AM",
+        duration: "45 min",
+        title: "What Growth-Stage VCs Look For in 2026",
+        speaker: "Rahul Sharma",
+        speakerRole: "Managing Partner, Horizon Growth Fund",
+        stage: "Pavilion 1",
+        track: "Venture",
+      },
+    ],
   },
 ];
 
@@ -210,6 +310,8 @@ export default function MyGroupsPage() {
   const eventId = user?.eventId;
 
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [groupTab, setGroupTab] = useState<"members" | "agenda">("members");
+  const [remindedIds, setRemindedIds] = useState<Record<string, boolean>>({});
   const [groupFilter, setGroupFilter] = useState<"ALL" | "LIVE" | "ATTENDED">("ALL");
   const [groupSearch, setGroupSearch] = useState("");
 
@@ -240,6 +342,7 @@ export default function MyGroupsPage() {
             .slice(0, 4)
             .map((m) => `${m.firstName?.[0] ?? ""}${m.lastName?.[0] ?? ""}`.toUpperCase()),
           members: apiMembers,
+          agenda: SAMPLE_GROUPS[0]!.agenda,
         },
       ];
     }
@@ -354,10 +457,11 @@ export default function MyGroupsPage() {
           type="button"
           onClick={() => {
             setSelectedGroupId(null);
+            setGroupTab("members");
             setMemberSearch("");
             setSelectedIndustry("All");
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8] hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
@@ -392,7 +496,7 @@ export default function MyGroupsPage() {
             <span className="truncate">{selectedGroup.venue}</span>
           </p>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <div className="mt-4 grid grid-cols-3 gap-2.5">
             <div className="rounded-2xl bg-white/[0.08] border border-[#E6DEC8]/15 px-3.5 py-2.5">
               <p className="text-lg font-extrabold text-[#E6DEC8] tabular-nums leading-none">
                 {selectedGroup.memberCount}
@@ -409,8 +513,125 @@ export default function MyGroupsPage() {
                 Connected
               </p>
             </div>
+            <div className="rounded-2xl bg-white/[0.08] border border-[#E6DEC8]/15 px-3.5 py-2.5">
+              <p className="text-lg font-extrabold text-[#5EEAD4] tabular-nums leading-none">
+                {selectedGroup.agenda.length}
+              </p>
+              <p className="text-[10px] text-slate-300 uppercase tracking-wider mt-1">
+                Sessions
+              </p>
+            </div>
           </div>
         </div>
+
+        {/* Oval Pill Switcher: Members vs Event Schedule / Agenda */}
+        <div className="inline-flex w-full sm:w-auto rounded-full border border-[#DFD7C4] dark:border-white/15 bg-[#EFE9DC] dark:bg-white/5 p-1">
+          <button
+            type="button"
+            onClick={() => setGroupTab("members")}
+            className={`flex-1 sm:flex-none rounded-full px-5 py-2 text-xs font-extrabold transition-all ${
+              groupTab === "members"
+                ? "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628] shadow-sm"
+                : "text-[#0E1F3D]/70 dark:text-slate-300"
+            }`}
+          >
+            Members ({groupMembers.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setGroupTab("agenda")}
+            className={`flex-1 sm:flex-none rounded-full px-5 py-2 text-xs font-extrabold transition-all ${
+              groupTab === "agenda"
+                ? "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628] shadow-sm"
+                : "text-[#0E1F3D]/70 dark:text-slate-300"
+            }`}
+          >
+            Event Schedule ({selectedGroup.agenda.length})
+          </button>
+        </div>
+
+        {groupTab === "agenda" ? (
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+                Today&apos;s Event Timeline
+              </p>
+              <p className="text-[11px] text-[#0E1F3D]/60 dark:text-slate-400">
+                Tap Remind Me for session alerts
+              </p>
+            </div>
+
+            <div className="relative space-y-3.5 pl-4 before:absolute before:left-[7px] before:top-3 before:bottom-3 before:w-[2px] before:bg-[#DFD7C4] dark:before:bg-white/15">
+              {selectedGroup.agenda.map((session, idx) => {
+                const reminded = !!remindedIds[session.id];
+                return (
+                  <motion.div
+                    key={session.id}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: idx * 0.05 }}
+                    whileHover={{ y: -3, scale: 1.008 }}
+                    className="relative rounded-2xl ios-glass p-4 sm:p-5 border border-[#E6DEC8] dark:border-white/10"
+                  >
+                    {/* Timeline dot */}
+                    <span
+                      className={`absolute -left-[14px] top-6 h-3 w-3 rounded-full border-2 border-[#F7F4EE] dark:border-[#0A1628] ${
+                        session.live ? "bg-[#0D9488] animate-pulse" : "bg-[#9A6B3F] dark:bg-[#D4B483]"
+                      }`}
+                    />
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-[#0E1F3D] dark:bg-[#E6DEC8] px-2.5 py-0.5 text-[10px] font-extrabold text-[#E6DEC8] dark:text-[#0A1628]">
+                            {session.time}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#0E1F3D]/60 dark:text-slate-400">
+                            {session.duration} · {session.stage}
+                          </span>
+                          <span className="rounded-full bg-[#EFE9DC] dark:bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F] dark:text-[#D4B483]">
+                            {session.track}
+                          </span>
+                          {session.live && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0D9488]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#0D9488] dark:text-[#5EEAD4]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488] dark:bg-[#5EEAD4] animate-pulse" />
+                              Happening Now
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-sm sm:text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                          {session.title}
+                        </h3>
+                        <p className="text-xs text-[#0E1F3D]/70 dark:text-slate-300">
+                          <strong className="font-bold text-[#0A1628] dark:text-white">{session.speaker}</strong> · {session.speakerRole}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRemindedIds((prev) => ({ ...prev, [session.id]: !reminded }));
+                          showToast(
+                            reminded
+                              ? `Removed reminder for "${session.title}"`
+                              : `Reminder set for ${session.time} · ${session.stage}`,
+                          );
+                        }}
+                        className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
+                          reminded
+                            ? "bg-[#0F766E]/15 border border-[#0F766E]/30 text-[#0F766E] dark:text-[#5EEAD4]"
+                            : "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628]"
+                        }`}
+                      >
+                        {reminded ? "Reminder Set ✓" : "Remind Me"}
+                      </button>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <>
 
         {/* Search Members */}
         <div className="relative">
@@ -555,6 +776,8 @@ export default function MyGroupsPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
     );

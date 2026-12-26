@@ -49,13 +49,19 @@ function AttendeeLoginContent() {
         axiosErr.code === "ECONNABORTED" ||
         (axiosErr.response?.status ?? 0) >= 500;
 
-      if (isServerUnavailable && email.trim().toLowerCase() === "attendee@test.com") {
+      if (isServerUnavailable) {
+        // Basic local App Login works smoothly for attendee@test.com or any newly registered email
+        const cleanEmail = email.trim().toLowerCase();
+        const displayName =
+          cleanEmail === "attendee@test.com"
+            ? "Deeksha Prakash"
+            : cleanEmail.split("@")[0]?.replace(/[._-]+/g, " ") || "VIMS Attendee";
         setStoredTokens({ accessToken: "demo-attendee-token", refreshToken: "demo-attendee-refresh" });
         useAuthStore.getState().login(
           {
             id: "demo-attendee-1",
-            email: "attendee@test.com",
-            name: "Deeksha Prakash",
+            email: cleanEmail,
+            name: displayName,
             role: "attendee",
           },
           "demo-attendee-token",
@@ -69,10 +75,6 @@ function AttendeeLoginContent() {
         }
         router.push("/home");
         return;
-      }
-
-      if (isServerUnavailable) {
-        setError("Cannot connect to the server. Enter attendee@test.com for local preview.");
       } else {
         const msg = axiosErr.response?.data?.message;
         setError(msg ?? "Could not send login code. Please check your email and try again.");
@@ -203,12 +205,31 @@ function AttendeeLoginContent() {
         </div>
       )}
 
-      <p className="text-center text-sm text-muted-foreground">
-        Hosting an event?{" "}
-        <Link href="/auth/organiser/login" className="font-semibold text-[#1B3B7A] dark:text-[#D4B483] hover:underline transition-colors">
-          Organiser login
-        </Link>
-      </p>
+      <div className="pt-2 border-t border-border/70">
+        <p className="text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+          All App Portals
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          <Link
+            href="/auth/attendee/login"
+            className="rounded-xl bg-[#0E1F3D] py-2 px-2 text-center text-[11px] font-bold text-[#E6DEC8]"
+          >
+            Attendee
+          </Link>
+          <Link
+            href="/auth/organiser/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground"
+          >
+            Organiser
+          </Link>
+          <Link
+            href="/auth/super-admin/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground"
+          >
+            Super Admin
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

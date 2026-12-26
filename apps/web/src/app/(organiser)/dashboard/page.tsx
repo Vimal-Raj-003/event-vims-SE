@@ -200,6 +200,49 @@ export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const [stats, setStats] = useState<DashStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [annEvent, setAnnEvent] = useState("TechSummit Bengaluru 2026");
+  const [annTitle, setAnnTitle] = useState("");
+  const [annMessage, setAnnMessage] = useState("");
+  const [sentAnnouncements, setSentAnnouncements] = useState<
+    { id: string; event: string; title: string; detail: string; time: string }[]
+  >([]);
+  const [annToast, setAnnToast] = useState("");
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("vims:announcements");
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) setSentAnnouncements(parsed.slice(0, 4));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  function handleSendAnnouncement(e: React.FormEvent) {
+    e.preventDefault();
+    if (!annTitle.trim() || !annMessage.trim()) return;
+    const item = {
+      id: `ann-${Date.now()}`,
+      event: annEvent,
+      title: annTitle.trim(),
+      detail: annMessage.trim(),
+      time: "Just now",
+      unread: true,
+    };
+    try {
+      const raw = localStorage.getItem("vims:announcements");
+      const existing = raw ? JSON.parse(raw) : [];
+      const next = [item, ...(Array.isArray(existing) ? existing : [])];
+      localStorage.setItem("vims:announcements", JSON.stringify(next));
+      setSentAnnouncements(next.slice(0, 4));
+    } catch {
+      setSentAnnouncements((prev) => [item, ...prev].slice(0, 4));
+    }
+    setAnnTitle("");
+    setAnnMessage("");
+    setAnnToast(`Sent "${item.title}" to all attendees' notification bell`);
+    window.setTimeout(() => setAnnToast(""), 3200);
+  }
 
   useEffect(() => {
     async function load() {
@@ -500,6 +543,167 @@ export default function DashboardPage() {
               <span>→</span>
             </Link>
           </motion.div>
+        </div>
+      </div>
+
+      {/* ── LIVE CHECK-IN FEED & ANNOUNCEMENT BROADCAST ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Announcement Broadcast */}
+        <div className="lg:col-span-7 rounded-3xl ios-glass p-6 space-y-4 border border-[#D4B483]/40">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+                Instant Attendee Broadcast
+              </p>
+              <h2 className="text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                Send Announcement to Attendees
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F766E]/10 px-3 py-1 text-[10px] font-extrabold text-[#0F766E] dark:text-[#5EEAD4]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0F766E] dark:bg-[#5EEAD4] animate-pulse" />
+              Live Notification Bell
+            </span>
+          </div>
+
+          {/* Quick presets */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { title: "Lunch is open at Hall B", detail: "Buffet lunch & networking tables are now open at Hall B until 2:00 PM." },
+              { title: "Keynote starts in 10 mins", detail: "Please take your seats in Main Hall A for the opening keynote." },
+              { title: "Coffee & Card Mixer", detail: "Join fellow founders at the Courtyard Terrace for evening coffee." },
+            ].map((preset) => (
+              <button
+                key={preset.title}
+                type="button"
+                onClick={() => {
+                  setAnnTitle(preset.title);
+                  setAnnMessage(preset.detail);
+                }}
+                className="rounded-full border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 px-3 py-1 text-[11px] font-bold text-[#0E1F3D] dark:text-[#E6DEC8]"
+              >
+                + {preset.title}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSendAnnouncement} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <select
+                value={annEvent}
+                onChange={(e) => setAnnEvent(e.target.value)}
+                className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-xs font-bold text-[#0A1628] dark:text-[#F5F0E6]"
+              >
+                {stats.events.map((ev) => (
+                  <option key={ev.id} value={ev.name}>
+                    {ev.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Announcement headline (e.g. Lunch is open at Hall B)"
+                className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-xs font-semibold text-[#0A1628] dark:text-[#F5F0E6]"
+                required
+              />
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="Short message that appears inside every attendee's Notification bell…"
+                className="flex-1 rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3.5 py-2.5 text-xs font-medium text-[#0A1628] dark:text-[#F5F0E6]"
+                required
+              />
+              <button
+                type="submit"
+                className="btn-navy shrink-0 px-5 py-2.5 text-xs font-extrabold"
+              >
+                Send Broadcast →
+              </button>
+            </div>
+          </form>
+
+          {annToast && (
+            <p className="text-xs font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+              ✓ {annToast}
+            </p>
+          )}
+
+          {sentAnnouncements.length > 0 && (
+            <div className="pt-2 border-t border-[#EFE9DC] dark:border-white/10 space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#9A6B3F] dark:text-[#D4B483]">
+                Recently Sent
+              </p>
+              {sentAnnouncements.slice(0, 2).map((a) => (
+                <div
+                  key={a.id}
+                  className="rounded-xl bg-[#FBF9F5] dark:bg-white/[0.04] border border-[#E6DEC8] dark:border-white/10 px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">{a.title}</p>
+                    <p className="text-[11px] text-[#0E1F3D]/65 dark:text-slate-400 truncate">{a.event} · {a.detail}</p>
+                  </div>
+                  <span className="shrink-0 text-[10px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">Sent ✓</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Live Check-In Feed */}
+        <div className="lg:col-span-5 rounded-3xl ios-glass p-6 space-y-4 border border-[#E6DEC8] dark:border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+                Venue QR Activity
+              </p>
+              <h2 className="text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6]">
+                Live Check-In Feed
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Live
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {[
+              { name: "Arjun Mehta", role: "CloudScale India", domain: "Software", time: "Just now", initials: "AM" },
+              { name: "Priya Nair", role: "FinBridge Labs", domain: "FinTech", time: "2m ago", initials: "PN" },
+              { name: "Sneha Venkatesh", role: "Nexa Manufacturing", domain: "Manufacturing", time: "5m ago", initials: "SV" },
+              { name: "Rohan Deshmukh", role: "Veridian AI Systems", domain: "AI & Cloud", time: "9m ago", initials: "RD" },
+            ].map((chk) => (
+              <motion.div
+                key={chk.name}
+                whileHover={{ y: -2, scale: 1.01 }}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6DEC8] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/[0.04] px-3.5 py-2.5"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0E1F3D] text-[11px] font-extrabold text-[#E6DEC8]">
+                    {chk.initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
+                      {chk.name}
+                    </p>
+                    <p className="text-[11px] text-[#0E1F3D]/60 dark:text-slate-400 truncate">
+                      {chk.role}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="inline-block rounded-full bg-[#EFE9DC] dark:bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#9A6B3F] dark:text-[#D4B483]">
+                    {chk.domain}
+                  </span>
+                  <p className="text-[10px] text-[#0E1F3D]/50 dark:text-slate-400 mt-0.5">{chk.time}</p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
         </div>
       </div>
 
