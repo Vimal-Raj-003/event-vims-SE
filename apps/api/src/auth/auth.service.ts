@@ -430,6 +430,91 @@ export class AuthService {
   // Attendee Authentication
   // ──────────────────────────────────────────────
 
+  async checkAttendeeRegistration(dto: { identifier: string; eventId: string }) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: dto.eventId },
+      select: { id: true, name: true, status: true },
+    });
+
+    if (!event || event.status === 'DELETED') {
+      throw new BadRequestException('Event not found');
+    }
+
+    const raw = dto.identifier.trim();
+    const isEmail = raw.includes('@');
+    let attendee = null;
+
+    if (isEmail) {
+      attendee = await this.prisma.attendee.findUnique({
+        where: {
+          eventId_email: {
+            eventId: dto.eventId,
+            email: raw.toLowerCase(),
+          },
+        },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          firstName: true,
+          lastName: true,
+          company: true,
+          designation: true,
+          profileCompleted: true,
+        },
+      });
+    } else {
+      // Match mobile number by comparing last 10 digits (handles +91, spaces, hyphens)
+      const digits = raw.replace(/\D/g, '');
+      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      if (last10.length >= 6) {
+        const candidates = await this.prisma.attendee.findMany({
+          where: {
+            eventId: dto.eventId,
+            phone: { contains: last10.slice(-6) },
+          },
+          select: {
+            id: true,
+            email: true,
+            phone: true,
+            firstName: true,
+            lastName: true,
+            company: true,
+            designation: true,
+            profileCompleted: true,
+          },
+          take: 25,
+        });
+        attendee =
+          candidates.find((c) => {
+            const cDigits = (c.phone ?? '').replace(/\D/g, '');
+            const cLast10 = cDigits.length >= 10 ? cDigits.slice(-10) : cDigits;
+            return cLast10 === last10;
+          }) ?? null;
+      }
+    }
+
+    if (!attendee) {
+      return {
+        registered: false,
+        event: { id: event.id, name: event.name },
+      };
+    }
+
+    return {
+      registered: true,
+      event: { id: event.id, name: event.name },
+      attendee: {
+        email: attendee.email,
+        firstName: attendee.firstName,
+        lastName: attendee.lastName,
+        company: attendee.company,
+        designation: attendee.designation,
+        profileCompleted: attendee.profileCompleted,
+      },
+    };
+  }
+
   async requestOtp(dto: { email: string; eventId: string }) {
     const event = await this.prisma.event.findUnique({
       where: { id: dto.eventId },
@@ -638,16 +723,23 @@ export class AuthService {
 
     // Determine connection targets strictly inside this event community
     let targetIds: string[] = [];
-    if (dto.connectToAllCategory && dto.targetCategory) {
+    if (dto.connectToAllCategory) {
+      const connectAll = !dto.targetCategory || dto.targetCategory.toUpperCase() === 'ALL';
       const matches = await this.prisma.attendee.findMany({
         where: {
           eventId: dto.eventId,
           id: { not: attendee.id },
           isPaused: false,
-          OR: [
-            { industry: { contains: dto.targetCategory, mode: 'insensitive' } },
-            { designation: { contains: dto.targetCategory, mode: 'insensitive' } },
-          ],
+          ...(connectAll
+            ? {}
+            : {
+                OR: [
+                  { industry: { contains: dto.targetCategory, mode: 'insensitive' } },
+                  { businessType: { contains: dto.targetCategory, mode: 'insensitive' } },
+                  { designation: { contains: dto.targetCategory, mode: 'insensitive' } },
+                  { occupation: { contains: dto.targetCategory, mode: 'insensitive' } },
+                ],
+              }),
         },
         select: { id: true },
         take: 100,

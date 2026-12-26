@@ -58,7 +58,7 @@ function AttendeeVerifyContent() {
       const { data } = await apiClient.post<{
         accessToken: string;
         refreshToken: string;
-        user: { id: string; email: string; role: string; eventId: string };
+        user: { id: string; email: string; role: string; eventId: string; profileCompleted?: boolean };
       }>("/auth/attendee/verify-otp", { email, eventId, otp: code });
 
       setStoredTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
@@ -68,7 +68,9 @@ function AttendeeVerifyContent() {
         data.refreshToken,
       );
       setActiveEvent(eventId);
-      router.push("/home");
+      const isCompleted = Boolean(data.user.profileCompleted);
+      useAuthStore.getState().setProfileCompleted(isCompleted);
+      router.push(isCompleted ? "/home" : "/wizard");
     } catch (err: unknown) {
       const axiosErr = err as { code?: string; response?: { data?: { message?: string } } };
       if (axiosErr.code === "ERR_NETWORK" || axiosErr.code === "ECONNREFUSED") {

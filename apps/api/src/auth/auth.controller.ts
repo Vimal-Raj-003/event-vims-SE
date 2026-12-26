@@ -51,6 +51,11 @@ class RequestOtpDto {
   @IsString() @IsNotEmpty() eventId: string;
 }
 
+class CheckRegistrationDto {
+  @IsString() @IsNotEmpty() identifier: string;
+  @IsString() @IsNotEmpty() eventId: string;
+}
+
 class VerifyOtpDto {
   @IsEmail() email: string;
   @IsString() @IsNotEmpty() eventId: string;
@@ -144,6 +149,13 @@ export class AuthController {
   // ──────────────────────────────────────────────
   // Attendee Endpoints
   // ──────────────────────────────────────────────
+
+  @Post('attendee/check-registration')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async checkAttendeeRegistration(@Body() dto: CheckRegistrationDto) {
+    return this.authService.checkAttendeeRegistration(dto);
+  }
 
   @Post('attendee/request-otp')
   @UseGuards(OtpRateLimitGuard)

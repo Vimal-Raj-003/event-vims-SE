@@ -55,16 +55,86 @@ const TABS = [
 ];
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
-  "/home":        { title: "Home",          subtitle: "Your event networking overview" },
-  "/directory":   { title: "My Groups",     subtitle: "Events you've joined & member directory" },
+  "/home":        { title: "Home",            subtitle: "Your event networking overview" },
+  "/directory":   { title: "My Groups",       subtitle: "Events you've joined & member directory" },
   "/scan":        { title: "Scan QR & Cards", subtitle: "Scan Event QR, Attendee QR, or Visiting Cards" },
-  "/connections": { title: "Notifications", subtitle: "Connection requests & organiser updates" },
-  "/card":        { title: "My Profile",    subtitle: "Your digital business card & QR code" },
-  "/settings":    { title: "Settings",      subtitle: "Privacy, preferences & account" },
-  "/wizard":      { title: "Profile Setup", subtitle: "Complete your attendee profile" },
+  "/connections": { title: "Notifications",   subtitle: "Your connections & pending requests" },
+  "/card":        { title: "My Profile",      subtitle: "Your digital business card & QR code" },
+  "/suggestions": { title: "Suggestions",     subtitle: "People you should meet" },
+  "/settings":    { title: "Settings",        subtitle: "Privacy, preferences & account" },
+  "/wizard":      { title: "Profile Setup",   subtitle: "Complete your attendee profile" },
 };
 
 export default function AttendeeLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const isPublicQrLanding = pathname.startsWith("/e/");
+
+  // Public QR Event Entry stays clean & never fires authenticated attendee API calls
+  if (isPublicQrLanding) {
+    return (
+      <div className="min-h-screen ios-canvas text-[#0A1628] flex justify-center">
+        <div className="relative flex min-h-screen w-full max-w-[430px] flex-col bg-[#F7F4EE] dark:bg-[#050911] sm:my-4 sm:min-h-[calc(100vh-2rem)] sm:rounded-[34px] sm:border sm:border-[#DFD7C4] dark:sm:border-[#D4B483]/25 sm:shadow-[0_24px_70px_-18px_rgba(10,22,40,0.35)] overflow-x-clip">
+          <header className="sticky top-0 z-50 border-b border-[#E6DEC8] bg-[#F7F4EE]/92 backdrop-blur-xl sm:rounded-t-[34px]">
+            <div className="flex h-14 items-center justify-between px-4">
+              <Link href="/" className="flex items-center gap-2.5">
+                <VimsLogo size={34} variant="onLight" />
+                <span className="text-sm font-extrabold tracking-tight text-[#0A1628]">
+                  VIMS <span className="text-[#0D9488]">Events</span>
+                </span>
+              </Link>
+              <Link
+                href="/auth/attendee/login"
+                className="rounded-xl border border-[#DFD7C4] bg-white px-3 py-1.5 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+              >
+                Sign in
+              </Link>
+            </div>
+          </header>
+          <main className="w-full flex-1 px-4 pb-12 pt-5">
+            {children}
+          </main>
+          <Toaster />
+        </div>
+      </div>
+    );
+  }
+
+  // On-spot / pre-portal wizard renders inside the 430px mobile shell without firing auth guards
+  if (pathname.startsWith("/wizard")) {
+    return (
+      <div className="min-h-screen ios-canvas text-[#0A1628] flex justify-center">
+        <div className="relative flex min-h-screen w-full max-w-[430px] flex-col bg-[#F7F4EE] dark:bg-[#050911] sm:my-4 sm:min-h-[calc(100vh-2rem)] sm:rounded-[34px] sm:border sm:border-[#DFD7C4] dark:sm:border-[#D4B483]/25 sm:shadow-[0_24px_70px_-18px_rgba(10,22,40,0.35)] overflow-x-clip">
+          <header className="sticky top-0 z-30 border-b border-[#E6DEC8] dark:border-white/10 ios-glass sm:rounded-t-[34px]">
+            <div className="flex h-14 items-center justify-between px-4">
+              <Link href="/" className="flex items-center gap-2">
+                <VimsLogo size={34} variant="onLight" />
+                <span className="text-sm font-extrabold tracking-tight text-[#0A1628] dark:text-[#F5F0E6]">
+                  VIMS <span className="text-[#0D9488]">Events</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => router.back()}
+                className="rounded-xl border border-[#DFD7C4] bg-white px-3 py-1.5 text-xs font-bold text-[#0E1F3D]"
+              >
+                Back
+              </button>
+            </div>
+          </header>
+          <main className="w-full flex-1 px-4 pb-10 pt-4">
+            {children}
+          </main>
+          <Toaster />
+        </div>
+      </div>
+    );
+  }
+
+  return <AuthenticatedAttendeeLayout>{children}</AuthenticatedAttendeeLayout>;
+}
+
+function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, profileCompleted, setProfileCompleted } = useAuthStore();
@@ -101,9 +171,10 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
   const eventName = profileWithMeta?.event?.name ?? "VIMS Event";
   const apiProfileCompleted = profileWithMeta?.profileCompleted;
   const isPublicQrLanding = pathname.startsWith("/e/");
+  const isOnSpotWizard = pathname.startsWith("/wizard");
 
   useEffect(() => {
-    if (isPublicQrLanding) return;
+    if (isPublicQrLanding || isOnSpotWizard) return;
     if (localStorage.getItem("vims:organiser_as_attendee") === "1") return;
 
     const authRaw = localStorage.getItem("vims:auth");
@@ -145,45 +216,6 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
   const meta = PAGE_TITLES[pathname] ?? { title: "VIMS Events", subtitle: eventName };
   const initials = `${profileWithMeta?.firstName?.[0] ?? "V"}${profileWithMeta?.lastName?.[0] ?? ""}`.toUpperCase();
 
-  // Public QR Event Entry stays clean & centered without sidebar
-  if (isPublicQrLanding) {
-    return (
-      <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#0A1628]">
-        <header className="sticky top-0 z-50 border-b border-[#E6DEC8] bg-[#F7F4EE]/92 backdrop-blur-xl">
-          <div className="mx-auto flex h-14 max-w-lg items-center justify-between px-4">
-            <Link href="/" className="flex items-center gap-2.5">
-              <VimsLogo size={36} variant="onLight" />
-              <span className="text-sm font-extrabold tracking-tight text-[#0A1628]">
-                VIMS <span className="text-[#0D9488]">Events</span>
-              </span>
-            </Link>
-            <Link
-              href="/auth/attendee/login"
-              className="rounded-xl border border-[#DFD7C4] bg-white px-3 py-1.5 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
-            >
-              Sign in
-            </Link>
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-16 pt-5">
-          {children}
-        </main>
-        <button
-          type="button"
-          onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
-          aria-label="Go back"
-          title="Go back"
-          className="fixed bottom-5 left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full ios-glass-pill text-[#0E1F3D] dark:text-[#F5F0E6] hover:bg-white hover:scale-105 active:scale-95 transition-all"
-        >
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-          </svg>
-        </button>
-        <Toaster />
-      </div>
-    );
-  }
-
   // Dedicated Mobile App View (centered 430px phone shell on desktop, full-bleed on phones)
   return (
     <div className="min-h-screen ios-canvas text-[#0A1628] flex justify-center">
@@ -201,7 +233,7 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
                   <span className="flex h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E]" />
                 </div>
                 <p className="text-[10px] font-semibold text-[#0E1F3D]/55 dark:text-slate-400 truncate mt-0.5">
-                  {meta.title}
+                  {eventName} · {meta.title}
                 </p>
               </div>
             </Link>
@@ -246,10 +278,12 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
           </svg>
         </button>
 
-        {/* Mobile Liquid Bottom Navigation (always visible in Mobile App View) */}
-        <div className="mx-auto w-full max-w-[430px]">
-          <LiquidNavBar tabs={navTabs} activeIndex={activeTabIndex} />
-        </div>
+        {/* Mobile Liquid Bottom Navigation (hidden during pre-portal onboarding wizard) */}
+        {!isOnSpotWizard && (
+          <div className="mx-auto w-full max-w-[430px]">
+            <LiquidNavBar tabs={navTabs} activeIndex={activeTabIndex} />
+          </div>
+        )}
       </div>
 
       <Toaster />

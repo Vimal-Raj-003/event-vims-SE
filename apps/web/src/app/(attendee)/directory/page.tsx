@@ -307,7 +307,8 @@ function isDemoSession(): boolean {
 
 export default function MyGroupsPage() {
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
-  const eventId = user?.eventId;
+  const activeEventId = useAuthStore((s) => s.activeEventId);
+  const eventId = activeEventId || user?.eventId;
 
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [groupTab, setGroupTab] = useState<"members" | "agenda">("members");
@@ -374,6 +375,12 @@ export default function MyGroupsPage() {
     },
     [demo],
   );
+
+  useEffect(() => {
+    if (!demo && eventId && !selectedGroupId) {
+      loadApiMembers(eventId, "");
+    }
+  }, [demo, eventId, selectedGroupId, loadApiMembers]);
 
   useEffect(() => {
     if (!demo && selectedGroupId) {
