@@ -19,11 +19,11 @@ import { PaginationQueryDto } from './dtos/pagination-query.dto';
 
 @Controller('events/:eventId/announcements')
 @UseGuards(JwtAuthGuard)
-@Roles('ORGANISER')
 export class AnnouncementsController {
   constructor(private readonly announcementsService: AnnouncementsService) {}
 
   @Post()
+  @Roles('ORGANISER')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @Param('eventId') eventId: string,
@@ -38,11 +38,15 @@ export class AnnouncementsController {
   }
 
   @Get()
+  @Roles('ORGANISER', 'ATTENDEE')
   async findAll(
     @Param('eventId') eventId: string,
     @Query() query: PaginationQueryDto,
     @CurrentUser() user: CurrentUserData,
   ) {
+    if (user.role === 'attendee') {
+      return this.announcementsService.findForAttendee(eventId, user.eventId, query);
+    }
     return this.announcementsService.findAll(
       eventId,
       user.organiserId!,

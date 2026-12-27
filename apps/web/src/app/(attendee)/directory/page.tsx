@@ -325,30 +325,32 @@ export default function MyGroupsPage() {
 
   const demo = isDemoSession();
 
-  // Build groups list (in real mode, includes current active event + sample fallback if empty)
+  // Build groups list — always show current live event + other attended event groups
   const groups: EventGroup[] = useMemo(() => {
     if (demo) return SAMPLE_GROUPS;
+    const pastExamples = SAMPLE_GROUPS.filter((g) => g.status === "ATTENDED");
     if (eventId) {
       return [
         {
           id: eventId,
-          name: "Current Event Community",
-          dateLabel: "Active Event",
-          venue: "Verified Event Group",
+          name: "VIMS TechSummit 2026 (Live)",
+          dateLabel: "Live Now",
+          venue: "Chennai Trade Centre, Chennai",
           status: "LIVE",
           memberCount: apiMembers.length,
-          connectedCount: 0,
-          category: "Event Network",
+          connectedCount: Object.values(connectionMap).filter((v) => v === "connected").length,
+          category: "Technology & SaaS",
           previewInitials: apiMembers
             .slice(0, 4)
             .map((m) => `${m.firstName?.[0] ?? ""}${m.lastName?.[0] ?? ""}`.toUpperCase()),
           members: apiMembers,
           agenda: SAMPLE_GROUPS[0]!.agenda,
         },
+        ...pastExamples,
       ];
     }
     return SAMPLE_GROUPS;
-  }, [demo, eventId, apiMembers]);
+  }, [demo, eventId, apiMembers, connectionMap]);
 
   const selectedGroup = useMemo(
     () => groups.find((g) => g.id === selectedGroupId) ?? null,
@@ -381,6 +383,24 @@ export default function MyGroupsPage() {
       loadApiMembers(eventId, "");
     }
   }, [demo, eventId, selectedGroupId, loadApiMembers]);
+
+  // Hydrate real connected status for members in the active event group
+  useEffect(() => {
+    if (demo || !eventId) return;
+    apiClient
+      .get<Array<{ attendee?: { id: string } }>>(`/events/${eventId}/connections`)
+      .then(({ data }) => {
+        if (!Array.isArray(data)) return;
+        setConnectionMap((prev) => {
+          const next = { ...prev };
+          for (const c of data) {
+            if (c.attendee?.id) next[c.attendee.id] = "connected";
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+  }, [demo, eventId]);
 
   useEffect(() => {
     if (!demo && selectedGroupId) {

@@ -658,6 +658,7 @@ export class AuthService {
     address?: string;
     websiteUrl?: string;
     targetCategory?: string;
+    targetCategories?: string[];
     connectToAllCategory?: boolean;
     selectedAttendeeIds?: string[];
   }) {
@@ -672,7 +673,15 @@ export class AuthService {
 
     const normalizedEmail = dto.email.toLowerCase().trim();
     const now = new Date();
-    const interestedIn = dto.targetCategory ? [dto.targetCategory] : [];
+    const normalizedCategories = (dto.targetCategories ?? [])
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const interestedIn =
+      normalizedCategories.length > 0
+        ? normalizedCategories
+        : dto.targetCategory && dto.targetCategory.toUpperCase() !== 'ALL'
+          ? [dto.targetCategory]
+          : [];
 
     const attendee = await this.prisma.attendee.upsert({
       where: {
@@ -724,7 +733,13 @@ export class AuthService {
     // Determine connection targets strictly inside this event community
     let targetIds: string[] = [];
     if (dto.connectToAllCategory) {
-      const connectAll = !dto.targetCategory || dto.targetCategory.toUpperCase() === 'ALL';
+      const categories =
+        normalizedCategories.length > 0
+          ? normalizedCategories
+          : dto.targetCategory && dto.targetCategory.toUpperCase() !== 'ALL'
+            ? [dto.targetCategory]
+            : [];
+      const connectAll = categories.length === 0;
       const matches = await this.prisma.attendee.findMany({
         where: {
           eventId: dto.eventId,
@@ -733,12 +748,12 @@ export class AuthService {
           ...(connectAll
             ? {}
             : {
-                OR: [
-                  { industry: { contains: dto.targetCategory, mode: 'insensitive' } },
-                  { businessType: { contains: dto.targetCategory, mode: 'insensitive' } },
-                  { designation: { contains: dto.targetCategory, mode: 'insensitive' } },
-                  { occupation: { contains: dto.targetCategory, mode: 'insensitive' } },
-                ],
+                OR: categories.flatMap((cat) => [
+                  { industry: { contains: cat, mode: 'insensitive' as const } },
+                  { businessType: { contains: cat, mode: 'insensitive' as const } },
+                  { designation: { contains: cat, mode: 'insensitive' as const } },
+                  { occupation: { contains: cat, mode: 'insensitive' as const } },
+                ]),
               }),
         },
         select: { id: true },
@@ -764,10 +779,12 @@ export class AuthService {
           eventId: dto.eventId,
           senderId: attendee.id,
           receiverId,
-          status: 'PENDING',
-          message: dto.targetCategory
-            ? `Hi! I'd love to connect around ${dto.targetCategory} at ${event.name}.`
-            : `Hi! I'd love to connect at ${event.name}.`,
+          status: 'ACCEPTED',
+          respondedAt: now,
+          message:
+            interestedIn.length > 0
+              ? `Connected around ${interestedIn.join(', ')} at ${event.name}.`
+              : `Connected at ${event.name}.`,
         })),
         skipDuplicates: true,
       });

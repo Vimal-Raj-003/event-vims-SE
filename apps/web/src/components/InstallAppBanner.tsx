@@ -52,39 +52,28 @@ export function InstallAppBanner({ compact = false }: InstallAppBannerProps) {
   return (
     <>
       <motion.section
-        initial={{ opacity: 0, y: 14 }}
+        initial={{ opacity: 0, y: 10 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.25 }}
         transition={{ type: "spring", stiffness: 220, damping: 24 }}
-        className={`rounded-3xl ios-glass ${
-          compact ? "p-4" : "p-5 sm:p-6"
-        } flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+        className={`rounded-2xl ios-glass ${
+          compact ? "px-4 py-3" : "px-4 py-3.5"
+        } flex items-center justify-between gap-3`}
       >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <VimsLogo size={48} variant="navy" className="rounded-2xl" />
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
-              Mobile App · Quick Access
-            </p>
-            <h3 className="text-sm sm:text-base font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
-              Install VIMS Events App
-            </h3>
-            <p className="text-xs text-[#0E1F3D]/65 dark:text-[#CBD5E1] mt-0.5">
-              1-tap QR scanning, instant offline visiting card vault &amp; live event notifications on your home screen.
-            </p>
-          </div>
+        <div className="flex items-center gap-3 min-w-0">
+          <VimsLogo size={36} variant="navy" className="rounded-xl shrink-0" />
+          <h3 className="text-xs font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
+            Install Mobile App
+          </h3>
         </div>
 
         <button
           type="button"
           onClick={handleInstallClick}
           disabled={installed}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#0E1F3D] dark:bg-[#E6DEC8] px-5 py-2.5 text-xs font-extrabold text-white dark:text-[#0A1628] shadow-md hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-60"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0E1F3D] dark:bg-[#E6DEC8] px-3.5 py-2 text-xs font-bold text-white dark:text-[#0A1628] shadow-sm hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-60"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-          </svg>
-          {installed ? "App Installed ✓" : "Install App"}
+          {installed ? "Installed ✓" : "Install"}
         </button>
       </motion.section>
 

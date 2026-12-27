@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
-import { useBusinessCard, useProfileStatus } from "@/lib/hooks/use-attendee";
+import { useAttendeeProfile, useBusinessCard, useProfileStatus } from "@/lib/hooks/use-attendee";
 import { GlassCard, type CardFinish } from "@/components/GlassCard";
 import { ShareDrawer } from "@/components/ShareDrawer";
+import ThemeToggle from "@/components/ThemeToggle";
 import { showToast } from "@/hooks/use-toast";
 
 interface LocalCardProfile {
@@ -18,40 +21,51 @@ interface LocalCardProfile {
   phone: string;
   email: string;
   services: string[];
-  bio: string;
 }
 
 const DEFAULT_CARD_PROFILE: LocalCardProfile = {
   firstName: "Deeksha",
   lastName: "Prakash",
-  designation: "Product Lead & Founder",
+  designation: "Product Lead",
   company: "VIMS Enterprise",
-  industry: "Software & SaaS",
-  city: "Chennai, India",
-  phone: "+91 98401 44510",
+  industry: "SaaS",
+  city: "Chennai",
+  phone: "+91 98765 00001",
   email: "attendee@test.com",
-  services: ["Enterprise Networking", "Product Strategy", "B2B Partnerships"],
-  bio: "Building frictionless event networking experiences and connecting founders, engineers, and enterprise leaders.",
+  services: ["Event Networking", "Product Strategy"],
 };
 
-const FINISH_OPTIONS: { key: CardFinish; label: string; swatch: string }[] = [
-  { key: "navy", label: "Midnight Navy", swatch: "bg-[#0E1F3D] border-[#D4B483]" },
-  { key: "ivory", label: "Warm Ivory", swatch: "bg-[#F4EFE4] border-[#9A6B3F]" },
-  { key: "obsidian", label: "Obsidian Gold", swatch: "bg-[#090D16] border-[#D4B483]" },
+const FINISH_OPTIONS: { key: CardFinish; swatch: string; label: string }[] = [
+  { key: "navy", label: "Navy", swatch: "bg-[#0E1F3D] border-[#D4B483]" },
+  { key: "ivory", label: "Ivory", swatch: "bg-[#F4EFE4] border-[#9A6B3F]" },
+  { key: "obsidian", label: "Obsidian", swatch: "bg-[#090D16] border-[#D4B483]" },
 ];
 
-export default function CardPage() {
-  const { user } = useAuthStore();
-  const { data: apiCard, isLoading: cardLoading } = useBusinessCard();
+export default function ProfilePage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user, logout } = useAuthStore();
+  const { data: apiCard } = useBusinessCard();
+  const { data: profile } = useAttendeeProfile();
   const { data: status } = useProfileStatus();
+
   const [shareOpen, setShareOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [finish, setFinish] = useState<CardFinish>("navy");
   const [localProfile, setLocalProfile] = useState<LocalCardProfile>(DEFAULT_CARD_PROFILE);
   const [draft, setDraft] = useState<LocalCardProfile>(DEFAULT_CARD_PROFILE);
   const cardRef = useRef<HTMLDivElement>(null);
 
-  // Hydrate saved finish & profile edits from localStorage
+  // Embedded Settings states (all options from Settings)
+  const [isPaused, setIsPaused] = useState(false);
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletionReason, setDeletionReason] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deletionRequested, setDeletionRequested] = useState(false);
+
   useEffect(() => {
     try {
       const savedFinish = localStorage.getItem("vims:card_finish") as CardFinish | null;
@@ -63,23 +77,18 @@ export default function CardPage() {
         const parsed = JSON.parse(savedProfile) as Partial<LocalCardProfile>;
         setLocalProfile((prev) => ({ ...prev, ...parsed }));
         setDraft((prev) => ({ ...prev, ...parsed }));
-      } else if (user?.name || user?.email) {
-        const parts = (user.name ?? "").trim().split(/\s+/);
-        const derived: LocalCardProfile = {
-          ...DEFAULT_CARD_PROFILE,
-          firstName: parts[0] || DEFAULT_CARD_PROFILE.firstName,
-          lastName: parts.slice(1).join(" ") || DEFAULT_CARD_PROFILE.lastName,
-          email: user.email || DEFAULT_CARD_PROFILE.email,
-        };
-        setLocalProfile(derived);
-        setDraft(derived);
       }
     } catch {
-      // ignore storage errors
+      // ignore
     }
-  }, [user]);
+  }, []);
 
-  // Prefer live API business card when backend is online; fall back cleanly to local profile
+  useEffect(() => {
+    if (typeof profile?.isPaused === "boolean") {
+      setIsPaused(profile.isPaused);
+    }
+  }, [profile?.isPaused]);
+
   const card = apiCard
     ? {
         firstName: apiCard.firstName || localProfile.firstName,
@@ -90,29 +99,36 @@ export default function CardPage() {
         city: apiCard.city || localProfile.city,
         phone: apiCard.phone || localProfile.phone,
         email: apiCard.email || localProfile.email,
-        services:
-          apiCard.services && apiCard.services.length > 0
-            ? apiCard.services
-            : localProfile.services,
-        bio: localProfile.bio,
+        services: apiCard.services?.length ? apiCard.services : localProfile.services,
         profilePhotoUrl: apiCard.profilePhotoUrl,
         companyLogoUrl: apiCard.companyLogoUrl,
       }
-    : {
-        ...localProfile,
-        profilePhotoUrl: null,
-        companyLogoUrl: null,
-      };
+    : { ...localProfile, profilePhotoUrl: null, companyLogoUrl: null };
 
-  const viewCount = status?.profileViewCount ?? 42;
-  const shareCount = status?.cardShareCount ?? 18;
-  const scanCount = status?.qrScanCount ?? 27;
+  useEffect(() => {
+    if (!editing) {
+      setDraft({
+        firstName: card.firstName,
+        lastName: card.lastName,
+        designation: card.designation,
+        company: card.company,
+        industry: card.industry,
+        city: card.city,
+        phone: card.phone,
+        email: card.email,
+        services: card.services,
+      });
+    }
+  }, [apiCard, editing]);
 
+  const viewCount = status?.profileViewCount ?? 0;
+  const shareCount = status?.cardShareCount ?? 0;
+  const scanCount = status?.qrScanCount ?? 0;
   const profileUrl = `${
     typeof window !== "undefined" ? window.location.origin : "https://se.vimsenterprise.com"
   }/profile/${user?.id ?? "member"}`;
 
-  function handleSelectFinish(next: CardFinish) {
+  function selectFinish(next: CardFinish) {
     setFinish(next);
     try {
       localStorage.setItem("vims:card_finish", next);
@@ -121,27 +137,8 @@ export default function CardPage() {
     }
   }
 
-  function handleSaveInlineProfile(e: React.FormEvent) {
-    e.preventDefault();
-    setLocalProfile(draft);
-    try {
-      localStorage.setItem("vims:local_card_profile", JSON.stringify(draft));
-    } catch {
-      // ignore
-    }
-    setEditing(false);
-    showToast("Digital business card updated");
-  }
-
-  function handleCopyValue(label: string, value: string) {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(value).catch(() => {});
-    }
-    showToast(`${label} copied`);
-  }
-
-  function handleSaveToPhoneContacts() {
-    const vcardLines = [
+  function handleDownloadCard() {
+    const vcf = [
       "BEGIN:VCARD",
       "VERSION:3.0",
       `N:${card.lastName};${card.firstName};;;`,
@@ -154,369 +151,389 @@ export default function CardPage() {
       `URL:${profileUrl}`,
       "END:VCARD",
     ].join("\r\n");
-
-    const blob = new Blob([vcardLines], { type: "text/vcard;charset=utf-8;" });
+    const blob = new Blob([vcf], { type: "text/vcard;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${card.firstName}-${card.lastName}-contact.vcf`.toLowerCase();
-    document.body.appendChild(a);
+    a.download = `${card.firstName}-${card.lastName}.vcf`.toLowerCase();
     a.click();
-    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast("Contact ready to save to your phone");
+    showToast("Card downloaded");
   }
 
-  if (cardLoading && !apiCard) {
-    return (
-      <div className="flex min-h-[55vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0E1F3D] dark:border-[#D4B483] border-t-transparent" />
-      </div>
-    );
+  async function handleQuickSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiClient.patch("/attendees/me", {
+        firstName: draft.firstName.trim(),
+        lastName: draft.lastName.trim(),
+        phone: draft.phone.trim(),
+        designation: draft.designation.trim(),
+        company: draft.company.trim(),
+        industry: draft.industry.trim(),
+        city: draft.city.trim(),
+      });
+      queryClient.invalidateQueries({ queryKey: ["business-card"] });
+      queryClient.invalidateQueries({ queryKey: ["attendee-profile"] });
+    } catch {
+      // keep local update even if offline
+    } finally {
+      setLocalProfile(draft);
+      try {
+        localStorage.setItem("vims:local_card_profile", JSON.stringify(draft));
+      } catch {
+        // ignore
+      }
+      setSaving(false);
+      setEditing(false);
+      showToast("Profile updated");
+    }
+  }
+
+  async function togglePause() {
+    if (pauseBusy) return;
+    const next = !isPaused;
+    setIsPaused(next);
+    setPauseBusy(true);
+    try {
+      await apiClient.patch("/attendees/me", { isPaused: next });
+      queryClient.invalidateQueries({ queryKey: ["attendee-profile"] });
+      showToast(next ? "Profile paused" : "Profile active");
+    } catch {
+      setIsPaused(!next);
+      showToast("Could not update");
+    } finally {
+      setPauseBusy(false);
+    }
+  }
+
+  async function handleDataExport() {
+    setExportBusy(true);
+    try {
+      const { data } = await apiClient.get<Record<string, unknown>>("/attendees/me/data-export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "my-vims-data.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Data downloaded");
+    } catch {
+      showToast("Export failed");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  async function handleDeletionRequest() {
+    setDeleteBusy(true);
+    try {
+      const trimmed = deletionReason.trim();
+      await apiClient.post("/attendees/me/request-deletion", trimmed ? { reason: trimmed } : {});
+      setDeletionRequested(true);
+      setShowDeleteConfirm(false);
+      setDeletionReason("");
+      showToast("Deletion request submitted");
+    } catch {
+      showToast("Could not submit request");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function handleLogout() {
+    logout();
+    router.push("/");
   }
 
   return (
-    <div className="space-y-6 pb-8">
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#0A1628] dark:text-[#F5F0E6] leading-tight">
-            My Digital Business Card
-          </h1>
-          <p className="mt-1 text-sm text-[#0E1F3D]/65 dark:text-slate-400">
-            Click your card to flip to full-size QR, customize its finish, or share in one tap.
-          </p>
-        </div>
+    <div className="space-y-4 pb-6">
+      {/* Digital Card with Corner Download + Pencil Quick Edit */}
+      <div className="relative" ref={cardRef}>
+        <GlassCard
+          firstName={card.firstName}
+          lastName={card.lastName}
+          designation={card.designation}
+          company={card.company}
+          industry={card.industry}
+          city={card.city}
+          phone={card.phone}
+          email={card.email}
+          services={card.services}
+          profilePhotoUrl={card.profilePhotoUrl}
+          companyLogoUrl={card.companyLogoUrl}
+          attendeeId={user?.id ?? "member"}
+          profileViewCount={viewCount}
+          cardShareCount={shareCount}
+          qrScanCount={scanCount}
+          finish={finish}
+        />
 
-        <div className="flex items-center gap-2">
+        {/* Top-Right Corner Icons on Card: Quick Edit (Pencil) + Download */}
+        <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setDraft(card);
-              setEditing((v) => !v);
-            }}
-            className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] px-3.5 py-2 text-xs font-bold text-[#0E1F3D] dark:text-[#F5F0E6]"
+            onClick={() => setEditing((v) => !v)}
+            aria-label="Edit Profile"
+            title="Edit Profile"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 transition-colors"
           >
-            {editing ? "Close Editor" : "Quick Edit"}
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+            </svg>
           </button>
-          <Link
-            href="/wizard"
-            className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 px-3.5 py-2 text-xs font-bold text-[#9A6B3F] dark:text-[#D4B483]"
+          <button
+            type="button"
+            onClick={handleDownloadCard}
+            aria-label="Download Card"
+            title="Download Card"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 transition-colors"
           >
-            Full Profile Setup
-          </Link>
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+          </button>
         </div>
       </div>
 
-      {/* Pure Mobile Single-Column Layout */}
-      <div className="space-y-5">
-        {/* TOP: The Interactive Digital Business Card + Instant Actions */}
-        <div className="space-y-4">
-          <GlassCard
-            ref={cardRef}
-            firstName={card.firstName}
-            lastName={card.lastName}
-            designation={card.designation}
-            company={card.company}
-            industry={card.industry}
-            services={card.services}
-            city={card.city}
-            phone={card.phone}
-            email={card.email}
-            profilePhotoUrl={card.profilePhotoUrl}
-            companyLogoUrl={card.companyLogoUrl}
-            profileViewCount={viewCount}
-            cardShareCount={shareCount}
-            qrScanCount={scanCount}
-            attendeeId={user?.id ?? "member"}
-            finish={finish}
-          />
+      {/* Card Finish Swatches + Single Share Button */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          {FINISH_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => selectFinish(opt.key)}
+              aria-label={opt.label}
+              className={`h-6 w-6 rounded-full border-2 transition-transform ${opt.swatch} ${
+                finish === opt.key ? "scale-110 ring-2 ring-[#0E1F3D]/30" : "opacity-70"
+              }`}
+            />
+          ))}
+        </div>
 
-          {/* Card Finish Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFD7C4] dark:border-[#D4B483]/18 bg-white dark:bg-[#14223A] px-4 py-3">
-            <span className="text-xs font-bold text-[#0E1F3D]/70 dark:text-slate-300">
-              Card Finish
+        <button
+          type="button"
+          onClick={() => setShareOpen(true)}
+          className="inline-flex items-center gap-2 rounded-2xl bg-[#0E1F3D] px-5 py-2.5 text-xs font-bold text-[#F7F4EE] shadow-md hover:bg-[#1B3B7A] transition-colors"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+          </svg>
+          Share My Card
+        </button>
+      </div>
+
+      {/* Quick Edit Drawer (when Pencil or Edit Profile is tapped) */}
+      {editing && (
+        <form
+          onSubmit={handleQuickSave}
+          className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-4 space-y-3 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-foreground">Edit Profile</h2>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="text-xs font-bold text-muted-foreground"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              placeholder="First name"
+              value={draft.firstName}
+              onChange={(e) => setDraft({ ...draft, firstName: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Last name"
+              value={draft.lastName}
+              onChange={(e) => setDraft({ ...draft, lastName: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Designation"
+              value={draft.designation}
+              onChange={(e) => setDraft({ ...draft, designation: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Company"
+              value={draft.company}
+              onChange={(e) => setDraft({ ...draft, company: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+            <input
+              type="tel"
+              placeholder="Phone"
+              value={draft.phone}
+              onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              placeholder="City"
+              value={draft.city}
+              onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+              className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full rounded-xl bg-[#0E1F3D] py-2.5 text-xs font-bold text-[#F7F4EE] disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save Changes"}
+          </button>
+        </form>
+      )}
+
+      {/* Embedded Settings Section — Big Visible Accessible Sections */}
+      <section id="settings" className="space-y-3 pt-1">
+        <h2 className="px-1 text-xs font-extrabold uppercase tracking-wider text-[#0E1F3D]/70 dark:text-[#D4B483]">
+          Settings
+        </h2>
+
+        {/* Big Visible Edit Profile Card */}
+        <button
+          type="button"
+          onClick={() => setEditing((v) => !v)}
+          className="flex w-full items-center justify-between rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] px-4 py-4 text-left shadow-sm active:scale-[0.99] transition-all"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0E1F3D]/10 dark:bg-white/10 text-[#0E1F3D] dark:text-[#E6DEC8]">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+              </svg>
             </span>
-            <div className="flex items-center gap-2">
-              {FINISH_OPTIONS.map((opt) => {
-                const active = finish === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => handleSelectFinish(opt.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${
-                      active
-                        ? "bg-[#0E1F3D] dark:bg-[#E6DEC8] text-[#E6DEC8] dark:text-[#0A1628]"
-                        : "border border-[#DFD7C4] dark:border-white/15 text-[#0E1F3D]/75 dark:text-slate-300"
-                    }`}
-                  >
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full border ${opt.swatch}`}
-                      aria-hidden="true"
-                    />
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            <span className="text-sm font-bold text-foreground">Edit Profile</span>
           </div>
+          <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+          </svg>
+        </button>
 
-          {/* Action Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setShareOpen(true)}
-              className="btn-navy py-3 px-4 text-xs font-bold"
-            >
-              Share My Card
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveToPhoneContacts}
-              className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] py-3 px-4 text-xs font-bold text-[#0A1628] dark:text-[#F5F0E6]"
-            >
-              Save to Phone
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopyValue("Profile link", profileUrl)}
-              className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] py-3 px-4 text-xs font-bold text-[#0A1628] dark:text-[#F5F0E6]"
-            >
-              Copy Link
-            </button>
-          </div>
+        {/* Big Visible Appearance Toggle (Original Oval Dark/Light Toggle) */}
+        <div className="flex items-center justify-between rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] px-4 py-4 shadow-sm">
+          <span className="text-sm font-bold text-foreground">Appearance</span>
+          <ThemeToggle />
         </div>
 
-        {/* BOTTOM: Quick Inline Editor OR Structured Profile Details & Activity */}
-        <div className="space-y-4">
-          {editing ? (
-            <form
-              onSubmit={handleSaveInlineProfile}
-              className="rounded-2xl border border-[#DFD7C4] dark:border-[#D4B483]/22 bg-white dark:bg-[#14223A] p-5 sm:p-6 space-y-4 shadow-sm"
-            >
-              <div>
-                <h2 className="text-base font-bold text-[#0A1628] dark:text-[#F5F0E6]">
-                  Edit Your Card Details
-                </h2>
-                <p className="text-xs text-[#0E1F3D]/60 dark:text-slate-400 mt-0.5">
-                  Updates your digital card immediately.
-                </p>
-              </div>
+        {/* Big Visible Pause Profile Card */}
+        <div className="flex items-center justify-between rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] px-4 py-4 shadow-sm">
+          <span id="pause-profile-label" className="text-sm font-bold text-foreground">
+            Pause Profile
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPaused}
+            aria-labelledby="pause-profile-label"
+            onClick={togglePause}
+            disabled={pauseBusy}
+            className={`relative h-7 w-12 rounded-full transition-colors ${
+              isPaused ? "bg-[#0E1F3D]" : "bg-muted"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
+                isPaused ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    First Name
-                  </label>
-                  <input
-                    value={draft.firstName}
-                    onChange={(e) => setDraft({ ...draft, firstName: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Last Name
-                  </label>
-                  <input
-                    value={draft.lastName}
-                    onChange={(e) => setDraft({ ...draft, lastName: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Designation / Role
-                  </label>
-                  <input
-                    value={draft.designation}
-                    onChange={(e) => setDraft({ ...draft, designation: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Company
-                  </label>
-                  <input
-                    value={draft.company}
-                    onChange={(e) => setDraft({ ...draft, company: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Industry / Domain
-                  </label>
-                  <input
-                    value={draft.industry}
-                    onChange={(e) => setDraft({ ...draft, industry: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    City
-                  </label>
-                  <input
-                    value={draft.city}
-                    onChange={(e) => setDraft({ ...draft, city: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    value={draft.phone}
-                    onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={draft.email}
-                    onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
-                  />
-                </div>
-              </div>
+        {/* Data & Account Card */}
+        <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] divide-y divide-[#EFE9DC] dark:divide-white/10 shadow-sm overflow-hidden">
+          <button
+            type="button"
+            onClick={handleDataExport}
+            disabled={exportBusy}
+            className="flex w-full items-center justify-between px-4 py-4 text-left hover:bg-muted/30 transition-colors disabled:opacity-50"
+          >
+            <span className="text-sm font-bold text-foreground">
+              {exportBusy ? "Preparing…" : "Download My Data"}
+            </span>
+            <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+          </button>
 
-              <div>
-                <label className="block text-[11px] font-bold text-[#9A6B3F] dark:text-[#D4B483] mb-1">
-                  Short Bio
-                </label>
+          <div className="px-4 py-4 space-y-2.5">
+            {deletionRequested ? (
+              <p className="text-xs font-semibold text-emerald-700">Deletion request submitted.</p>
+            ) : showDeleteConfirm ? (
+              <div className="space-y-2">
                 <textarea
-                  rows={2}
-                  value={draft.bio}
-                  onChange={(e) => setDraft({ ...draft, bio: e.target.value })}
-                  className="w-full rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-[#08101E] px-3 py-2 text-sm text-[#0A1628] dark:text-[#F5F0E6]"
+                  value={deletionReason}
+                  onChange={(e) => setDeletionReason(e.target.value)}
+                  maxLength={500}
+                  placeholder="Reason (optional)"
+                  className="w-full rounded-xl border border-border bg-muted/30 p-2.5 text-xs"
                 />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  className="rounded-xl border border-[#DFD7C4] dark:border-white/15 px-4 py-2 text-xs font-bold text-[#0E1F3D] dark:text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-navy px-5 py-2 text-xs font-bold">
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              {/* Card Performance Summary */}
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { label: "Profile Views", value: viewCount },
-                  { label: "Card Shares", value: shareCount },
-                  { label: "QR Scans", value: scanCount },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="rounded-2xl border border-[#DFD7C4] dark:border-[#D4B483]/18 bg-white dark:bg-[#14223A] p-4"
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDeletionRequest}
+                    disabled={deleteBusy}
+                    className="rounded-xl bg-destructive px-3.5 py-2 text-xs font-bold text-white"
                   >
-                    <p className="text-2xl font-extrabold text-[#0A1628] dark:text-[#F5F0E6] tabular-nums leading-none">
-                      {stat.value}
-                    </p>
-                    <p className="mt-1.5 text-[11px] font-semibold text-[#0E1F3D]/60 dark:text-slate-400">
-                      {stat.label}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              {/* Professional Details Directory */}
-              <div className="rounded-2xl border border-[#DFD7C4] dark:border-[#D4B483]/18 bg-white dark:bg-[#14223A] p-5 sm:p-6 space-y-4">
-                <div>
-                  <h2 className="text-base font-bold text-[#0A1628] dark:text-[#F5F0E6]">
-                    About &amp; Contact Details
-                  </h2>
-                  <p className="mt-1.5 text-sm text-[#0E1F3D]/75 dark:text-slate-300 leading-relaxed">
-                    {card.bio}
-                  </p>
+                    {deleteBusy ? "Submitting…" : "Confirm Delete"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(false)}
+                    className="rounded-xl border border-border px-3.5 py-2 text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
                 </div>
-
-                <div className="divide-y divide-[#EFE9DC] dark:divide-white/10 text-sm">
-                  {[
-                    { label: "Email", value: card.email, copyable: true },
-                    { label: "Phone", value: card.phone, copyable: true },
-                    { label: "Company", value: card.company, copyable: false },
-                    { label: "Industry", value: card.industry, copyable: false },
-                    { label: "Location", value: card.city, copyable: false },
-                  ].map((row) => (
-                    <div
-                      key={row.label}
-                      className="flex items-center justify-between gap-3 py-2.5"
-                    >
-                      <span className="text-xs font-semibold text-[#0E1F3D]/55 dark:text-slate-400">
-                        {row.label}
-                      </span>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs sm:text-sm font-semibold text-[#0A1628] dark:text-[#F5F0E6] truncate">
-                          {row.value}
-                        </span>
-                        {row.copyable && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyValue(row.label, row.value)}
-                            aria-label={`Copy ${row.label}`}
-                            className="rounded-lg p-1 text-[#9A6B3F] dark:text-[#D4B483] hover:bg-[#EFE9DC] dark:hover:bg-white/10"
-                          >
-                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Expertise Chips */}
-                {card.services.length > 0 && (
-                  <div className="pt-1">
-                    <p className="text-xs font-semibold text-[#0E1F3D]/55 dark:text-slate-400 mb-2">
-                      Focus Areas &amp; Services
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {card.services.map((svc: string) => (
-                        <span
-                          key={svc}
-                          className="rounded-full border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 px-3 py-1 text-xs font-semibold text-[#0E1F3D] dark:text-[#E6DEC8]"
-                        >
-                          {svc}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
-            </>
-          )}
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="flex w-full items-center justify-between text-left"
+              >
+                <span className="text-sm font-bold text-destructive">Request Data Deletion</span>
+                <svg className="h-4 w-4 text-destructive" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-between px-4 py-4 text-left hover:bg-muted/30 transition-colors"
+          >
+            <span className="text-sm font-bold text-[#0E1F3D] dark:text-[#E6DEC8]">Log Out</span>
+            <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+            </svg>
+          </button>
         </div>
-      </div>
+      </section>
 
-      {/* Share Drawer */}
+      {/* Share Drawer (Copy Link + Share channels inside) */}
       <ShareDrawer
         isOpen={shareOpen}
         onClose={() => setShareOpen(false)}
         cardRef={cardRef}
-        attendeeName={`${card.firstName} ${card.lastName}`}
         attendeeId={user?.id ?? "member"}
         profileUrl={profileUrl}
+        attendeeName={`${card.firstName} ${card.lastName}`.trim()}
       />
     </div>
   );

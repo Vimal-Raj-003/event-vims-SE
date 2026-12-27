@@ -76,6 +76,7 @@ class QuickOnboardAttendeeDto {
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() websiteUrl?: string;
   @IsOptional() @IsString() targetCategory?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) targetCategories?: string[];
   @IsOptional() @IsBoolean() connectToAllCategory?: boolean;
   @IsOptional() @IsArray() @IsString({ each: true }) selectedAttendeeIds?: string[];
 }

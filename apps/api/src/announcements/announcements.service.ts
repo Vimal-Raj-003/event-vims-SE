@@ -77,6 +77,40 @@ export class AnnouncementsService {
     };
   }
 
+  async findForAttendee(
+    eventId: string,
+    attendeeEventId: string | undefined,
+    query: PaginationQueryDto,
+  ) {
+    if (attendeeEventId && attendeeEventId !== eventId) {
+      throw new ForbiddenException('You do not have access to this event');
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const [items, total] = await Promise.all([
+      this.prisma.announcement.findMany({
+        where: { eventId },
+        orderBy: { sentAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.announcement.count({
+        where: { eventId },
+      }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
   // ─── Helpers ────────────────────────────────────────────
 
   private async verifyEventOwnership(

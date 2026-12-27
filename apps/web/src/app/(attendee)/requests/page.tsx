@@ -3,130 +3,189 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { apiClient } from "@/lib/api-client";
+import { showToast } from "@/hooks/use-toast";
 
-interface ConnectionRequest {
-  id: string;
+interface PendingRequestItem {
+  connectionId: string;
+  message?: string | null;
+  requestedAt: string;
   sender: {
     id: string;
     firstName: string;
     lastName: string;
     designation: string;
     company: string;
-    profilePhotoUrl?: string;
   };
-  createdAt: string;
-  message?: string;
 }
 
-export default function RequestsPage() {
-  const [requests, setRequests] = useState<ConnectionRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [actioning, setActioning] = useState<string | null>(null);
+interface AnnouncementItem {
+  id: string;
+  title: string;
+  body: string;
+  sentAt: string;
+}
+
+export default function NotificationsPage() {
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
-  const eventId = (user as { eventId?: string } | null)?.eventId;
+  const activeEventId = useAuthStore((s) => s.activeEventId);
+  const eventId = activeEventId || user?.eventId || "";
+
+  const [requests, setRequests] = useState<PendingRequestItem[]>([]);
+  const [updates, setUpdates] = useState<AnnouncementItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!eventId) return;
+    if (!eventId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const { data } = await apiClient.get<{ data: ConnectionRequest[] }>(
-        `/events/${eventId}/connections/requests`
-      );
-      setRequests(data.data ?? []);
-    } catch {
-      setRequests([]);
+      const [reqRes, annRes] = await Promise.allSettled([
+        apiClient.get<PendingRequestItem[] | { data?: PendingRequestItem[] }>(
+          `/events/${eventId}/connections/requests`,
+        ),
+        apiClient.get<{ items?: AnnouncementItem[] } | AnnouncementItem[]>(
+          `/events/${eventId}/announcements`,
+        ),
+      ]);
+
+      if (reqRes.status === "fulfilled") {
+        const raw = reqRes.value.data;
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+        setRequests(list);
+      }
+
+      if (annRes.status === "fulfilled") {
+        const raw = annRes.value.data;
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+        setUpdates(list);
+      }
     } finally {
       setLoading(false);
     }
   }, [eventId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  async function accept(requestId: string) {
-    setActioning(requestId);
+  async function respond(connectionId: string, action: "accept" | "decline") {
+    if (!eventId) return;
+    setBusyId(connectionId);
     try {
-      await apiClient.patch(`/events/${eventId}/connections/${requestId}/accept`);
-      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      await apiClient.patch(`/events/${eventId}/connections/${connectionId}/${action}`);
+      showToast(action === "accept" ? "Connected!" : "Declined");
+      setRequests((prev) => prev.filter((r) => r.connectionId !== connectionId));
     } catch {
-      /* ignore */
+      showToast("Action failed");
     } finally {
-      setActioning(null);
+      setBusyId(null);
     }
-  }
-
-  async function decline(requestId: string) {
-    setActioning(requestId);
-    try {
-      await apiClient.patch(`/events/${eventId}/connections/${requestId}/decline`);
-      setRequests((prev) => prev.filter((r) => r.id !== requestId));
-    } catch {
-      /* ignore */
-    } finally {
-      setActioning(null);
-    }
-  }
-
-  function initials(r: ConnectionRequest) {
-    return `${r.sender.firstName?.[0] ?? ""}${r.sender.lastName?.[0] ?? ""}`.toUpperCase();
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-foreground">Connection Requests</h1>
-        {requests.length > 0 && (
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-white">
-            {requests.length}
+        <h1 className="text-xl font-extrabold tracking-tight text-foreground">Notifications</h1>
+        {requests.length + updates.length > 0 && (
+          <span className="rounded-full bg-[#0E1F3D] px-2.5 py-0.5 text-xs font-bold text-[#E6DEC8]">
+            {requests.length + updates.length}
           </span>
         )}
       </div>
 
       {loading ? (
-        <div className="flex h-48 items-center justify-center">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        </div>
-      ) : requests.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center text-center gap-2">
-          <p className="text-3xl">🤝</p>
-          <p className="text-sm font-semibold text-foreground">No pending requests</p>
-          <p className="text-xs text-muted-foreground">Check back after browsing the attendee directory</p>
-        </div>
+        <div className="py-12 text-center text-xs text-muted-foreground">Loading…</div>
       ) : (
-        <div className="space-y-3">
-          {requests.map((req) => {
-            const busy = actioning === req.id;
-            return (
-              <div key={req.id} className="rounded-2xl border border-border bg-white dark:bg-card p-4 space-y-3">
-                <div className="flex items-start gap-3">
-                  {req.sender.profilePhotoUrl ? (
-                    <img src={req.sender.profilePhotoUrl} alt={req.sender.firstName} className="h-11 w-11 rounded-full object-cover shrink-0" />
-                  ) : (
-                    <div className="h-11 w-11 rounded-full bg-gradient-to-br from-primary to-violet-500 flex items-center justify-center text-sm font-bold text-white shrink-0">
-                      {initials(req)}
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-foreground">{req.sender.firstName} {req.sender.lastName}</p>
-                    <p className="text-xs text-muted-foreground">{req.sender.designation} · {req.sender.company}</p>
-                    {req.message && <p className="text-xs text-foreground mt-1 italic">"{req.message}"</p>}
-                  </div>
-                  <span className="text-[10px] text-muted-foreground shrink-0">
-                    {new Date(req.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => accept(req.id)} disabled={busy}
-                    className="flex-1 rounded-xl bg-primary py-2 text-xs font-bold text-white hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-60">
-                    {busy ? "…" : "Accept"}
-                  </button>
-                  <button onClick={() => decline(req.id)} disabled={busy}
-                    className="flex-1 rounded-xl border border-border bg-white dark:bg-secondary py-2 text-xs font-semibold text-foreground hover:bg-muted transition-all disabled:opacity-60">
-                    {busy ? "…" : "Decline"}
-                  </button>
-                </div>
+        <div className="space-y-5">
+          {/* Connection Requests */}
+          <div className="space-y-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
+              Connection Requests ({requests.length})
+            </h2>
+            {requests.length === 0 ? (
+              <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-5 text-center text-xs text-muted-foreground">
+                No pending requests
               </div>
-            );
-          })}
+            ) : (
+              requests.map((req) => (
+                <div
+                  key={req.connectionId}
+                  className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-4 space-y-3 shadow-sm"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0E1F3D] text-xs font-bold text-[#E6DEC8]">
+                      {req.sender.firstName?.[0] ?? ""}
+                      {req.sender.lastName?.[0] ?? ""}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-foreground truncate">
+                        {req.sender.firstName} {req.sender.lastName}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {req.sender.designation} · {req.sender.company}
+                      </p>
+                    </div>
+                  </div>
+                  {req.message && (
+                    <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                      {req.message}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === req.connectionId}
+                      onClick={() => respond(req.connectionId, "accept")}
+                      className="rounded-xl bg-[#0E1F3D] py-2.5 text-xs font-bold text-[#F7F4EE] disabled:opacity-50"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === req.connectionId}
+                      onClick={() => respond(req.connectionId, "decline")}
+                      className="rounded-xl border border-border bg-white dark:bg-white/10 py-2.5 text-xs font-bold text-foreground disabled:opacity-50"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Group Updates */}
+          <div className="space-y-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
+              Group Updates ({updates.length})
+            </h2>
+            {updates.length === 0 ? (
+              <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-5 text-center text-xs text-muted-foreground">
+                No group updates yet
+              </div>
+            ) : (
+              updates.map((u) => (
+                <div
+                  key={u.id}
+                  className="rounded-2xl border border-[#D4B483]/45 bg-white dark:bg-[#0D1829] p-4 space-y-1.5 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center rounded-full bg-[#0D9488]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#0D9488]">
+                      Live Event Update
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {new Date(u.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-foreground">{u.title}</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">{u.body}</p>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>

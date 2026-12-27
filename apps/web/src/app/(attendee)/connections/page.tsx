@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
@@ -22,95 +22,102 @@ interface ConnectionItem {
     phone: string;
     profilePhotoUrl?: string;
     services?: string[];
-    tags?: string[];
     role?: AttendeeRole;
   };
 }
 
-interface PendingRequestItem {
-  id: string;
-  status: string;
-  message?: string | null;
-  createdAt: string;
-  sender?: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    designation: string;
-    company: string;
-    industry: string;
-    role?: AttendeeRole;
-  };
-  receiver?: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    designation: string;
-    company: string;
-    industry: string;
-    role?: AttendeeRole;
-  };
-}
+const SAMPLE_CONNECTIONS: ConnectionItem[] = [
+  {
+    connectionId: "sample-c1",
+    connectedAt: null,
+    attendee: {
+      id: "att-demo-peer1",
+      firstName: "Rahul",
+      lastName: "Krishnan",
+      designation: "CTO",
+      company: "CloudNine Solutions",
+      industry: "IT Services",
+      email: "rahul.krishnan@gmail.com",
+      phone: "+919988776655",
+      role: "KEY_SPEAKER",
+    },
+  },
+  {
+    connectionId: "sample-c2",
+    connectedAt: null,
+    attendee: {
+      id: "att-demo-peer2",
+      firstName: "Meena",
+      lastName: "Rajendran",
+      designation: "Managing Partner",
+      company: "StartupFund Ventures",
+      industry: "FinTech",
+      email: "meena.r@startupfund.io",
+      phone: "+919876512340",
+      role: "SPONSOR",
+    },
+  },
+  {
+    connectionId: "sample-c3",
+    connectedAt: null,
+    attendee: {
+      id: "att-demo-peer3",
+      firstName: "Arun",
+      lastName: "Nair",
+      designation: "Head of Partnerships",
+      company: "HealthBridge India",
+      industry: "HealthTech",
+      email: "arun@healthbridge.in",
+      phone: "+919445566778",
+      role: "ATTENDEE",
+    },
+  },
+];
 
-export default function ConnectionsPage() {
+export default function MyPeoplePage() {
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
   const activeEventId = useAuthStore((s) => s.activeEventId);
   const eventId = activeEventId || user?.eventId || "";
 
-  const [tab, setTab] = useState<"connected" | "requests">("connected");
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
-  const [incoming, setIncoming] = useState<PendingRequestItem[]>([]);
-  const [sent, setSent] = useState<PendingRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const fetchAll = useCallback(async () => {
+  const fetchConnections = useCallback(async () => {
     if (!eventId) {
+      setConnections(SAMPLE_CONNECTIONS);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const [connRes, pendingRes, sentRes] = await Promise.allSettled([
-        apiClient.get<ConnectionItem[]>(`/events/${eventId}/connections`),
-        apiClient.get<PendingRequestItem[]>(`/events/${eventId}/connections/pending`),
-        apiClient.get<PendingRequestItem[]>(`/events/${eventId}/connections/sent`),
-      ]);
-
-      if (connRes.status === "fulfilled") {
-        const d = connRes.value.data;
-        setConnections(Array.isArray(d) ? d : []);
-      }
-      if (pendingRes.status === "fulfilled") {
-        const d = pendingRes.value.data;
-        setIncoming(Array.isArray(d) ? d : []);
-      }
-      if (sentRes.status === "fulfilled") {
-        const d = sentRes.value.data;
-        setSent(Array.isArray(d) ? d : []);
-      }
+      const { data } = await apiClient.get<ConnectionItem[] | { data?: ConnectionItem[] }>(
+        `/events/${eventId}/connections`,
+      );
+      const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+      setConnections(list.length > 0 ? list : SAMPLE_CONNECTIONS);
+    } catch {
+      setConnections(SAMPLE_CONNECTIONS);
     } finally {
       setLoading(false);
     }
   }, [eventId]);
 
   useEffect(() => {
-    fetchAll();
-  }, [fetchAll]);
+    fetchConnections();
+  }, [fetchConnections]);
 
-  async function handleRespond(requestId: string, action: "accept" | "decline") {
-    setBusyId(requestId);
-    try {
-      await apiClient.patch(`/connections/${requestId}/${action}`);
-      showToast(action === "accept" ? "Connection accepted!" : "Request declined");
-      await fetchAll();
-    } catch {
-      showToast("Action failed. Please try again.");
-    } finally {
-      setBusyId(null);
-    }
-  }
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return connections;
+    return connections.filter(({ attendee: a }) =>
+      `${a.firstName} ${a.lastName}`.toLowerCase().includes(q) ||
+      (a.company ?? "").toLowerCase().includes(q) ||
+      (a.designation ?? "").toLowerCase().includes(q) ||
+      (a.industry ?? "").toLowerCase().includes(q),
+    );
+  }, [connections, search]);
 
   async function downloadVCard(attendeeId: string) {
     try {
@@ -125,254 +132,144 @@ export default function ConnectionsPage() {
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      showToast("Failed to download vCard.");
+      showToast("Could not download vCard");
     }
   }
 
-  const pendingCount = incoming.length + sent.length;
-
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-foreground">My Connections</h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            People you&apos;ve connected with at this event
-          </p>
+      {/* Header + Compact Suggestions Pill */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-extrabold tracking-tight text-foreground">My People</h1>
+          <span className="rounded-full bg-[#0E1F3D] px-2.5 py-0.5 text-xs font-bold text-[#E6DEC8]">
+            {connections.length}
+          </span>
         </div>
-        <span className="rounded-full bg-[#0E1F3D] px-3 py-1 text-xs font-bold text-[#E6DEC8]">
-          {connections.length}
-        </span>
+
+        <Link
+          href="/suggestions"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4B483]/60 bg-[#0E1F3D]/5 dark:bg-white/10 px-3 py-1.5 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8] hover:bg-[#0E1F3D] hover:text-white transition-colors"
+        >
+          <svg className="h-3.5 w-3.5 text-[#0D9488]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+          </svg>
+          Matches
+        </Link>
       </div>
 
-      {/* Tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#EFE9DC] dark:bg-white/10 p-1">
-        <button
-          type="button"
-          onClick={() => setTab("connected")}
-          className={`rounded-xl py-2 text-xs font-bold transition-all ${
-            tab === "connected"
-              ? "bg-[#0E1F3D] text-[#F7F4EE] shadow-sm"
-              : "text-[#0E1F3D]/70 dark:text-slate-300"
-          }`}
+      {/* Search Bar */}
+      <div className="relative">
+        <svg
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
         >
-          Connected ({connections.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("requests")}
-          className={`rounded-xl py-2 text-xs font-bold transition-all ${
-            tab === "requests"
-              ? "bg-[#0E1F3D] text-[#F7F4EE] shadow-sm"
-              : "text-[#0E1F3D]/70 dark:text-slate-300"
-          }`}
-        >
-          Requests ({pendingCount})
-        </button>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+        </svg>
+        <input
+          type="text"
+          placeholder="Search connections…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-[#0E1F3D] focus:outline-none"
+        />
       </div>
 
+      {/* Connected People List */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">Loading connections…</div>
-      ) : tab === "connected" ? (
-        connections.length === 0 ? (
-          <div className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-8 text-center">
-            <p className="text-sm font-bold text-foreground">No connections yet</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Open Directory to filter members by domain and send connection requests.
-            </p>
-            <Link
-              href="/directory"
-              className="mt-4 inline-flex items-center justify-center rounded-xl bg-[#0E1F3D] px-4 py-2 text-xs font-bold text-[#F7F4EE]"
-            >
-              Browse Event Directory →
-            </Link>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {connections.map((conn) => (
+        <div className="py-12 text-center text-xs text-muted-foreground">Loading…</div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-8 text-center space-y-3">
+          <p className="text-sm font-bold text-foreground">
+            {connections.length === 0 ? "No connections yet" : "No matches"}
+          </p>
+          <Link
+            href="/suggestions"
+            className="inline-flex rounded-xl bg-[#0E1F3D] px-4 py-2 text-xs font-bold text-[#F7F4EE]"
+          >
+            View Matches
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filtered.map((conn) => {
+            const a = conn.attendee;
+            const isOpen = expanded === conn.connectionId;
+            return (
               <div
                 key={conn.connectionId}
-                className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] shadow-sm overflow-hidden"
+                className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] overflow-hidden shadow-sm"
               >
                 <button
                   type="button"
-                  className="w-full p-4 text-left"
-                  onClick={() =>
-                    setExpanded(expanded === conn.connectionId ? null : conn.connectionId)
-                  }
+                  onClick={() => setExpanded(isOpen ? null : conn.connectionId)}
+                  className="flex w-full items-center gap-3 p-3.5 text-left"
                 >
-                  <div className="flex items-center gap-3">
-                    <AvatarWithStar role={conn.attendee.role}>
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0E1F3D] text-sm font-bold text-[#E6DEC8]">
-                        {conn.attendee.firstName?.[0] ?? ""}
-                        {conn.attendee.lastName?.[0] ?? ""}
-                      </div>
-                    </AvatarWithStar>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="text-sm font-bold text-foreground truncate">
-                          {conn.attendee.firstName} {conn.attendee.lastName}
-                        </p>
-                        <RoleChip role={conn.attendee.role} />
-                      </div>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {conn.attendee.designation} · {conn.attendee.company}
-                      </p>
-                      {conn.attendee.industry && (
-                        <span className="mt-1 inline-block rounded-full bg-[#0D9488]/10 px-2 py-0.5 text-[10px] font-bold text-[#0D9488]">
-                          {conn.attendee.industry}
-                        </span>
-                      )}
+                  <AvatarWithStar role={a.role}>
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0E1F3D] text-xs font-bold text-[#E6DEC8]">
+                      {a.firstName?.[0] ?? ""}
+                      {a.lastName?.[0] ?? ""}
                     </div>
-                    <svg
-                      className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
-                        expanded === conn.connectionId ? "rotate-180" : ""
-                      }`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                    </svg>
+                  </AvatarWithStar>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-bold text-foreground truncate">
+                        {a.firstName} {a.lastName}
+                      </p>
+                      <RoleChip role={a.role} />
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {a.designation} · {a.company}
+                    </p>
                   </div>
+                  <svg
+                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
                 </button>
 
-                {expanded === conn.connectionId && (
-                  <div className="border-t border-border/70 px-4 pb-4 pt-3 space-y-3">
-                    <div className="space-y-1.5 text-xs text-muted-foreground">
-                      <p>
-                        <span className="font-semibold text-foreground">Email:</span>{" "}
-                        {conn.attendee.email}
-                      </p>
-                      {conn.attendee.phone && (
-                        <p>
-                          <span className="font-semibold text-foreground">Phone:</span>{" "}
-                          {conn.attendee.phone}
-                        </p>
-                      )}
+                {isOpen && (
+                  <div className="border-t border-border/60 px-3.5 pb-3.5 pt-2.5 space-y-2.5">
+                    <div className="text-xs text-muted-foreground space-y-1">
+                      <p>{a.email}</p>
+                      {a.phone && <p>{a.phone}</p>}
                     </div>
-                    {Array.isArray(conn.attendee.services) && conn.attendee.services.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {conn.attendee.services.map((s) => (
-                          <span
-                            key={s}
-                            className="rounded-full bg-[#EFE9DC] px-2.5 py-0.5 text-[10px] font-semibold text-[#0E1F3D]"
-                          >
-                            {s}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => downloadVCard(conn.attendee.id)}
-                      className="w-full rounded-xl border border-[#DFD7C4] bg-[#F7F4EE] py-2 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
-                    >
-                      Download vCard
-                    </button>
+                    <div className="grid grid-cols-3 gap-2">
+                      {a.phone && (
+                        <a
+                          href={`tel:${a.phone}`}
+                          className="rounded-xl bg-[#0E1F3D] py-2 text-center text-xs font-bold text-[#F7F4EE]"
+                        >
+                          Call
+                        </a>
+                      )}
+                      <a
+                        href={`mailto:${a.email}`}
+                        className="rounded-xl border border-[#DFD7C4] bg-[#F7F4EE] py-2 text-center text-xs font-bold text-[#0E1F3D]"
+                      >
+                        Email
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => downloadVCard(a.id)}
+                        className="rounded-xl border border-[#DFD7C4] bg-white py-2 text-center text-xs font-bold text-[#0E1F3D]"
+                      >
+                        vCard
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
-            ))}
-          </div>
-        )
-      ) : (
-        <div className="space-y-4">
-          {incoming.length > 0 && (
-            <div className="space-y-2.5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
-                Incoming Requests ({incoming.length})
-              </p>
-              {incoming.map((req) => {
-                const person = req.sender;
-                if (!person) return null;
-                return (
-                  <div
-                    key={req.id}
-                    className="rounded-2xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-4 space-y-3 shadow-sm"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0E1F3D] text-xs font-bold text-[#E6DEC8]">
-                        {person.firstName?.[0] ?? ""}
-                        {person.lastName?.[0] ?? ""}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-foreground truncate">
-                          {person.firstName} {person.lastName}
-                        </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {person.designation} · {person.company}
-                        </p>
-                      </div>
-                    </div>
-                    {req.message && (
-                      <p className="text-xs text-muted-foreground bg-muted/40 rounded-xl px-3 py-2">
-                        &ldquo;{req.message}&rdquo;
-                      </p>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === req.id}
-                        onClick={() => handleRespond(req.id, "accept")}
-                        className="rounded-xl bg-[#0E1F3D] py-2 text-xs font-bold text-[#F7F4EE] hover:bg-[#1B3B7A] disabled:opacity-50"
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === req.id}
-                        onClick={() => handleRespond(req.id, "decline")}
-                        className="rounded-xl border border-border bg-white py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
-                      >
-                        Decline
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {sent.length > 0 && (
-            <div className="space-y-2.5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
-                Sent Requests ({sent.length})
-              </p>
-              {sent.map((req) => {
-                const person = req.receiver;
-                if (!person) return null;
-                return (
-                  <div
-                    key={req.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-3.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-foreground truncate">
-                        {person.firstName} {person.lastName}
-                      </p>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {person.designation} · {person.company}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
-                      Pending
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {pendingCount === 0 && (
-            <div className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-8 text-center">
-              <p className="text-sm font-bold text-foreground">No pending requests</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                All caught up! New connection requests will appear here.
-              </p>
-            </div>
-          )}
+            );
+          })}
         </div>
       )}
     </div>
