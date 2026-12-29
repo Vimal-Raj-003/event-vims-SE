@@ -5,8 +5,9 @@ import { useSuggestions } from "@/lib/hooks/use-attendee";
 import { SuggestionCard } from "@/components/SuggestionCard";
 
 export default function SuggestionsPage() {
-  const { activeEventId } = useAuthStore();
-  const { data, isLoading } = useSuggestions(activeEventId);
+  const { user, activeEventId } = useAuthStore();
+  const eventId = activeEventId || (user as { eventId?: string } | null)?.eventId || null;
+  const { data, isLoading } = useSuggestions(eventId);
 
   if (isLoading) {
     return (

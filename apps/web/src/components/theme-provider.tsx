@@ -14,31 +14,63 @@ const ThemeContext = createContext<ThemeContextValue>({
   toggle: () => {},
 });
 
+function applyThemeToDom(next: Theme) {
+  const root = document.documentElement;
+  if (next === "dark") {
+    root.classList.add("dark");
+    root.style.colorScheme = "dark";
+  } else {
+    root.classList.remove("dark");
+    root.style.colorScheme = "light";
+  }
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("light");
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem("vims-theme") as Theme | null;
-    const system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const resolved = stored ?? system;
+    // Sync React state with the theme already applied synchronously in <head> before first paint
+    const domDark = document.documentElement.classList.contains("dark");
+    let resolved: Theme = domDark ? "dark" : "light";
+    try {
+      const stored = localStorage.getItem("vims-theme") as Theme | null;
+      if (stored === "dark" || stored === "light") {
+        resolved = stored;
+      } else {
+        resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+    } catch {
+      // ignore storage errors
+    }
     setTheme(resolved);
-    setMounted(true);
+    applyThemeToDom(resolved);
+
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemChange = (e: MediaQueryListEvent) => {
+      try {
+        if (localStorage.getItem("vims-theme")) return;
+      } catch {
+        // ignore
+      }
+      const next: Theme = e.matches ? "dark" : "light";
+      setTheme(next);
+      applyThemeToDom(next);
+    };
+    media.addEventListener?.("change", onSystemChange);
+    return () => media.removeEventListener?.("change", onSystemChange);
   }, []);
 
-  useEffect(() => {
-    if (!mounted) return;
-    const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-    localStorage.setItem("vims-theme", theme);
-  }, [theme, mounted]);
-
   function toggle() {
-    setTheme((t) => (t === "light" ? "dark" : "light"));
+    setTheme((prev) => {
+      const next: Theme = prev === "light" ? "dark" : "light";
+      applyThemeToDom(next);
+      try {
+        localStorage.setItem("vims-theme", next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }
 
   return (

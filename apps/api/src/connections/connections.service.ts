@@ -6,13 +6,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { CurrentUserData } from '../auth/decorators/current-user.decorator';
 
 @Injectable()
 export class ConnectionsService {
   private readonly logger = new Logger(ConnectionsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   // ──────────────────────────────────────────────
   // Send Connection Request
@@ -73,14 +77,42 @@ export class ConnectionsService {
 
     if (existing) {
       if (existing.status === 'PENDING') {
-        throw new BadRequestException(
-          'A pending connection request already exists between you and this attendee',
-        );
+        // Mutual interest! If the other attendee ALREADY sent us a request, auto-accept & connect immediately!
+        if (existing.senderId === receiverId && existing.receiverId === user.sub) {
+          const accepted = await this.prisma.connectionRequest.update({
+            where: { id: existing.id },
+            data: { status: 'ACCEPTED', respondedAt: new Date() },
+          });
+          this.realtime.emitToUser(receiverId, 'connection:accepted', {
+            connectionId: accepted.id,
+            eventId,
+          });
+          this.realtime.emitToUser(user.sub, 'connection:accepted', {
+            connectionId: accepted.id,
+            eventId,
+          });
+          return {
+            id: accepted.id,
+            status: 'ACCEPTED',
+            mutualAccepted: true,
+            message: 'Connected!',
+          };
+        }
+        // Already requested by us — idempotent success instead of scary error
+        return {
+          id: existing.id,
+          status: 'PENDING',
+          alreadyPending: true,
+          message: 'Connection request already sent',
+        };
       }
       if (existing.status === 'ACCEPTED') {
-        throw new BadRequestException(
-          'You are already connected with this attendee',
-        );
+        return {
+          id: existing.id,
+          status: 'ACCEPTED',
+          alreadyConnected: true,
+          message: 'Already connected',
+        };
       }
       if (existing.status === 'DECLINED') {
         // Sender can re-send after 24 hours
@@ -113,6 +145,13 @@ export class ConnectionsService {
         body: `${sender.firstName} ${sender.lastName} wants to connect with you`,
         relatedEntityId: connection.id,
       },
+    });
+
+    this.realtime.emitToUser(receiverId, 'notification:new', {
+      type: 'CONNECTION_REQUEST',
+      connectionId: connection.id,
+      title: 'New Connection Request',
+      body: `${sender.firstName} ${sender.lastName} wants to connect with you`,
     });
 
     this.logger.log(

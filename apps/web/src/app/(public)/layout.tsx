@@ -14,7 +14,7 @@ const NAV_LINKS = [
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAuth = pathname.startsWith("/auth");
+  const isAuth = pathname.startsWith("/auth") || pathname.startsWith("/invite");
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
 
@@ -274,17 +274,25 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               </ul>
             </div>
 
-            {/* Company */}
+            {/* Portals */}
             <div>
               <h4 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#C69B6D] mb-5">
-                Company
+                Portals
               </h4>
               <ul className="space-y-3">
-                {["About Us", "Contact", "Blog", "Careers", "Press Kit"].map((l) => (
-                  <li key={l}>
-                    <a href="#" className="text-sm text-slate-400 hover:text-[#E6DEC8] transition-colors duration-150">
-                      {l}
-                    </a>
+                {[
+                  { label: "Organiser Portal", href: "/auth/organiser/login" },
+                  { label: "Organiser Sign Up", href: "/auth/organiser/signup" },
+                  { label: "Attendee Check-In", href: "/auth/attendee/login" },
+                  { label: "Super Admin Portal", href: "/auth/super-admin/login" },
+                ].map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="text-sm text-slate-400 hover:text-[#E6DEC8] transition-colors duration-150"
+                    >
+                      {item.label}
+                    </Link>
                   </li>
                 ))}
               </ul>

@@ -5,8 +5,18 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { DeletionRequestStatus, TicketStatus, TicketPriority } from '@prisma/client';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import {
+  AttendeeRole,
+  DeletionRequestStatus,
+  EventStatus,
+  Prisma,
+  TicketStatus,
+  TicketPriority,
+} from '@prisma/client';
 import * as ExcelJS from 'exceljs';
+import * as QRCode from 'qrcode';
+import * as crypto from 'crypto';
 
 export interface PaginationParams {
   page: number;
@@ -23,11 +33,72 @@ export interface PaginatedResult<T> {
   };
 }
 
+export interface CreateAdminEventInput {
+  organiserId: string;
+  name: string;
+  description: string;
+  venue: string;
+  venueMapUrl?: string;
+  registrationUrl?: string;
+  startAt: string;
+  endAt: string;
+  expectedCount?: number;
+  brandPrimary?: string;
+  brandSecondary?: string;
+  publishImmediately?: boolean;
+}
+
+export interface UpdatePlatformSettingsInput {
+  platformName?: string;
+  supportEmail?: string;
+  retentionMonths?: number;
+  allowOrganiserSelfSignup?: boolean;
+  cardToCardQrEnabled?: boolean;
+  crossEventNetworkingEnabled?: boolean;
+  multiLanguageEnabled?: boolean;
+}
+
+export interface ExportAttendeesFilter {
+  eventId?: string;
+  industry?: string;
+  fromDate?: string;
+  toDate?: string;
+  search?: string;
+}
+
+const DEFAULT_PROFILE_FIELDS = [
+  'firstName', 'lastName', 'email', 'phone', 'designation',
+  'company', 'businessType', 'industry', 'services', 'city',
+  'address', 'companySize', 'tags', 'profilePhotoUrl', 'companyLogoUrl',
+];
+
 @Injectable()
 export class AdminService {
   private readonly logger = new Logger(AdminService.name);
+  private platformSettingsReady = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
+
+  private getFrontendBase(): string {
+    return (
+      process.env.NEXT_PUBLIC_APP_URL ??
+      process.env.FRONTEND_URL ??
+      'http://localhost:3001'
+    ).replace(/\/$/, '');
+  }
+
+  private slugify(input: string): string {
+    return input
+      .toLowerCase()
+      .trim()
+      .replace(/[^\w\s-]/g, '')
+      .replace(/[\s_]+/g, '-')
+      .replace(/--+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
 
   // ──────────────────────────────────────────────
   // Analytics
@@ -38,14 +109,24 @@ export class AdminService {
 
     const [
       totalOrganisers,
+      activeOrganisers,
       totalEvents,
+      publishedEvents,
+      draftEvents,
+      pendingEvents,
       totalAttendees,
       totalConnections,
       activeEvents,
       upcomingEvents,
+      pendingDeletionRequests,
+      openSupportTickets,
     ] = await Promise.all([
       this.prisma.organiser.count(),
-      this.prisma.event.count(),
+      this.prisma.organiser.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.event.count({ where: { status: { not: 'DELETED' } } }),
+      this.prisma.event.count({ where: { status: 'PUBLISHED' } }),
+      this.prisma.event.count({ where: { status: 'DRAFT' } }),
+      this.prisma.event.count({ where: { status: 'PENDING_APPROVAL' } }),
       this.prisma.attendee.count(),
       this.prisma.connectionRequest.count({ where: { status: 'ACCEPTED' } }),
       this.prisma.event.count({
@@ -56,18 +137,29 @@ export class AdminService {
       }),
       this.prisma.event.count({
         where: {
+          status: 'PUBLISHED',
           startAt: { gt: now },
         },
+      }),
+      this.prisma.dataDeletionRequest.count({ where: { status: 'PENDING' } }),
+      this.prisma.supportTicket.count({
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
       }),
     ]);
 
     return {
       totalOrganisers,
+      activeOrganisers,
       totalEvents,
+      publishedEvents,
+      draftEvents,
+      pendingEvents,
       totalAttendees,
       totalConnections,
       activeEvents,
       upcomingEvents,
+      pendingDeletionRequests,
+      openSupportTickets,
     };
   }
 
@@ -76,13 +168,28 @@ export class AdminService {
   // ──────────────────────────────────────────────
 
   async listOrganisers(
-    params: PaginationParams,
+    params: PaginationParams & { status?: string; search?: string },
   ): Promise<PaginatedResult<Record<string, unknown>>> {
-    const { page, pageSize } = params;
+    const { page, pageSize, status, search } = params;
     const skip = (page - 1) * pageSize;
+
+    const where: Record<string, unknown> = {};
+    if (status && (status === 'ACTIVE' || status === 'SUSPENDED')) {
+      where.status = status;
+    }
+    if (search?.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { organisation: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { mobile: { contains: q, mode: 'insensitive' } },
+      ];
+    }
 
     const [organisers, totalItems] = await Promise.all([
       this.prisma.organiser.findMany({
+        where,
         select: {
           id: true,
           name: true,
@@ -110,7 +217,7 @@ export class AdminService {
         skip,
         take: pageSize,
       }),
-      this.prisma.organiser.count(),
+      this.prisma.organiser.count({ where }),
     ]);
 
     const data = organisers.map((org) => ({
@@ -136,8 +243,93 @@ export class AdminService {
         page,
         pageSize,
         totalItems,
-        totalPages: Math.ceil(totalItems / pageSize),
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
       },
+    };
+  }
+
+  async getOrganiser(organiserId: string) {
+    const org = await this.prisma.organiser.findUnique({
+      where: { id: organiserId },
+      select: {
+        id: true,
+        name: true,
+        organisation: true,
+        email: true,
+        mobile: true,
+        status: true,
+        emailVerifiedAt: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: {
+          select: {
+            events: true,
+            supportTickets: true,
+            announcements: true,
+          },
+        },
+        events: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            venue: true,
+            startAt: true,
+            endAt: true,
+            status: true,
+            createdAt: true,
+            _count: {
+              select: {
+                attendees: true,
+                connections: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!org) {
+      throw new NotFoundException(`Organiser with id ${organiserId} not found`);
+    }
+
+    const totalAttendeeCount = org.events.reduce(
+      (sum, ev) => sum + ev._count.attendees,
+      0,
+    );
+    const totalConnectionCount = org.events.reduce(
+      (sum, ev) => sum + ev._count.connections,
+      0,
+    );
+
+    return {
+      id: org.id,
+      name: org.name,
+      organisation: org.organisation,
+      email: org.email,
+      mobile: org.mobile,
+      status: org.status,
+      emailVerifiedAt: org.emailVerifiedAt,
+      createdAt: org.createdAt,
+      updatedAt: org.updatedAt,
+      eventCount: org._count.events,
+      supportTicketCount: org._count.supportTickets,
+      announcementCount: org._count.announcements,
+      totalAttendeeCount,
+      totalConnectionCount,
+      events: org.events.map((ev) => ({
+        id: ev.id,
+        name: ev.name,
+        slug: ev.slug,
+        venue: ev.venue,
+        startAt: ev.startAt,
+        endAt: ev.endAt,
+        status: ev.status,
+        createdAt: ev.createdAt,
+        attendeeCount: ev._count.attendees,
+        connectionCount: ev._count.connections,
+      })),
     };
   }
 
@@ -166,14 +358,16 @@ export class AdminService {
 
     await this.prisma.auditLog.create({
       data: {
-        actorId: adminId,
+        actorId: null,
         actorRole: 'SUPER_ADMIN',
         action: 'suspend_organiser',
         entityType: 'organiser',
         entityId: organiserId,
         metadata: {
+          adminId,
           previousStatus: organiser.status,
           newStatus: 'SUSPENDED',
+          organiserName: organiser.name,
           organiserEmail: organiser.email,
         },
         ip,
@@ -216,14 +410,16 @@ export class AdminService {
 
     await this.prisma.auditLog.create({
       data: {
-        actorId: adminId,
+        actorId: null,
         actorRole: 'SUPER_ADMIN',
         action: 'reactivate_organiser',
         entityType: 'organiser',
         entityId: organiserId,
         metadata: {
+          adminId,
           previousStatus: organiser.status,
           newStatus: 'ACTIVE',
+          organiserName: organiser.name,
           organiserEmail: organiser.email,
         },
         ip,
@@ -242,20 +438,502 @@ export class AdminService {
   }
 
   // ──────────────────────────────────────────────
-  // Events
+  // Events: Create, Approve, QR, Reject, Archive, Delete
+  // ──────────────────────────────────────────────
+
+  async createEvent(
+    dto: CreateAdminEventInput,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const organiser = await this.prisma.organiser.findUnique({
+      where: { id: dto.organiserId },
+      select: { id: true, name: true, organisation: true, status: true },
+    });
+    if (!organiser) {
+      throw new NotFoundException(`Organiser with id ${dto.organiserId} not found`);
+    }
+
+    const startAt = new Date(dto.startAt);
+    const endAt = new Date(dto.endAt);
+    if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
+      throw new BadRequestException('Invalid event start or end date');
+    }
+    if (endAt <= startAt) {
+      throw new BadRequestException('End time must be after start time');
+    }
+
+    const publishImmediately = dto.publishImmediately !== false;
+    const baseSlug = this.slugify(dto.name) || `event-${Date.now()}`;
+    let slug = publishImmediately ? baseSlug : `draft-${baseSlug}-${Date.now().toString(36)}`;
+    let counter = 1;
+    while (await this.prisma.event.findUnique({ where: { slug }, select: { id: true } })) {
+      slug = `${baseSlug}-${counter++}`;
+    }
+
+    const shortHash = crypto.randomBytes(4).toString('hex');
+    const frontendBase = this.getFrontendBase();
+    const checkinPath = `/e/${slug}`;
+    const invitePath = `/invite/${slug}`;
+    const qrUrl = publishImmediately ? `${frontendBase}${checkinPath}` : null;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const ev = await tx.event.create({
+        data: {
+          organiserId: organiser.id,
+          name: dto.name.trim(),
+          description: dto.description.trim(),
+          venue: dto.venue.trim(),
+          venueMapUrl: dto.venueMapUrl?.trim() || null,
+          registrationUrl: dto.registrationUrl?.trim() || null,
+          expectedCount: dto.expectedCount ?? null,
+          brandPrimary: dto.brandPrimary?.trim() || '#0E1F3D',
+          brandSecondary: dto.brandSecondary?.trim() || '#D4B483',
+          startAt,
+          endAt,
+          slug,
+          shortHash,
+          qrUrl,
+          status: publishImmediately ? EventStatus.PUBLISHED : EventStatus.DRAFT,
+          reviewedByAdminId: publishImmediately ? adminId : null,
+          reviewedAt: publishImmediately ? new Date() : null,
+        },
+      });
+
+      await tx.eventFieldConfig.createMany({
+        data: DEFAULT_PROFILE_FIELDS.map((fieldKey) => ({
+          eventId: ev.id,
+          fieldKey,
+          isRequired: ['firstName', 'lastName', 'email', 'phone'].includes(fieldKey),
+          isVisible: true,
+        })),
+        skipDuplicates: true,
+      });
+
+      await tx.eventRule.create({
+        data: {
+          eventId: ev.id,
+          maxConnectionsPerAttendee: '50',
+          showAddressAfterAccept: true,
+          allowVcardDownload: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: null,
+          actorRole: 'SUPER_ADMIN',
+          action: publishImmediately ? 'admin_create_publish_event' : 'admin_create_draft_event',
+          entityType: 'event',
+          entityId: ev.id,
+          metadata: {
+            adminId,
+            eventName: ev.name,
+            organiserId: organiser.id,
+            organiserName: organiser.name,
+            slug,
+            status: ev.status,
+          },
+          ip,
+          userAgent,
+        },
+      });
+
+      return ev;
+    });
+
+    let qrDataUrl: string | undefined;
+    if (publishImmediately && qrUrl) {
+      qrDataUrl = await QRCode.toDataURL(qrUrl, {
+        width: 512,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#0A1628', light: '#FFFFFF' },
+      });
+
+      this.realtime.emitToOrganiser(organiser.id, 'event:approved', {
+        eventId: created.id,
+        name: created.name,
+        slug: created.slug,
+        shortHash: created.shortHash,
+        qrUrl: created.qrUrl,
+        status: created.status,
+      });
+
+      this.realtime.emitToAdmins('event:approved', {
+        eventId: created.id,
+        name: created.name,
+        slug: created.slug,
+        status: created.status,
+      });
+    }
+
+    this.logger.log(`Event ${created.id} created directly by Super Admin ${adminId}`);
+
+    return {
+      id: created.id,
+      name: created.name,
+      slug: created.slug,
+      shortHash: created.shortHash,
+      venue: created.venue,
+      startAt: created.startAt,
+      endAt: created.endAt,
+      status: created.status,
+      qrUrl: created.qrUrl ?? undefined,
+      checkinPath,
+      invitePath,
+      qrDataUrl,
+      organiser,
+    };
+  }
+
+  async approveEvent(
+    eventId: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event || event.status === EventStatus.DELETED) {
+      throw new NotFoundException(`Event with id ${eventId} not found`);
+    }
+    if (event.status === EventStatus.PUBLISHED) {
+      throw new BadRequestException('Event is already published');
+    }
+
+    const baseSlug = this.slugify(event.name);
+    let slug =
+      event.slug.startsWith('draft-') || event.slug.startsWith('pending-')
+        ? baseSlug || event.id
+        : event.slug;
+    if (slug !== event.slug) {
+      let counter = 1;
+      while (await this.prisma.event.findUnique({ where: { slug }, select: { id: true } })) {
+        slug = `${baseSlug}-${counter++}`;
+      }
+    }
+
+    const frontendBase = this.getFrontendBase();
+    const shortHash =
+      event.shortHash && !event.shortHash.startsWith('draft-')
+        ? event.shortHash
+        : crypto.randomBytes(4).toString('hex');
+    const qrUrl = `${frontendBase}/e/${slug}`;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const approved = await tx.event.update({
+        where: { id: eventId },
+        data: {
+          slug,
+          shortHash,
+          qrUrl,
+          status: EventStatus.PUBLISHED,
+          rejectionReason: null,
+          reviewedByAdminId: adminId,
+          reviewedAt: new Date(),
+        },
+      });
+
+      await tx.eventFieldConfig.createMany({
+        data: DEFAULT_PROFILE_FIELDS.map((fieldKey) => ({
+          eventId,
+          fieldKey,
+          isRequired: ['firstName', 'lastName', 'email', 'phone'].includes(fieldKey),
+          isVisible: true,
+        })),
+        skipDuplicates: true,
+      });
+
+      const existingRules = await tx.eventRule.findUnique({ where: { eventId } });
+      if (!existingRules) {
+        await tx.eventRule.create({
+          data: {
+            eventId,
+            maxConnectionsPerAttendee: '50',
+            showAddressAfterAccept: true,
+            allowVcardDownload: true,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: null,
+          actorRole: 'SUPER_ADMIN',
+          action: 'approve_event',
+          entityType: 'event',
+          entityId: eventId,
+          metadata: {
+            adminId,
+            previousStatus: event.status,
+            newStatus: 'PUBLISHED',
+            eventName: event.name,
+            slug,
+            qrUrl,
+          },
+          ip,
+          userAgent,
+        },
+      });
+
+      return approved;
+    });
+
+    const qrDataUrl = await QRCode.toDataURL(qrUrl, {
+      width: 512,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0A1628', light: '#FFFFFF' },
+    });
+
+    this.realtime.emitToOrganiser(event.organiserId, 'event:approved', {
+      eventId: updated.id,
+      name: updated.name,
+      slug: updated.slug,
+      shortHash: updated.shortHash,
+      qrUrl: updated.qrUrl,
+      status: updated.status,
+    });
+
+    this.realtime.emitToAdmins('event:approved', {
+      eventId: updated.id,
+      name: updated.name,
+      slug: updated.slug,
+      status: updated.status,
+    });
+
+    this.logger.log(`Event ${eventId} approved & published by Super Admin ${adminId}`);
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      slug: updated.slug,
+      shortHash: updated.shortHash,
+      venue: updated.venue,
+      startAt: updated.startAt,
+      endAt: updated.endAt,
+      status: updated.status,
+      qrUrl: updated.qrUrl,
+      checkinPath: `/e/${updated.slug}`,
+      invitePath: `/invite/${updated.slug}`,
+      qrDataUrl,
+      reviewedAt: updated.reviewedAt,
+    };
+  }
+
+  async generateEventQr(
+    eventId: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        shortHash: true,
+        venue: true,
+        startAt: true,
+        endAt: true,
+        status: true,
+        qrUrl: true,
+      },
+    });
+
+    if (!event || event.status === EventStatus.DELETED) {
+      throw new NotFoundException(`Event with id ${eventId} not found`);
+    }
+    if (event.status !== EventStatus.PUBLISHED) {
+      throw new BadRequestException('Event must be approved before generating its live QR code');
+    }
+
+    const frontendBase = this.getFrontendBase();
+    const checkinPath = `/e/${event.slug || event.id}`;
+    const invitePath = `/invite/${event.slug || event.id}`;
+    const qrUrl = `${frontendBase}${checkinPath}`;
+
+    if (event.qrUrl !== qrUrl) {
+      await this.prisma.event.update({
+        where: { id: event.id },
+        data: { qrUrl },
+      });
+    }
+
+    const qrDataUrl = await QRCode.toDataURL(qrUrl, {
+      width: 512,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0A1628', light: '#FFFFFF' },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'generate_event_qr',
+        entityType: 'event',
+        entityId: eventId,
+        metadata: { adminId, eventName: event.name, qrUrl },
+        ip,
+        userAgent,
+      },
+    });
+
+    return {
+      id: event.id,
+      name: event.name,
+      slug: event.slug,
+      shortHash: event.shortHash,
+      venue: event.venue,
+      startAt: event.startAt,
+      endAt: event.endAt,
+      status: event.status,
+      qrUrl,
+      checkinPath,
+      invitePath,
+      qrDataUrl,
+    };
+  }
+
+  async rejectEvent(
+    eventId: string,
+    reason: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event || event.status === EventStatus.DELETED) {
+      throw new NotFoundException(`Event with id ${eventId} not found`);
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const rejected = await tx.event.update({
+        where: { id: eventId },
+        data: {
+          status: EventStatus.REJECTED,
+          rejectionReason: reason.trim(),
+          reviewedByAdminId: adminId,
+          reviewedAt: new Date(),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: null,
+          actorRole: 'SUPER_ADMIN',
+          action: 'reject_event',
+          entityType: 'event',
+          entityId: eventId,
+          metadata: {
+            adminId,
+            eventName: event.name,
+            previousStatus: event.status,
+            newStatus: 'REJECTED',
+            reason: reason.trim(),
+          },
+          ip,
+          userAgent,
+        },
+      });
+
+      return rejected;
+    });
+
+    this.realtime.emitToOrganiser(event.organiserId, 'event:rejected', {
+      eventId: updated.id,
+      name: updated.name,
+      status: updated.status,
+      reason: updated.rejectionReason,
+    });
+
+    this.realtime.emitToAdmins('event:rejected', {
+      eventId: updated.id,
+      name: updated.name,
+      status: updated.status,
+      reason: updated.rejectionReason,
+    });
+
+    this.logger.log(`Event ${eventId} rejected by Super Admin ${adminId}`);
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      status: updated.status,
+      rejectionReason: updated.rejectionReason,
+      reviewedAt: updated.reviewedAt,
+    };
+  }
+
+  async archiveEvent(
+    eventId: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event) {
+      throw new NotFoundException(`Event with id ${eventId} not found`);
+    }
+    if (event.status === EventStatus.DELETED) {
+      throw new BadRequestException('Event is already archived/deleted');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const archived = await tx.event.update({
+        where: { id: eventId },
+        data: { status: EventStatus.DELETED },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: null,
+          actorRole: 'SUPER_ADMIN',
+          action: 'archive_event',
+          entityType: 'event',
+          entityId: eventId,
+          metadata: {
+            adminId,
+            eventName: event.name,
+            previousStatus: event.status,
+            newStatus: 'DELETED',
+          },
+          ip,
+          userAgent,
+        },
+      });
+
+      return archived;
+    });
+
+    this.logger.warn(`Event ${eventId} ("${event.name}") archived by ${adminId}`);
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      status: updated.status,
+    };
+  }
+
+  // ──────────────────────────────────────────────
+  // Events Listing & Detail
   // ──────────────────────────────────────────────
 
   async listEvents(
-    params: PaginationParams & { status?: string; search?: string },
-  ): Promise<
-    PaginatedResult<Record<string, unknown>>
-  > {
-    const { page, pageSize, status, search } = params;
+    params: PaginationParams & { status?: string; search?: string; organiserId?: string },
+  ): Promise<PaginatedResult<Record<string, unknown>>> {
+    const { page, pageSize, status, search, organiserId } = params;
     const skip = (page - 1) * pageSize;
 
     const where: Record<string, unknown> = {};
     if (status) {
       where.status = status;
+    }
+    if (organiserId) {
+      where.organiserId = organiserId;
     }
     if (search) {
       where.OR = [
@@ -276,7 +954,10 @@ export class AdminService {
           venue: true,
           startAt: true,
           endAt: true,
+          expectedCount: true,
           status: true,
+          rejectionReason: true,
+          reviewedAt: true,
           createdAt: true,
           organiser: {
             select: {
@@ -305,7 +986,10 @@ export class AdminService {
       venue: ev.venue,
       startAt: ev.startAt,
       endAt: ev.endAt,
+      expectedCount: ev.expectedCount,
       status: ev.status,
+      rejectionReason: ev.rejectionReason,
+      reviewedAt: ev.reviewedAt,
       createdAt: ev.createdAt,
       attendeeCount: ev._count.attendees,
       organiser: ev.organiser,
@@ -317,7 +1001,7 @@ export class AdminService {
         page,
         pageSize,
         totalItems,
-        totalPages: Math.ceil(totalItems / pageSize),
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
       },
     };
   }
@@ -340,6 +1024,8 @@ export class AdminService {
         bannerUrl: true,
         qrUrl: true,
         status: true,
+        rejectionReason: true,
+        reviewedAt: true,
         startAt: true,
         endAt: true,
         createdAt: true,
@@ -405,18 +1091,19 @@ export class AdminService {
 
     if (event.status !== 'DELETED') {
       throw new BadRequestException(
-        'Only events already in DELETED status can be hard-deleted. The organiser must request deletion first.',
+        'Only events already in DELETED status can be hard-deleted. Archive the event first.',
       );
     }
 
     await this.prisma.auditLog.create({
       data: {
-        actorId: adminId,
+        actorId: null,
         actorRole: 'SUPER_ADMIN',
         action: 'hard_delete_event',
         entityType: 'event',
         entityId: eventId,
         metadata: {
+          adminId,
           eventName: event.name,
           organiserId: event.organiserId,
           attendeeCount: event._count.attendees,
@@ -427,7 +1114,6 @@ export class AdminService {
       },
     });
 
-    // Hard delete — cascade will handle related records
     await this.prisma.event.delete({
       where: { id: eventId },
     });
@@ -440,6 +1126,225 @@ export class AdminService {
       message: `Event "${event.name}" has been permanently deleted along with all related data.`,
       deletedEventId: eventId,
     };
+  }
+
+  // ──────────────────────────────────────────────
+  // Attendees Global Directory
+  // ──────────────────────────────────────────────
+
+  private buildAttendeeWhere(filter: {
+    eventId?: string;
+    industry?: string;
+    role?: string;
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Record<string, unknown> {
+    const where: Record<string, unknown> = {};
+    if (filter.eventId && filter.eventId !== 'ALL') {
+      where.eventId = filter.eventId;
+    }
+    if (filter.industry && filter.industry !== 'ALL') {
+      where.industry = { equals: filter.industry, mode: 'insensitive' };
+    }
+    if (filter.role && filter.role !== 'ALL') {
+      where.role = filter.role;
+    }
+    if (filter.fromDate || filter.toDate) {
+      const range: Record<string, Date> = {};
+      if (filter.fromDate) {
+        const d = new Date(`${filter.fromDate}T00:00:00.000Z`);
+        if (!Number.isNaN(d.getTime())) range.gte = d;
+      }
+      if (filter.toDate) {
+        const d = new Date(`${filter.toDate}T23:59:59.999Z`);
+        if (!Number.isNaN(d.getTime())) range.lte = d;
+      }
+      if (Object.keys(range).length > 0) {
+        where.registeredAt = range;
+      }
+    }
+    if (filter.search?.trim()) {
+      const q = filter.search.trim();
+      where.OR = [
+        { firstName: { contains: q, mode: 'insensitive' } },
+        { lastName: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q, mode: 'insensitive' } },
+        { company: { contains: q, mode: 'insensitive' } },
+        { designation: { contains: q, mode: 'insensitive' } },
+        { industry: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+    return where;
+  }
+
+  async listAttendees(
+    params: PaginationParams & {
+      eventId?: string;
+      industry?: string;
+      role?: string;
+      search?: string;
+      fromDate?: string;
+      toDate?: string;
+    },
+  ) {
+    const { page, pageSize } = params;
+    const skip = (page - 1) * pageSize;
+
+    const where = this.buildAttendeeWhere(params);
+    const scopeWithoutIndustry = this.buildAttendeeWhere({
+      ...params,
+      industry: undefined,
+    });
+
+    const [rows, totalItems, industryGroups] = await Promise.all([
+      this.prisma.attendee.findMany({
+        where,
+        select: {
+          id: true,
+          eventId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          phone: true,
+          designation: true,
+          company: true,
+          businessType: true,
+          industry: true,
+          city: true,
+          role: true,
+          isPaused: true,
+          consentGiven: true,
+          profileCompleted: true,
+          profileViewCount: true,
+          registeredAt: true,
+          event: {
+            select: {
+              id: true,
+              name: true,
+              venue: true,
+              status: true,
+            },
+          },
+        },
+        orderBy: { registeredAt: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.attendee.count({ where }),
+      this.prisma.attendee.groupBy({
+        by: ['industry'],
+        where: scopeWithoutIndustry,
+        _count: { _all: true },
+      }),
+    ]);
+
+    const industries = industryGroups
+      .filter((g) => g.industry && g.industry.trim().length > 0)
+      .map((g) => ({ industry: g.industry, count: g._count._all }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      data: rows.map((r) => ({
+        ...r,
+        fullName: `${r.firstName} ${r.lastName}`.trim(),
+        eventName: r.event.name,
+      })),
+      industries,
+      meta: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+      },
+    };
+  }
+
+  async updateAttendeeRole(
+    attendeeId: string,
+    role: AttendeeRole,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const attendee = await this.prisma.attendee.findUnique({
+      where: { id: attendeeId },
+      select: { id: true, firstName: true, lastName: true, email: true, role: true, eventId: true },
+    });
+    if (!attendee) {
+      throw new NotFoundException(`Attendee with id ${attendeeId} not found`);
+    }
+
+    const updated = await this.prisma.attendee.update({
+      where: { id: attendeeId },
+      data: { role },
+      select: { id: true, role: true },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'update_attendee_role',
+        entityType: 'attendee',
+        entityId: attendeeId,
+        metadata: {
+          adminId,
+          attendeeEmail: attendee.email,
+          previousRole: attendee.role,
+          newRole: role,
+          eventId: attendee.eventId,
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    return updated;
+  }
+
+  async updateAttendeePause(
+    attendeeId: string,
+    isPaused: boolean,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const attendee = await this.prisma.attendee.findUnique({
+      where: { id: attendeeId },
+      select: { id: true, email: true, isPaused: true, eventId: true },
+    });
+    if (!attendee) {
+      throw new NotFoundException(`Attendee with id ${attendeeId} not found`);
+    }
+
+    const updated = await this.prisma.attendee.update({
+      where: { id: attendeeId },
+      data: { isPaused },
+      select: { id: true, isPaused: true },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: isPaused ? 'pause_attendee' : 'unpause_attendee',
+        entityType: 'attendee',
+        entityId: attendeeId,
+        metadata: {
+          adminId,
+          attendeeEmail: attendee.email,
+          isPaused,
+          eventId: attendee.eventId,
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    return updated;
   }
 
   // ──────────────────────────────────────────────
@@ -491,7 +1396,7 @@ export class AdminService {
         page,
         pageSize,
         totalItems,
-        totalPages: Math.ceil(totalItems / pageSize),
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
       },
     };
   }
@@ -521,9 +1426,7 @@ export class AdminService {
 
     const now = new Date();
 
-    // Determine deletion type based on whether an eventId is present
     if (request.eventId) {
-      // Event deletion — set event status to DELETED
       await this.prisma.$transaction(async (tx) => {
         await tx.event.update({
           where: { id: request.eventId! },
@@ -542,12 +1445,13 @@ export class AdminService {
 
       await this.prisma.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: null,
           actorRole: 'SUPER_ADMIN',
           action: 'approve_event_deletion',
           entityType: 'data_deletion_request',
           entityId: requestId,
           metadata: {
+            adminId,
             requestId,
             requesterEmail: request.requesterEmail,
             eventId: request.eventId,
@@ -563,7 +1467,6 @@ export class AdminService {
         `Deletion request ${requestId} approved — event ${request.eventId} marked as DELETED`,
       );
     } else {
-      // Attendee data deletion — anonymise the attendee record
       const attendees = await this.prisma.attendee.findMany({
         where: { email: request.requesterEmail },
       });
@@ -602,12 +1505,13 @@ export class AdminService {
 
       await this.prisma.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: null,
           actorRole: 'SUPER_ADMIN',
           action: 'approve_attendee_data_deletion',
           entityType: 'data_deletion_request',
           entityId: requestId,
           metadata: {
+            adminId,
             requestId,
             requesterEmail: request.requesterEmail,
             deletionType: 'attendee_data',
@@ -670,12 +1574,13 @@ export class AdminService {
 
     await this.prisma.auditLog.create({
       data: {
-        actorId: adminId,
+        actorId: null,
         actorRole: 'SUPER_ADMIN',
         action: 'reject_deletion_request',
         entityType: 'data_deletion_request',
         entityId: requestId,
         metadata: {
+          adminId,
           requestId,
           requesterEmail: request.requesterEmail,
           rejectionReason: reason,
@@ -699,13 +1604,145 @@ export class AdminService {
   }
 
   // ──────────────────────────────────────────────
+  // Platform Settings (singleton persisted in DB)
+  // ──────────────────────────────────────────────
+
+  private async ensurePlatformSettingsTable(): Promise<void> {
+    if (this.platformSettingsReady) return;
+    await this.prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "platform_settings" (
+        "id" TEXT NOT NULL DEFAULT 'default',
+        "platform_name" TEXT NOT NULL DEFAULT 'VIMS Event Networking',
+        "support_email" TEXT NOT NULL DEFAULT 'admin@vims-enterprise.com',
+        "retention_months" INTEGER NOT NULL DEFAULT 12,
+        "allow_organiser_self_signup" BOOLEAN NOT NULL DEFAULT true,
+        "card_to_card_qr_enabled" BOOLEAN NOT NULL DEFAULT false,
+        "cross_event_networking_enabled" BOOLEAN NOT NULL DEFAULT false,
+        "multi_language_enabled" BOOLEAN NOT NULL DEFAULT false,
+        "updated_by_admin_id" TEXT,
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "platform_settings_pkey" PRIMARY KEY ("id")
+      );
+    `);
+    this.platformSettingsReady = true;
+  }
+
+  async getPlatformSettings() {
+    await this.ensurePlatformSettingsTable();
+    await this.prisma.$executeRawUnsafe(
+      `INSERT INTO "platform_settings" ("id") VALUES ('default') ON CONFLICT ("id") DO NOTHING`,
+    );
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        platformName: string;
+        supportEmail: string;
+        retentionMonths: number;
+        allowOrganiserSelfSignup: boolean;
+        cardToCardQrEnabled: boolean;
+        crossEventNetworkingEnabled: boolean;
+        multiLanguageEnabled: boolean;
+        updatedByAdminId: string | null;
+        createdAt: Date;
+        updatedAt: Date;
+      }>
+    >(`
+      SELECT
+        "id",
+        "platform_name" AS "platformName",
+        "support_email" AS "supportEmail",
+        "retention_months" AS "retentionMonths",
+        "allow_organiser_self_signup" AS "allowOrganiserSelfSignup",
+        "card_to_card_qr_enabled" AS "cardToCardQrEnabled",
+        "cross_event_networking_enabled" AS "crossEventNetworkingEnabled",
+        "multi_language_enabled" AS "multiLanguageEnabled",
+        "updated_by_admin_id" AS "updatedByAdminId",
+        "created_at" AS "createdAt",
+        "updated_at" AS "updatedAt"
+      FROM "platform_settings"
+      WHERE "id" = 'default'
+      LIMIT 1
+    `);
+    return rows[0];
+  }
+
+  async updatePlatformSettings(
+    dto: UpdatePlatformSettingsInput,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const current = await this.getPlatformSettings();
+
+    const nextPlatformName = dto.platformName !== undefined ? dto.platformName.trim() : current.platformName;
+    const nextSupportEmail = dto.supportEmail !== undefined ? dto.supportEmail.trim() : current.supportEmail;
+    const nextRetentionMonths = dto.retentionMonths !== undefined ? dto.retentionMonths : current.retentionMonths;
+    const nextAllowSelfSignup =
+      dto.allowOrganiserSelfSignup !== undefined
+        ? dto.allowOrganiserSelfSignup
+        : current.allowOrganiserSelfSignup;
+    const nextCardToCard =
+      dto.cardToCardQrEnabled !== undefined ? dto.cardToCardQrEnabled : current.cardToCardQrEnabled;
+    const nextCrossEvent =
+      dto.crossEventNetworkingEnabled !== undefined
+        ? dto.crossEventNetworkingEnabled
+        : current.crossEventNetworkingEnabled;
+    const nextMultiLang =
+      dto.multiLanguageEnabled !== undefined
+        ? dto.multiLanguageEnabled
+        : current.multiLanguageEnabled;
+
+    await this.prisma.$executeRaw`
+      UPDATE "platform_settings"
+      SET
+        "platform_name" = ${nextPlatformName},
+        "support_email" = ${nextSupportEmail},
+        "retention_months" = ${nextRetentionMonths},
+        "allow_organiser_self_signup" = ${nextAllowSelfSignup},
+        "card_to_card_qr_enabled" = ${nextCardToCard},
+        "cross_event_networking_enabled" = ${nextCrossEvent},
+        "multi_language_enabled" = ${nextMultiLang},
+        "updated_by_admin_id" = ${adminId},
+        "updated_at" = NOW()
+      WHERE "id" = 'default'
+    `;
+
+    const updated = await this.getPlatformSettings();
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'update_platform_settings',
+        entityType: 'platform_settings',
+        entityId: 'default',
+        metadata: {
+          adminId,
+          changes: JSON.parse(JSON.stringify(dto)) as Prisma.InputJsonValue,
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    this.logger.log(`Platform settings updated by Super Admin ${adminId}`);
+    return updated;
+  }
+
+  // ──────────────────────────────────────────────
   // Audit Log
   // ──────────────────────────────────────────────
 
   async searchAuditLog(
-    params: PaginationParams & { action?: string; entityType?: string },
+    params: PaginationParams & {
+      action?: string;
+      entityType?: string;
+      search?: string;
+      date?: string;
+    },
   ): Promise<PaginatedResult<Record<string, unknown>>> {
-    const { page, pageSize, action, entityType } = params;
+    const { page, pageSize, action, entityType, search, date } = params;
     const skip = (page - 1) * pageSize;
 
     const where: Record<string, unknown> = {};
@@ -714,6 +1751,22 @@ export class AdminService {
     }
     if (entityType) {
       where.entityType = entityType;
+    }
+    if (date) {
+      const start = new Date(`${date}T00:00:00.000Z`);
+      const end = new Date(`${date}T23:59:59.999Z`);
+      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+        where.createdAt = { gte: start, lte: end };
+      }
+    }
+    if (search?.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { action: { contains: q, mode: 'insensitive' } },
+        { entityType: { contains: q, mode: 'insensitive' } },
+        { entityId: { contains: q, mode: 'insensitive' } },
+        { actorRole: { contains: q, mode: 'insensitive' } },
+      ];
     }
 
     const [logs, totalItems] = await Promise.all([
@@ -751,7 +1804,7 @@ export class AdminService {
         page,
         pageSize,
         totalItems,
-        totalPages: Math.ceil(totalItems / pageSize),
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
       },
     };
   }
@@ -804,7 +1857,7 @@ export class AdminService {
 
   async exportEvents(): Promise<Buffer> {
     const rows = await this.prisma.event.findMany({
-      where: { status: { not: 'DELETED' as any } },
+      where: { status: { not: EventStatus.DELETED } },
       include: {
         organiser: { select: { name: true, organisation: true, email: true } },
         _count: { select: { attendees: true, connections: true } },
@@ -819,7 +1872,7 @@ export class AdminService {
     ws.columns = [
       { header: 'Event ID',        key: 'id',           width: 30 },
       { header: 'Event Name',      key: 'name',         width: 35 },
-      { header: 'Status',          key: 'status',       width: 12 },
+      { header: 'Status',          key: 'status',       width: 16 },
       { header: 'Organiser',       key: 'organiser',    width: 25 },
       { header: 'Organisation',    key: 'organisation', width: 30 },
       { header: 'Organiser Email', key: 'orgEmail',     width: 30 },
@@ -855,12 +1908,14 @@ export class AdminService {
   }
 
   // ──────────────────────────────────────────────
-  // Export: Attendees
+  // Export: Attendees (supports Event, Industry, Date Range, Search)
   // ──────────────────────────────────────────────
 
-  async exportAttendees(eventId?: string): Promise<Buffer> {
+  async exportAttendees(filter: ExportAttendeesFilter = {}): Promise<Buffer> {
+    const where = this.buildAttendeeWhere(filter);
+
     const rows = await this.prisma.attendee.findMany({
-      where: eventId ? { eventId } : {},
+      where,
       include: { event: { select: { name: true } } },
       orderBy: { registeredAt: 'desc' },
     });
@@ -880,6 +1935,7 @@ export class AdminService {
       { header: 'Business Type', key: 'businessType', width: 20 },
       { header: 'Industry',      key: 'industry',     width: 20 },
       { header: 'City',          key: 'city',         width: 15 },
+      { header: 'Role',          key: 'role',         width: 16 },
       { header: 'Company Size',  key: 'companySize',  width: 15 },
       { header: 'Consent Given', key: 'consent',      width: 14 },
       { header: 'Event',         key: 'event',        width: 30 },
@@ -891,7 +1947,8 @@ export class AdminService {
       id: r.id, firstName: r.firstName, lastName: r.lastName,
       email: r.email, phone: r.phone ?? '', designation: r.designation,
       company: r.company, businessType: r.businessType, industry: r.industry,
-      city: r.city, companySize: r.companySize ?? '', consent: r.consentGiven ? 'Yes' : 'No',
+      city: r.city, role: r.role, companySize: r.companySize ?? '',
+      consent: r.consentGiven ? 'Yes' : 'No',
       event: r.event.name,
       createdAt: new Date(r.registeredAt).toLocaleString('en-IN'),
     }));
@@ -917,6 +1974,7 @@ export class AdminService {
       where.OR = [
         { subject: { contains: search, mode: 'insensitive' } },
         { organiser: { name: { contains: search, mode: 'insensitive' } } },
+        { organiser: { organisation: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -935,7 +1993,12 @@ export class AdminService {
 
     return {
       data: tickets,
-      meta: { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) },
+      meta: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+      },
     };
   }
 
@@ -985,7 +2048,7 @@ export class AdminService {
   private styleHeader(ws: ExcelJS.Worksheet): void {
     const headerRow = ws.getRow(1);
     headerRow.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
+    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0E1F3D' } };
     headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
     headerRow.height = 24;
   }

@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CreateAnnouncementDto } from './dtos/create-announcement.dto';
 import { PaginationQueryDto } from './dtos/pagination-query.dto';
 
@@ -12,7 +13,10 @@ import { PaginationQueryDto } from './dtos/pagination-query.dto';
 export class AnnouncementsService {
   private readonly logger = new Logger(AnnouncementsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   async create(
     eventId: string,
@@ -40,7 +44,15 @@ export class AnnouncementsService {
       `Announcement "${announcement.id}" created for event ${eventId} — ${recipientCount} recipients`,
     );
 
-    // Phase 2: email/push delivery will be triggered here
+    // Real-time Socket.IO broadcast to all connected attendees in this event room
+    this.realtime.emitToEvent(eventId, 'announcement:new', {
+      id: announcement.id,
+      eventId,
+      title: announcement.title,
+      body: announcement.body,
+      linkUrl: announcement.linkUrl,
+      sentAt: announcement.sentAt,
+    });
 
     return announcement;
   }

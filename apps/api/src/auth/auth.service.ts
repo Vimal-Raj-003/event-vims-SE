@@ -495,11 +495,83 @@ export class AuthService {
     }
 
     if (!attendee) {
+      // Check if this email/phone belongs to a returning VIMS attendee from a previous event
+      // (strictly NOT registered for THIS event yet, but we can pre-fill their business card!)
+      let prior: {
+        email: string;
+        phone: string;
+        firstName: string;
+        lastName: string;
+        company: string;
+        designation: string;
+        businessType: string;
+        industry: string;
+        city: string;
+        websiteUrl: string | null;
+      } | null = null;
+
+      if (isEmail) {
+        prior = await this.prisma.attendee.findFirst({
+          where: { email: raw.toLowerCase(), profileCompleted: true },
+          orderBy: { registeredAt: 'desc' },
+          select: {
+            email: true,
+            phone: true,
+            firstName: true,
+            lastName: true,
+            company: true,
+            designation: true,
+            businessType: true,
+            industry: true,
+            city: true,
+            websiteUrl: true,
+          },
+        });
+      } else {
+        const digits = raw.replace(/\D/g, '');
+        const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+        if (last10.length >= 6) {
+          const priorCandidates = await this.prisma.attendee.findMany({
+            where: { phone: { contains: last10.slice(-6) }, profileCompleted: true },
+            orderBy: { registeredAt: 'desc' },
+            select: {
+              email: true,
+              phone: true,
+              firstName: true,
+              lastName: true,
+              company: true,
+              designation: true,
+              businessType: true,
+              industry: true,
+              city: true,
+              websiteUrl: true,
+            },
+            take: 25,
+          });
+          prior =
+            priorCandidates.find((c) => {
+              const cDigits = (c.phone ?? '').replace(/\D/g, '');
+              const cLast10 = cDigits.length >= 10 ? cDigits.slice(-10) : cDigits;
+              return cLast10 === last10;
+            }) ?? null;
+        }
+      }
+
       return {
         registered: false,
+        isReturningVimsUser: Boolean(prior),
+        priorProfile: prior ?? undefined,
         event: { id: event.id, name: event.name },
       };
     }
+
+    const eventConnectionsCount = await this.prisma.connectionRequest.count({
+      where: {
+        eventId: dto.eventId,
+        status: 'ACCEPTED',
+        OR: [{ senderId: attendee.id }, { receiverId: attendee.id }],
+      },
+    });
 
     return {
       registered: true,
@@ -511,6 +583,7 @@ export class AuthService {
         company: attendee.company,
         designation: attendee.designation,
         profileCompleted: attendee.profileCompleted,
+        hasEventConnections: eventConnectionsCount > 0,
       },
     };
   }
@@ -615,9 +688,23 @@ export class AuthService {
       throw new UnauthorizedException('Invalid OTP code');
     }
 
-    await this.prisma.otpVerification.update({
-      where: { id: latestOtp.id },
-      data: { usedAt: new Date() },
+    await Promise.all([
+      this.prisma.otpVerification.update({
+        where: { id: latestOtp.id },
+        data: { usedAt: new Date() },
+      }),
+      this.prisma.attendee.update({
+        where: { id: attendee.id },
+        data: { lastActiveAt: new Date() },
+      }),
+    ]);
+
+    const eventConnectionCount = await this.prisma.connectionRequest.count({
+      where: {
+        eventId: dto.eventId,
+        status: 'ACCEPTED',
+        OR: [{ senderId: attendee.id }, { receiverId: attendee.id }],
+      },
     });
 
     const tokens = await this.generateTokenPair({
@@ -637,9 +724,11 @@ export class AuthService {
       user: {
         id: attendee.id,
         email: attendee.email,
+        name: `${attendee.firstName} ${attendee.lastName}`.trim() || attendee.email,
         role: 'attendee',
         eventId: dto.eventId,
         profileCompleted: attendee.profileCompleted,
+        hasEventConnections: eventConnectionCount > 0,
       },
     };
   }
@@ -774,21 +863,40 @@ export class AuthService {
 
     let connectionsSentCount = 0;
     if (targetIds.length > 0) {
-      const created = await this.prisma.connectionRequest.createMany({
-        data: targetIds.map((receiverId) => ({
+      // Avoid creating duplicate reverse pairs if another attendee already connected with us
+      const existingPairs = await this.prisma.connectionRequest.findMany({
+        where: {
           eventId: dto.eventId,
-          senderId: attendee.id,
-          receiverId,
-          status: 'ACCEPTED',
-          respondedAt: now,
-          message:
-            interestedIn.length > 0
-              ? `Connected around ${interestedIn.join(', ')} at ${event.name}.`
-              : `Connected at ${event.name}.`,
-        })),
-        skipDuplicates: true,
+          OR: [
+            { senderId: attendee.id, receiverId: { in: targetIds } },
+            { receiverId: attendee.id, senderId: { in: targetIds } },
+          ],
+        },
+        select: { senderId: true, receiverId: true },
       });
-      connectionsSentCount = created.count;
+      const alreadyLinked = new Set<string>();
+      for (const p of existingPairs) {
+        alreadyLinked.add(p.senderId === attendee.id ? p.receiverId : p.senderId);
+      }
+      const freshTargetIds = targetIds.filter((id) => !alreadyLinked.has(id));
+
+      if (freshTargetIds.length > 0) {
+        const created = await this.prisma.connectionRequest.createMany({
+          data: freshTargetIds.map((receiverId) => ({
+            eventId: dto.eventId,
+            senderId: attendee.id,
+            receiverId,
+            status: 'ACCEPTED',
+            respondedAt: now,
+            message:
+              interestedIn.length > 0
+                ? `Connected around ${interestedIn.join(', ')} at ${event.name}.`
+                : `Connected at ${event.name}.`,
+          })),
+          skipDuplicates: true,
+        });
+        connectionsSentCount = created.count;
+      }
     }
 
     const tokens = await this.generateTokenPair({

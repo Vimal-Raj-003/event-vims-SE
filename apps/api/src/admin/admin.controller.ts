@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Post,
   Patch,
   Delete,
   Param,
@@ -11,22 +12,70 @@ import {
   HttpStatus,
   ParseIntPipe,
   Res,
+  Req,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Response, Request } from 'express';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { CurrentUserData } from '../auth/decorators/current-user.decorator';
-import { Request } from 'express';
-import { IsString, IsNotEmpty, IsOptional, IsEnum } from 'class-validator';
-import { TicketStatus, TicketPriority } from '@prisma/client';
-
-import { Req } from '@nestjs/common';
+import {
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsEnum,
+  IsBoolean,
+  IsInt,
+  Min,
+  Max,
+  IsEmail,
+  IsDateString,
+  MaxLength,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import { TicketStatus, TicketPriority, AttendeeRole } from '@prisma/client';
 
 class RejectDeletionDto {
   @IsString() @IsNotEmpty() reason: string;
+}
+
+class RejectEventDto {
+  @IsString() @IsNotEmpty() reason: string;
+}
+
+class CreateAdminEventDto {
+  @IsString() @IsNotEmpty() organiserId: string;
+  @IsString() @IsNotEmpty() @MaxLength(200) name: string;
+  @IsString() @IsNotEmpty() @MaxLength(500) description: string;
+  @IsString() @IsNotEmpty() @MaxLength(300) venue: string;
+  @IsOptional() @IsString() venueMapUrl?: string;
+  @IsOptional() @IsString() registrationUrl?: string;
+  @IsDateString() startAt: string;
+  @IsDateString() endAt: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) expectedCount?: number;
+  @IsOptional() @IsString() brandPrimary?: string;
+  @IsOptional() @IsString() brandSecondary?: string;
+  @IsOptional() @IsBoolean() publishImmediately?: boolean;
+}
+
+class UpdateAttendeeRoleDto {
+  @IsEnum(AttendeeRole) role: AttendeeRole;
+}
+
+class UpdateAttendeePauseDto {
+  @IsBoolean() isPaused: boolean;
+}
+
+class UpdatePlatformSettingsDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) platformName?: string;
+  @IsOptional() @IsEmail() supportEmail?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(60) retentionMonths?: number;
+  @IsOptional() @IsBoolean() allowOrganiserSelfSignup?: boolean;
+  @IsOptional() @IsBoolean() cardToCardQrEnabled?: boolean;
+  @IsOptional() @IsBoolean() crossEventNetworkingEnabled?: boolean;
+  @IsOptional() @IsBoolean() multiLanguageEnabled?: boolean;
 }
 
 class UpdateTicketDto {
@@ -58,8 +107,15 @@ export class AdminController {
   async listOrganisers(
     @Query('page', new ParseIntPipe({ optional: true })) page = 1,
     @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
   ) {
-    return this.adminService.listOrganisers({ page, pageSize });
+    return this.adminService.listOrganisers({ page, pageSize, status, search });
+  }
+
+  @Get('organisers/:organiserId')
+  async getOrganiser(@Param('organiserId') organiserId: string) {
+    return this.adminService.getOrganiser(organiserId);
   }
 
   @Patch('organisers/:organiserId/suspend')
@@ -100,13 +156,109 @@ export class AdminController {
     @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('organiserId') organiserId?: string,
   ) {
-    return this.adminService.listEvents({ page, pageSize, status, search });
+    return this.adminService.listEvents({ page, pageSize, status, search, organiserId });
+  }
+
+  @Post('events')
+  async createEvent(
+    @Body() dto: CreateAdminEventDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createEvent(
+      dto,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Get('events/pending')
+  async listPendingEvents(
+    @Query('page', new ParseIntPipe({ optional: true })) page = 1,
+    @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
+  ) {
+    return this.adminService.listEvents({ page, pageSize, status: 'PENDING_APPROVAL' });
   }
 
   @Get('events/:eventId')
   async getEvent(@Param('eventId') eventId: string) {
     return this.adminService.getEvent(eventId);
+  }
+
+  @Patch('events/:eventId/approve')
+  async approveEvent(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.approveEvent(
+      eventId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Post('events/:eventId/qr')
+  @HttpCode(HttpStatus.OK)
+  async generateEventQr(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.generateEventQr(
+      eventId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Get('events/:eventId/qr')
+  async getEventQr(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.generateEventQr(
+      eventId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('events/:eventId/reject')
+  async rejectEvent(
+    @Param('eventId') eventId: string,
+    @Body() dto: RejectEventDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.rejectEvent(
+      eventId,
+      dto.reason,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('events/:eventId/archive')
+  async archiveEvent(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.archiveEvent(
+      eventId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
   }
 
   @Delete('events/:eventId')
@@ -118,6 +270,65 @@ export class AdminController {
   ) {
     return this.adminService.deleteEvent(
       eventId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  // ──────────────────────────────────────────────
+  // Attendees Global Directory
+  // ──────────────────────────────────────────────
+
+  @Get('attendees')
+  async listAttendees(
+    @Query('page', new ParseIntPipe({ optional: true })) page = 1,
+    @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
+    @Query('eventId') eventId?: string,
+    @Query('industry') industry?: string,
+    @Query('role') role?: string,
+    @Query('search') search?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.adminService.listAttendees({
+      page,
+      pageSize,
+      eventId,
+      industry,
+      role,
+      search,
+      fromDate,
+      toDate,
+    });
+  }
+
+  @Patch('attendees/:attendeeId/role')
+  async updateAttendeeRole(
+    @Param('attendeeId') attendeeId: string,
+    @Body() dto: UpdateAttendeeRoleDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAttendeeRole(
+      attendeeId,
+      dto.role,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('attendees/:attendeeId/pause')
+  async updateAttendeePause(
+    @Param('attendeeId') attendeeId: string,
+    @Body() dto: UpdateAttendeePauseDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAttendeePause(
+      attendeeId,
+      dto.isPaused,
       user.sub,
       req.ip ?? req.socket.remoteAddress ?? 'unknown',
       req.headers['user-agent'] ?? 'unknown',
@@ -167,10 +378,6 @@ export class AdminController {
   }
 
   // ──────────────────────────────────────────────
-  // Audit Log
-  // ──────────────────────────────────────────────
-
-  // ──────────────────────────────────────────────
   // Export Endpoints (Excel downloads)
   // ──────────────────────────────────────────────
 
@@ -198,8 +405,18 @@ export class AdminController {
   async exportAttendees(
     @Res() res: Response,
     @Query('eventId') eventId?: string,
+    @Query('industry') industry?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('search') search?: string,
   ) {
-    const buffer = await this.adminService.exportAttendees(eventId);
+    const buffer = await this.adminService.exportAttendees({
+      eventId,
+      industry,
+      fromDate,
+      toDate,
+      search,
+    });
     const date = new Date().toISOString().slice(0, 10);
     const suffix = eventId ? `_event_${eventId.slice(0, 8)}` : '_all';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -237,6 +454,29 @@ export class AdminController {
   }
 
   // ──────────────────────────────────────────────
+  // Platform Settings
+  // ──────────────────────────────────────────────
+
+  @Get('settings')
+  async getPlatformSettings() {
+    return this.adminService.getPlatformSettings();
+  }
+
+  @Patch('settings')
+  async updatePlatformSettings(
+    @Body() dto: UpdatePlatformSettingsDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updatePlatformSettings(
+      dto,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  // ──────────────────────────────────────────────
   // Audit Log
   // ──────────────────────────────────────────────
 
@@ -246,12 +486,16 @@ export class AdminController {
     @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 50,
     @Query('action') action?: string,
     @Query('entityType') entityType?: string,
+    @Query('search') search?: string,
+    @Query('date') date?: string,
   ) {
     return this.adminService.searchAuditLog({
       page,
       pageSize,
       action,
       entityType,
+      search,
+      date,
     });
   }
 }

@@ -6,6 +6,7 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { detectImageMimeFromBytes } from '../common/utils/image-mime.util';
 
 const execFileAsync = promisify(execFile);
 
@@ -14,6 +15,7 @@ export interface CardFields {
   lastName: string;
   email: string;
   phone: string;
+  phones?: string[];
   designation: string;
   company: string;
   industry: string;
@@ -30,6 +32,16 @@ export interface ScanCardResponse {
   fallbackReasons: string[];
   fields: CardFields;
   rawText: string;
+  cardCount?: number;
+  cropPreview?: string;
+  cards?: Array<{
+    source?: string;
+    confidence: number;
+    qualityScore: number;
+    cropPreview?: string;
+    fields: CardFields;
+    rawText: string;
+  }>;
 }
 
 @Injectable()
@@ -43,65 +55,69 @@ export class OcrService {
       throw new BadRequestException('Visiting card image is required');
     }
 
-    const resolvedMime = this.detectImageMime(file.buffer, file.mimetype, file.originalname);
+    const resolvedMime = detectImageMimeFromBytes(file.buffer);
     if (!resolvedMime) {
-      throw new BadRequestException('Only JPEG, PNG, or WebP images are supported');
+      throw new BadRequestException('Only genuine JPEG, PNG, or WebP images are supported');
     }
 
-    const ext = resolvedMime === 'image/png' ? 'png' : resolvedMime === 'image/webp' ? 'webp' : 'jpg';
-    const tmpPath = path.join(os.tmpdir(), `vims-card-${crypto.randomBytes(8).toString('hex')}.${ext}`);
+    // Stage 1A: Prefer persistent Python FastAPI OCR sidecar (warm RapidOCR/PaddleOCR ONNX models)
+    let ocrResult = await this.tryFastApiSidecar(file.buffer, resolvedMime);
 
-    try {
-      await fs.writeFile(tmpPath, file.buffer);
-      const ocrResult = await this.runLocalRapidOcr(tmpPath);
-
-      // Stage 2: Trigger AI Vision fallback ONLY if OCR could not cleanly extract the card
-      if (ocrResult.needsAiFallback) {
-        const aiResult = await this.tryAiVisionFallback(file.buffer, resolvedMime, ocrResult);
-        if (aiResult) {
-          return aiResult;
-        }
+    // Stage 1B: Fallback to local Python script if sidecar is not running in dev
+    if (!ocrResult) {
+      const ext = resolvedMime === 'image/png' ? 'png' : resolvedMime === 'image/webp' ? 'webp' : 'jpg';
+      const tmpPath = path.join(os.tmpdir(), `vims-card-${crypto.randomBytes(8).toString('hex')}.${ext}`);
+      try {
+        await fs.writeFile(tmpPath, file.buffer);
+        ocrResult = await this.runLocalRapidOcr(tmpPath);
+      } finally {
+        // DPDP privacy-first: never keep raw visiting card photos on disk
+        await fs.unlink(tmpPath).catch(() => {});
       }
-
-      return ocrResult;
-    } finally {
-      // DPDP privacy-first: never keep raw visiting card photos on disk
-      await fs.unlink(tmpPath).catch(() => {});
     }
+
+    // Stage 2: Trigger Gemini Vision fallback ONLY if OCR could not cleanly extract the card
+    if (ocrResult.needsAiFallback) {
+      const aiResult = await this.tryAiVisionFallback(file.buffer, resolvedMime, ocrResult);
+      if (aiResult) {
+        return aiResult;
+      }
+    }
+
+    return ocrResult;
   }
 
-  private detectImageMime(buffer: Buffer, mimetype?: string, originalname?: string): string | null {
-    // Check magic bytes first (handles Flutter/Dart sending application/octet-stream)
-    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-      return 'image/jpeg';
-    }
-    if (
-      buffer.length >= 8 &&
-      buffer[0] === 0x89 &&
-      buffer[1] === 0x50 &&
-      buffer[2] === 0x4e &&
-      buffer[3] === 0x47
-    ) {
-      return 'image/png';
-    }
-    if (
-      buffer.length >= 12 &&
-      buffer.toString('ascii', 0, 4) === 'RIFF' &&
-      buffer.toString('ascii', 8, 12) === 'WEBP'
-    ) {
-      return 'image/webp';
-    }
+  private async tryFastApiSidecar(
+    buffer: Buffer,
+    mimeType: string,
+  ): Promise<ScanCardResponse | null> {
+    const baseUrl = (
+      this.configService.get<string>('OCR_SERVICE_URL') ||
+      process.env.OCR_SERVICE_URL ||
+      'http://127.0.0.1:8001'
+    ).replace(/\/+$/, '');
 
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (mimetype && allowed.includes(mimetype.toLowerCase())) {
-      return mimetype.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimetype.toLowerCase();
-    }
+    try {
+      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const form = new FormData();
+      form.append('image', new Blob([new Uint8Array(buffer)], { type: mimeType }), `card.${ext}`);
 
-    const lower = (originalname ?? '').toLowerCase();
-    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    return null;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 110_000);
+      try {
+        const res = await fetch(`${baseUrl}/scan-card`, {
+          method: 'POST',
+          body: form,
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as ScanCardResponse;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch {
+      return null;
+    }
   }
 
   private async runLocalRapidOcr(imagePath: string): Promise<ScanCardResponse> {
@@ -174,51 +190,38 @@ export class OcrService {
     }
 
     try {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          model: 'gemini-helium',
-          store: false,
-          input: [
-            {
-              type: 'image',
-              mime_type: mimeType,
-              data: buffer.toString('base64'),
-            },
-            {
-              type: 'text',
-              text:
-                'Extract exact contact details from this visiting/business card image. ' +
-                'Ignore decorative icons and slogans. Return empty string "" for missing fields. ' +
-                'Industry must be one of: Software, Logistics, Content Creator, Sales & Executive, Marketing, Finance, Healthcare, Manufacturing, Consulting, Other.',
-            },
-          ],
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                firstName: { type: 'string' },
-                lastName: { type: 'string' },
-                email: { type: 'string' },
-                phone: { type: 'string' },
-                designation: { type: 'string' },
-                company: { type: 'string' },
-                industry: { type: 'string' },
-                city: { type: 'string' },
-                address: { type: 'string' },
-                websiteUrl: { type: 'string' },
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: buffer.toString('base64'),
+                    },
+                  },
+                  {
+                    text:
+                      'Extract exact contact details from this visiting/business card image as JSON with keys: ' +
+                      'firstName, lastName, email, phone, designation, company, industry, city, address, websiteUrl. ' +
+                      'Return empty string "" for missing fields. ' +
+                      'Industry must be one of: Software, Logistics, Content Creator, Sales & Executive, Marketing, Finance, Healthcare, Manufacturing, Consulting, Other.',
+                  },
+                ],
               },
-              required: ['firstName', 'email', 'phone'],
+            ],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1,
             },
-          },
-        }),
-      });
+          }),
+        },
+      );
 
       if (!res.ok) {
         this.logger.warn(`AI fallback HTTP ${res.status}`);
@@ -226,24 +229,12 @@ export class OcrService {
       }
 
       const data = (await res.json()) as {
-        outputs?: Array<{ type?: string; text?: string }>;
-        steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
-
-      let text = '';
-      if (Array.isArray(data.outputs)) {
-        text = data.outputs.filter((o) => o.type === 'text' && o.text).map((o) => o.text).join('');
-      } else if (Array.isArray(data.steps)) {
-        for (const step of data.steps) {
-          if (step.type === 'model_output' && Array.isArray(step.content)) {
-            text += step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('');
-          }
-        }
-      }
-
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       if (!text) return null;
-      const aiFields = JSON.parse(text) as Partial<CardFields>;
 
+      const aiFields = JSON.parse(text) as Partial<CardFields>;
       this.logger.log(`AI Vision fallback succeeded (triggered by: ${ocrResult.fallbackReasons.join(', ')})`);
 
       return {

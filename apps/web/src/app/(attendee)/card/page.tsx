@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
+import { usePublicAppOrigin } from "@/lib/public-origin";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useAttendeeProfile, useBusinessCard, useProfileStatus } from "@/lib/hooks/use-attendee";
 import { GlassCard, type CardFinish } from "@/components/GlassCard";
@@ -23,16 +24,16 @@ interface LocalCardProfile {
   services: string[];
 }
 
-const DEFAULT_CARD_PROFILE: LocalCardProfile = {
-  firstName: "Deeksha",
-  lastName: "Prakash",
-  designation: "Product Lead",
-  company: "VIMS Enterprise",
-  industry: "SaaS",
-  city: "Chennai",
-  phone: "+91 98765 00001",
-  email: "attendee@test.com",
-  services: ["Event Networking", "Product Strategy"],
+const EMPTY_CARD_PROFILE: LocalCardProfile = {
+  firstName: "",
+  lastName: "",
+  designation: "",
+  company: "",
+  industry: "",
+  city: "",
+  phone: "",
+  email: "",
+  services: [],
 };
 
 const FINISH_OPTIONS: { key: CardFinish; swatch: string; label: string }[] = [
@@ -53,8 +54,8 @@ export default function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [finish, setFinish] = useState<CardFinish>("navy");
-  const [localProfile, setLocalProfile] = useState<LocalCardProfile>(DEFAULT_CARD_PROFILE);
-  const [draft, setDraft] = useState<LocalCardProfile>(DEFAULT_CARD_PROFILE);
+  const [localProfile, setLocalProfile] = useState<LocalCardProfile>(EMPTY_CARD_PROFILE);
+  const [draft, setDraft] = useState<LocalCardProfile>(EMPTY_CARD_PROFILE);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Embedded Settings states (all options from Settings)
@@ -66,22 +67,28 @@ export default function ProfilePage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deletionRequested, setDeletionRequested] = useState(false);
 
+  // Only persist finish preference — never bleed another account's details from localStorage!
   useEffect(() => {
     try {
       const savedFinish = localStorage.getItem("vims:card_finish") as CardFinish | null;
       if (savedFinish && ["navy", "ivory", "obsidian"].includes(savedFinish)) {
         setFinish(savedFinish);
       }
-      const savedProfile = localStorage.getItem("vims:local_card_profile");
-      if (savedProfile) {
-        const parsed = JSON.parse(savedProfile) as Partial<LocalCardProfile>;
-        setLocalProfile((prev) => ({ ...prev, ...parsed }));
-        setDraft((prev) => ({ ...prev, ...parsed }));
+      // Clean up legacy unscoped local profile key so stale test accounts never leak
+      localStorage.removeItem("vims:local_card_profile");
+      if (user?.id) {
+        const scoped = localStorage.getItem(`vims:card_profile:${user.id}`);
+        if (scoped) {
+          const parsed = JSON.parse(scoped) as Partial<LocalCardProfile>;
+          setLocalProfile({ ...EMPTY_CARD_PROFILE, ...parsed });
+        } else {
+          setLocalProfile(EMPTY_CARD_PROFILE);
+        }
       }
     } catch {
       // ignore
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     if (typeof profile?.isPaused === "boolean") {
@@ -91,19 +98,19 @@ export default function ProfilePage() {
 
   const card = apiCard
     ? {
-        firstName: apiCard.firstName || localProfile.firstName,
-        lastName: apiCard.lastName || localProfile.lastName,
-        designation: apiCard.designation || localProfile.designation,
-        company: apiCard.company || localProfile.company,
-        industry: apiCard.industry || localProfile.industry,
-        city: apiCard.city || localProfile.city,
-        phone: apiCard.phone || localProfile.phone,
-        email: apiCard.email || localProfile.email,
+        firstName: apiCard.firstName ?? localProfile.firstName,
+        lastName: apiCard.lastName ?? localProfile.lastName,
+        designation: apiCard.designation ?? localProfile.designation,
+        company: apiCard.company ?? localProfile.company,
+        industry: apiCard.industry ?? localProfile.industry,
+        city: apiCard.city ?? localProfile.city,
+        phone: apiCard.phone ?? localProfile.phone,
+        email: apiCard.email ?? localProfile.email,
         services: apiCard.services?.length ? apiCard.services : localProfile.services,
         profilePhotoUrl: apiCard.profilePhotoUrl,
         companyLogoUrl: apiCard.companyLogoUrl,
       }
-    : { ...localProfile, profilePhotoUrl: null, companyLogoUrl: null };
+    : { ...localProfile, email: user?.email ?? "", profilePhotoUrl: null, companyLogoUrl: null };
 
   useEffect(() => {
     if (!editing) {
@@ -124,9 +131,8 @@ export default function ProfilePage() {
   const viewCount = status?.profileViewCount ?? 0;
   const shareCount = status?.cardShareCount ?? 0;
   const scanCount = status?.qrScanCount ?? 0;
-  const profileUrl = `${
-    typeof window !== "undefined" ? window.location.origin : "https://se.vimsenterprise.com"
-  }/profile/${user?.id ?? "member"}`;
+  const publicOrigin = usePublicAppOrigin();
+  const profileUrl = `${publicOrigin}/profile/${user?.id ?? "member"}`;
 
   function selectFinish(next: CardFinish) {
     setFinish(next);
@@ -181,7 +187,9 @@ export default function ProfilePage() {
     } finally {
       setLocalProfile(draft);
       try {
-        localStorage.setItem("vims:local_card_profile", JSON.stringify(draft));
+        if (user?.id) {
+          localStorage.setItem(`vims:card_profile:${user.id}`, JSON.stringify(draft));
+        }
       } catch {
         // ignore
       }
@@ -244,6 +252,12 @@ export default function ProfilePage() {
   }
 
   function handleLogout() {
+    try {
+      localStorage.removeItem("vims:local_card_profile");
+      if (user?.id) localStorage.removeItem(`vims:card_profile:${user.id}`);
+    } catch {
+      // ignore
+    }
     logout();
     router.push("/");
   }
@@ -334,54 +348,76 @@ export default function ProfilePage() {
         >
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold text-foreground">Edit Profile</h2>
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="text-xs font-bold text-muted-foreground"
-            >
-              Cancel
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft({
+                    ...EMPTY_CARD_PROFILE,
+                    email: draft.email,
+                    industry: draft.industry,
+                    services: draft.services,
+                  })
+                }
+                className="text-xs font-bold text-destructive"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="text-xs font-bold text-muted-foreground"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <input
               type="text"
-              placeholder="First name"
+              autoComplete="off"
+              placeholder="e.g. Priya"
               value={draft.firstName}
               onChange={(e) => setDraft({ ...draft, firstName: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
             />
             <input
               type="text"
-              placeholder="Last name"
+              autoComplete="off"
+              placeholder="e.g. Sharma"
               value={draft.lastName}
               onChange={(e) => setDraft({ ...draft, lastName: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
             />
             <input
               type="text"
-              placeholder="Designation"
+              autoComplete="off"
+              placeholder="e.g. Product Manager"
               value={draft.designation}
               onChange={(e) => setDraft({ ...draft, designation: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
             />
             <input
               type="text"
-              placeholder="Company"
+              autoComplete="off"
+              placeholder="e.g. Acme Tech"
               value={draft.company}
               onChange={(e) => setDraft({ ...draft, company: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
             />
             <input
               type="tel"
-              placeholder="Phone"
+              autoComplete="off"
+              placeholder="e.g. +91 98765 43210"
               value={draft.phone}
               onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"
             />
             <input
               type="text"
-              placeholder="City"
+              autoComplete="off"
+              placeholder="e.g. Chennai"
               value={draft.city}
               onChange={(e) => setDraft({ ...draft, city: e.target.value })}
               className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs"

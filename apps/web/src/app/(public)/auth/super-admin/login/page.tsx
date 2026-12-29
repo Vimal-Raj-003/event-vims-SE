@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { apiClient, setStoredTokens } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,12 @@ export default function SuperAdminLoginPage() {
         accessToken: string;
         refreshToken: string;
         user: { id: string; email: string; name: string };
-      }>("/auth/super-admin/login", form, { timeout: 1500 });
+      }>("/auth/super-admin/login", form, { timeout: 15000 });
+      try {
+        localStorage.removeItem("vims:admin_demo");
+      } catch {
+        // ignore
+      }
       setStoredTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
       login(
         { id: data.user.id, email: data.user.email, name: data.user.name, role: "super-admin" },
@@ -149,6 +155,37 @@ export default function SuperAdminLoginPage() {
           )}
         </button>
       </form>
+
+      <div className="mt-6 pt-4 border-t border-border/70">
+        <p className="text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+          All App Portals
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          <Link
+            href="/auth/attendee/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground hover:border-[#0D9488] transition-colors"
+          >
+            Attendee
+          </Link>
+          <Link
+            href="/auth/organiser/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground hover:border-[#0D9488] transition-colors"
+          >
+            Organiser
+          </Link>
+          <Link
+            href="/auth/super-admin/login"
+            className="rounded-xl bg-[#0E1F3D] py-2 px-2 text-center text-[11px] font-bold text-[#E6DEC8]"
+          >
+            Super Admin
+          </Link>
+        </div>
+        <p className="mt-3 text-center text-xs text-muted-foreground">
+          <Link href="/" className="font-semibold hover:text-foreground transition-colors">
+            ← Back to VIMS Events Website
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

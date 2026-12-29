@@ -1,12 +1,192 @@
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     Json,
 };
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sqlx::Row;
+use uuid::Uuid;
 
-use crate::AppState;
+use crate::{
+    realtime::{emit_live, require_organiser},
+    AppState,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateEventBody {
+    pub name: String,
+    pub description: String,
+    pub start_at: String,
+    pub end_at: String,
+    pub venue: String,
+    pub venue_map_url: Option<String>,
+    pub expected_count: Option<i32>,
+    pub brand_primary: Option<String>,
+    pub brand_secondary: Option<String>,
+}
+
+pub async fn create_event_request(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateEventBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_organiser(&headers, &state.jwt_secret)?;
+    let organiser_id = claims.organiser_id.unwrap_or(claims.sub);
+
+    let start_at = DateTime::parse_from_rfc3339(&body.start_at)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "statusCode": 400, "message": "Invalid startAt ISO timestamp" })),
+            )
+        })?;
+    let end_at = DateTime::parse_from_rfc3339(&body.end_at)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "statusCode": 400, "message": "Invalid endAt ISO timestamp" })),
+            )
+        })?;
+
+    let id = format!("evt_{}", Uuid::new_v4().simple());
+    let short_hash = Uuid::new_v4().simple().to_string()[..8].to_string();
+    let pending_slug = format!("pending-{}", Uuid::new_v4());
+    let brand_primary = body.brand_primary.unwrap_or_else(|| "#0E1F3D".to_string());
+    let brand_secondary = body.brand_secondary.unwrap_or_else(|| "#D4B483".to_string());
+
+    sqlx::query(
+        r#"INSERT INTO events (
+             id, organiser_id, slug, short_hash, name, description, start_at, end_at,
+             venue, venue_map_url, expected_count, brand_primary, brand_secondary,
+             status, created_at, updated_at
+           )
+           VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8,
+             $9, $10, $11, $12, $13,
+             'PENDING_APPROVAL'::"EventStatus", NOW(), NOW()
+           )"#,
+    )
+    .bind(&id)
+    .bind(&organiser_id)
+    .bind(&pending_slug)
+    .bind(&short_hash)
+    .bind(body.name.trim())
+    .bind(body.description.trim())
+    .bind(start_at)
+    .bind(end_at)
+    .bind(body.venue.trim())
+    .bind(&body.venue_map_url)
+    .bind(body.expected_count)
+    .bind(&brand_primary)
+    .bind(&brand_secondary)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "statusCode": 500, "message": format!("Create failed: {e}") })),
+        )
+    })?;
+
+    let org_row = sqlx::query("SELECT name, organisation, email FROM organisers WHERE id = $1")
+        .bind(&organiser_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten();
+
+    let org_json = org_row.map(|o| {
+        serde_json::json!({
+            "name": o.get::<String, _>("name"),
+            "organisation": o.get::<String, _>("organisation"),
+            "email": o.get::<String, _>("email"),
+        })
+    });
+
+    // Instant real-time broadcast to all connected Super Admin phones
+    emit_live(
+        &state,
+        "admins",
+        "event:requested",
+        serde_json::json!({
+            "eventId": id,
+            "name": body.name.trim(),
+            "venue": body.venue.trim(),
+            "startAt": start_at,
+            "expectedCount": body.expected_count,
+            "status": "PENDING_APPROVAL",
+            "organiser": org_json
+        }),
+    );
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "id": id,
+            "name": body.name.trim(),
+            "description": body.description.trim(),
+            "startAt": start_at,
+            "endAt": end_at,
+            "venue": body.venue.trim(),
+            "expectedCount": body.expected_count,
+            "shortHash": short_hash,
+            "status": "PENDING_APPROVAL"
+        })),
+    ))
+}
+
+pub async fn list_organiser_events(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_organiser(&headers, &state.jwt_secret)?;
+    let organiser_id = claims.organiser_id.unwrap_or(claims.sub);
+
+    let rows = sqlx::query(
+        r#"SELECT e.id, e.name, e.description, e.slug, e.short_hash, e.venue,
+                  e.start_at, e.end_at, e.status::text AS status, e.rejection_reason,
+                  e.expected_count, e.qr_url,
+                  (SELECT COUNT(*) FROM attendees a WHERE a.event_id = e.id) AS attendee_count
+           FROM events e
+           WHERE e.organiser_id = $1 AND e.status <> 'DELETED'
+           ORDER BY e.created_at DESC"#,
+    )
+    .bind(&organiser_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "statusCode": 500, "message": format!("DB error: {e}") })),
+        )
+    })?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.get::<String, _>("id"),
+                    "name": r.get::<String, _>("name"),
+                    "description": r.get::<String, _>("description"),
+                    "slug": r.get::<String, _>("slug"),
+                    "shortHash": r.get::<String, _>("short_hash"),
+                    "venue": r.get::<String, _>("venue"),
+                    "startAt": r.get::<DateTime<Utc>, _>("start_at"),
+                    "endAt": r.get::<DateTime<Utc>, _>("end_at"),
+                    "status": r.get::<String, _>("status"),
+                    "rejectionReason": r.try_get::<Option<String>, _>("rejection_reason").ok().flatten(),
+                    "expectedCount": r.try_get::<Option<i32>, _>("expected_count").ok().flatten(),
+                    "qrUrl": r.try_get::<Option<String>, _>("qr_url").ok().flatten(),
+                    "attendeeCount": r.get::<i64, _>("attendee_count")
+                })
+            })
+            .collect(),
+    ))
+}
 
 #[derive(Debug, Deserialize)]
 pub struct PreviewQuery {

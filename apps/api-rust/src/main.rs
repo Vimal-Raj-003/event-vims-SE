@@ -1,17 +1,22 @@
+mod admin;
 mod auth;
 mod events;
 mod ocr;
+mod realtime;
 
 use axum::{
     extract::State,
     http::StatusCode,
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::Instant;
+use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
+
+use crate::realtime::LiveBroadcast;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,6 +24,7 @@ pub struct AppState {
     pub jwt_secret: String,
     pub jwt_refresh_secret: String,
     pub frontend_url: String,
+    pub live_tx: broadcast::Sender<LiveBroadcast>,
 }
 
 async fn health(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
@@ -63,23 +69,28 @@ async fn main() {
     let jwt_refresh_secret = std::env::var("JWT_REFRESH_SECRET")
         .unwrap_or_else(|_| "dev-refresh-secret-change-in-production-32".to_string());
     let frontend_url =
-        std::env::var("FRONTEND_URL").unwrap_or_else(|_| "http://localhost:3000".to_string());
+        std::env::var("FRONTEND_URL").unwrap_or_else(|_| "http://localhost:3001".to_string());
     let port: u16 = std::env::var("RUST_API_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(4001);
 
+    // High-throughput PostgreSQL pool for large event/attendee datasets
     let pool = PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(30)
         .connect(&database_url)
         .await
         .expect("Failed to connect to PostgreSQL (event_vims_se)");
+
+    // Lock-free broadcast channel for instant Organiser <-> Super Admin live push
+    let (live_tx, _) = broadcast::channel::<LiveBroadcast>(512);
 
     let state = AppState {
         pool,
         jwt_secret,
         jwt_refresh_secret,
         frontend_url,
+        live_tx,
     };
 
     let cors = CorsLayer::new()
@@ -89,6 +100,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/realtime/stream", get(realtime::sse_stream))
         .route("/api/v1/ocr/scan-card", post(ocr::scan_card_handler))
         .route("/api/v1/qr/{short_hash}", get(events::resolve_qr))
         .route(
@@ -100,6 +112,21 @@ async fn main() {
         .route(
             "/api/v1/auth/attendee/quick-onboard",
             post(auth::quick_onboard_attendee),
+        )
+        // Organiser event approval requests
+        .route(
+            "/api/v1/events",
+            post(events::create_event_request).get(events::list_organiser_events),
+        )
+        // Super Admin live approval + QR endpoints
+        .route("/api/v1/admin/analytics", get(admin::get_analytics))
+        .route("/api/v1/admin/events", get(admin::list_events))
+        .route("/api/v1/admin/events/pending", get(admin::list_pending_events))
+        .route("/api/v1/admin/events/{event_id}/approve", patch(admin::approve_event))
+        .route("/api/v1/admin/events/{event_id}/reject", patch(admin::reject_event))
+        .route(
+            "/api/v1/admin/events/{event_id}/qr",
+            post(admin::generate_event_qr).get(admin::generate_event_qr),
         )
         .layer(cors)
         .layer(TraceLayer::new_for_http())

@@ -144,6 +144,17 @@ export class AttendeesController {
   }
 
   // ──────────────────────────────────────────────
+  // ATTENDEE: Get Multi-Event History & Lifetime Stats
+  // ──────────────────────────────────────────────
+
+  @Get('attendees/me/history')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ATTENDEE')
+  async getHistory(@CurrentUser() user: CurrentUserData) {
+    return this.attendeesService.getMyHistory(user.sub);
+  }
+
+  // ──────────────────────────────────────────────
   // ATTENDEE: Get Own Profile
   // ──────────────────────────────────────────────
 

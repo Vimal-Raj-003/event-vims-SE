@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import compression from 'compression';
 import { Logger } from 'nestjs-pino';
@@ -9,6 +10,7 @@ import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
 
 import { AppModule } from './app.module';
+import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -55,6 +57,19 @@ async function bootstrap() {
       },
     }),
   );
+
+  app.useGlobalFilters(new PrismaExceptionFilter());
+
+  if (configService.get<string>('NODE_ENV', 'development') !== 'production') {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('VIMS Events API')
+      .setDescription('Modular Monolith REST & Real-Time Backend for VIMS Events')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const doc = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, doc);
+  }
 
   const port = configService.get<number>('PORT', 3000);
   await app.listen(port);

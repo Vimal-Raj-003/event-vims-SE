@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
+import { saveContactsToPhone } from "@/lib/phone-contacts";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { AvatarWithStar, RoleChip } from "@/components/profile/RoleBadge";
+import { ChatSheet } from "@/components/ChatSheet";
 import { showToast } from "@/hooks/use-toast";
 import type { AttendeeRole } from "@/lib/role-utils";
 
 interface ConnectionItem {
   connectionId: string;
+  eventId?: string;
+  eventName?: string;
+  isCurrentEvent?: boolean;
   connectedAt: string | null;
   attendee: {
     id: string;
@@ -26,54 +31,6 @@ interface ConnectionItem {
   };
 }
 
-const SAMPLE_CONNECTIONS: ConnectionItem[] = [
-  {
-    connectionId: "sample-c1",
-    connectedAt: null,
-    attendee: {
-      id: "att-demo-peer1",
-      firstName: "Rahul",
-      lastName: "Krishnan",
-      designation: "CTO",
-      company: "CloudNine Solutions",
-      industry: "IT Services",
-      email: "rahul.krishnan@gmail.com",
-      phone: "+919988776655",
-      role: "KEY_SPEAKER",
-    },
-  },
-  {
-    connectionId: "sample-c2",
-    connectedAt: null,
-    attendee: {
-      id: "att-demo-peer2",
-      firstName: "Meena",
-      lastName: "Rajendran",
-      designation: "Managing Partner",
-      company: "StartupFund Ventures",
-      industry: "FinTech",
-      email: "meena.r@startupfund.io",
-      phone: "+919876512340",
-      role: "SPONSOR",
-    },
-  },
-  {
-    connectionId: "sample-c3",
-    connectedAt: null,
-    attendee: {
-      id: "att-demo-peer3",
-      firstName: "Arun",
-      lastName: "Nair",
-      designation: "Head of Partnerships",
-      company: "HealthBridge India",
-      industry: "HealthTech",
-      email: "arun@healthbridge.in",
-      phone: "+919445566778",
-      role: "ATTENDEE",
-    },
-  },
-];
-
 export default function MyPeoplePage() {
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
   const activeEventId = useAuthStore((s) => s.activeEventId);
@@ -82,63 +39,157 @@ export default function MyPeoplePage() {
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [scope, setScope] = useState<"ALL" | "LIVE" | "PAST">("ALL");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [chatPeer, setChatPeer] = useState<ConnectionItem["attendee"] | null>(null);
 
   const fetchConnections = useCallback(async () => {
+    setLoading(true);
+    try {
+      // Fetch ALL accepted connections across current live + previous attended events
+      const { data } = await apiClient.get<{ allConnections?: ConnectionItem[] }>(
+        "/attendees/me/history",
+      );
+      if (Array.isArray(data?.allConnections)) {
+        setConnections(data.allConnections);
+        return;
+      }
+    } catch {
+      // Fallback to single-event endpoint
+    }
+
     if (!eventId) {
-      setConnections(SAMPLE_CONNECTIONS);
+      setConnections([]);
       setLoading(false);
       return;
     }
-    setLoading(true);
     try {
       const { data } = await apiClient.get<ConnectionItem[] | { data?: ConnectionItem[] }>(
         `/events/${eventId}/connections`,
       );
       const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
-      setConnections(list.length > 0 ? list : SAMPLE_CONNECTIONS);
+      setConnections(list.map((c) => ({ ...c, isCurrentEvent: true })));
     } catch {
-      setConnections(SAMPLE_CONNECTIONS);
+      setConnections([]);
     } finally {
       setLoading(false);
     }
   }, [eventId]);
 
   useEffect(() => {
-    fetchConnections();
+    fetchConnections().finally(() => setLoading(false));
   }, [fetchConnections]);
+
+  const hasPastConnections = useMemo(
+    () => connections.some((c) => c.isCurrentEvent === false),
+    [connections],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return connections;
-    return connections.filter(({ attendee: a }) =>
-      `${a.firstName} ${a.lastName}`.toLowerCase().includes(q) ||
-      (a.company ?? "").toLowerCase().includes(q) ||
-      (a.designation ?? "").toLowerCase().includes(q) ||
-      (a.industry ?? "").toLowerCase().includes(q),
-    );
-  }, [connections, search]);
-
-  async function downloadVCard(attendeeId: string) {
-    try {
-      const { data } = await apiClient.get<{ content: string; filename: string }>(
-        `/attendees/${attendeeId}/vcard`,
+    return connections.filter((item) => {
+      if (scope === "LIVE" && item.isCurrentEvent === false) return false;
+      if (scope === "PAST" && item.isCurrentEvent !== false) return false;
+      if (!q) return true;
+      const a = item.attendee;
+      return (
+        `${a.firstName} ${a.lastName}`.toLowerCase().includes(q) ||
+        (a.company ?? "").toLowerCase().includes(q) ||
+        (a.designation ?? "").toLowerCase().includes(q) ||
+        (a.industry ?? "").toLowerCase().includes(q) ||
+        (item.eventName ?? "").toLowerCase().includes(q)
       );
-      const blob = new Blob([data.content], { type: "text/vcard" });
+    });
+  }, [connections, search, scope]);
+
+  function handleSaveAllConnections() {
+    if (filtered.length === 0) return;
+    const count = saveContactsToPhone(
+      filtered.map((item) => ({
+        name: `${item.attendee.firstName ?? ""} ${item.attendee.lastName ?? ""}`.trim(),
+        company: item.attendee.company,
+        phone: item.attendee.phone,
+      })),
+      `vims-my-people-${new Date().toISOString().slice(0, 10)}.vcf`,
+    );
+    showToast(
+      count === 1
+        ? "Opening Contacts to save 1 contact…"
+        : `Opening Contacts to save all ${count} contacts at once!`,
+    );
+  }
+
+  function handleExportConnectionsCsv() {
+    if (filtered.length === 0) return;
+    const esc = (v: string) => `"${(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Name", "Company", "Designation", "Contact", "Mail", "Industry", "Event"];
+    const rows = filtered.map((item) =>
+      [
+        `${item.attendee.firstName ?? ""} ${item.attendee.lastName ?? ""}`.trim(),
+        item.attendee.company ?? "",
+        item.attendee.designation ?? "",
+        item.attendee.phone ?? "",
+        item.attendee.email ?? "",
+        item.attendee.industry ?? "",
+        item.eventName ?? "",
+      ]
+        .map(esc)
+        .join(","),
+    );
+    const csv = [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vims-my-people-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${filtered.length} contacts!`);
+  }
+
+  async function downloadVCard(attendeeId: string, fullName: string) {
+    const match = connections.find((c) => c.attendee.id === attendeeId);
+    if (match) {
+      saveContactsToPhone(
+        [
+          {
+            name: fullName,
+            company: match.attendee.company,
+            phone: match.attendee.phone,
+          },
+        ],
+        `${fullName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "contact"}.vcf`,
+      );
+      showToast("Opening Contacts…");
+      return;
+    }
+    try {
+      const { data } = await apiClient.get<string | { content?: string; filename?: string }>(
+        `/attendees/${attendeeId}/vcard`,
+        { responseType: "text" },
+      );
+      const vcfText = typeof data === "string" ? data : data?.content ?? "";
+      if (!vcfText) throw new Error("Empty vCard");
+      const blob = new Blob([vcfText], { type: "text/vcard;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = data.filename;
+      a.download = `${fullName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "contact"}.vcf`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      showToast("Contact saved");
     } catch {
-      showToast("Could not download vCard");
+      showToast("Could not download contact");
     }
   }
 
   return (
     <div className="space-y-4">
-      {/* Header + Compact Suggestions Pill */}
+      {/* Header + Compact Matches Pill */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-extrabold tracking-tight text-foreground">My People</h1>
@@ -158,6 +209,52 @@ export default function MyPeoplePage() {
         </Link>
       </div>
 
+      {/* Live vs Previous Events Scope Filter (for returning users) */}
+      {hasPastConnections && (
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#EFE9DC] dark:bg-white/10 p-1">
+          {(["ALL", "LIVE", "PAST"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setScope(tab)}
+              className={`rounded-xl py-1.5 text-xs font-bold transition-all ${
+                scope === tab
+                  ? "bg-[#0E1F3D] text-[#F7F4EE] shadow-sm"
+                  : "text-[#0E1F3D]/70 dark:text-slate-300"
+              }`}
+            >
+              {tab === "ALL" ? "All Events" : tab === "LIVE" ? "Live Event" : "Past Events"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* One-Tap Bulk Save All Contacts to Phone + Export Sheet */}
+      {filtered.length > 0 && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleSaveAllConnections}
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#0E1F3D] py-2.5 text-xs font-extrabold text-[#F7F4EE] shadow-sm"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM3 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 019.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
+            </svg>
+            Save All ({filtered.length}) to Phone
+          </button>
+          <button
+            type="button"
+            onClick={handleExportConnectionsCsv}
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#0D9488] py-2.5 text-xs font-extrabold text-white shadow-sm"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            Export List (.csv)
+          </button>
+        </div>
+      )}
+
       {/* Search Bar */}
       <div className="relative">
         <svg
@@ -171,7 +268,7 @@ export default function MyPeoplePage() {
         </svg>
         <input
           type="text"
-          placeholder="Search connections…"
+          placeholder="Search name, company, event…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-full rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-[#0E1F3D] focus:outline-none"
@@ -201,7 +298,7 @@ export default function MyPeoplePage() {
             return (
               <div
                 key={conn.connectionId}
-                className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] overflow-hidden shadow-sm"
+                className="rounded-2xl ios-glass overflow-hidden"
               >
                 <button
                   type="button"
@@ -224,6 +321,11 @@ export default function MyPeoplePage() {
                     <p className="text-xs text-muted-foreground truncate">
                       {a.designation} · {a.company}
                     </p>
+                    {conn.eventName && (
+                      <span className="mt-1 inline-block rounded-full bg-[#EFE9DC] dark:bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-[#9A6B3F] dark:text-[#D4B483]">
+                        {conn.eventName}
+                      </span>
+                    )}
                   </div>
                   <svg
                     className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
@@ -242,7 +344,16 @@ export default function MyPeoplePage() {
                       <p>{a.email}</p>
                       {a.phone && <p>{a.phone}</p>}
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className={`grid gap-2 ${conn.isCurrentEvent !== false ? "grid-cols-4" : "grid-cols-3"}`}>
+                      {conn.isCurrentEvent !== false && (
+                        <button
+                          type="button"
+                          onClick={() => setChatPeer(a)}
+                          className="rounded-xl bg-[#0D9488] py-2 text-center text-xs font-bold text-white"
+                        >
+                          Chat
+                        </button>
+                      )}
                       {a.phone && (
                         <a
                           href={`tel:${a.phone}`}
@@ -259,7 +370,7 @@ export default function MyPeoplePage() {
                       </a>
                       <button
                         type="button"
-                        onClick={() => downloadVCard(a.id)}
+                        onClick={() => downloadVCard(a.id, `${a.firstName} ${a.lastName}`)}
                         className="rounded-xl border border-[#DFD7C4] bg-white py-2 text-center text-xs font-bold text-[#0E1F3D]"
                       >
                         vCard
@@ -272,6 +383,8 @@ export default function MyPeoplePage() {
           })}
         </div>
       )}
+
+      <ChatSheet eventId={eventId} peer={chatPeer} onClose={() => setChatPeer(null)} />
     </div>
   );
 }

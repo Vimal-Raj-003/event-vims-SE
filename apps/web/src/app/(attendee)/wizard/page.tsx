@@ -41,6 +41,7 @@ function WizardContent() {
   const { user, activeEventId, login, setActiveEvent, setProfileCompleted } = useAuthStore();
 
   const isOnSpot = searchParams.get("mode") === "onspot";
+  const isReturningOnSpot = searchParams.get("returning") === "1";
   const queryEventId = searchParams.get("eventId") ?? "";
   const queryEventName = searchParams.get("eventName") ?? "";
   const queryIdentifier = searchParams.get("identifier") ?? "";
@@ -99,14 +100,22 @@ function WizardContent() {
     }
   }, [categoryDropdownOpen]);
 
-  // Pre-fill existing details ONLY for already-registered users (who already verified OTP)
+  // For on-spot / new registrations, keep Manual Fill 100% blank (no stale data from earlier tests).
+  // For pre-registered members (after OTP), load ONLY their registered record for THIS event.
   useEffect(() => {
+    try {
+      sessionStorage.removeItem("vims:prior_profile_prefill");
+    } catch {
+      // ignore
+    }
     if (isOnSpot) return;
     let cancelled = false;
     apiClient
       .get<Record<string, string | undefined>>("/attendees/me")
       .then(({ data: p }) => {
         if (cancelled || !p) return;
+        // Only hydrate if this JWT actually matches the current event being checked into
+        if (queryEventId && p.eventId && p.eventId !== queryEventId) return;
         if (p.email) setEmailInput(p.email);
         if (p.firstName) setFirstName(p.firstName);
         if (p.lastName) setLastName(p.lastName);
@@ -125,7 +134,19 @@ function WizardContent() {
     return () => {
       cancelled = true;
     };
-  }, [isOnSpot]);
+  }, [isOnSpot, queryEventId]);
+
+  function clearBusinessForm() {
+    setFirstName("");
+    setLastName("");
+    setDesignation("");
+    setCompany("");
+    setPhone("");
+    setCity("");
+    setWebsiteUrl("");
+    setCardPreview(null);
+    setScanMessage("");
+  }
 
   const eventId = queryEventId || activeEventId || user?.eventId || "";
   const email = (isOnSpot ? emailInput : user?.email || emailInput).trim();
@@ -160,15 +181,57 @@ function WizardContent() {
     setStep("business-connect");
   }
 
+  async function normalizeCardImageToJpeg(file: File): Promise<Blob> {
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = bitmapUrl;
+      });
+      URL.revokeObjectURL(bitmapUrl);
+
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.88),
+      );
+      return blob || file;
+    } catch {
+      return file;
+    }
+  }
+
   async function handleCardUpload(file: File) {
     setError("");
     setScanMessage("");
     setCardPreview(URL.createObjectURL(file));
     setScanningCard(true);
     try {
+      const normalizedBlob = await normalizeCardImageToJpeg(file);
       const formData = new FormData();
-      formData.append("image", file);
-      const { data } = await apiClient.post<{
+      formData.append("image", normalizedBlob, "visiting-card.jpg");
+
+      const res = await fetch("/api/v1/ocr/scan-card", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        throw new Error(`OCR HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
         fields?: {
           firstName?: string;
           lastName?: string;
@@ -180,13 +243,23 @@ function WizardContent() {
           city?: string;
           websiteUrl?: string;
         };
-      }>("/ocr/scan-card", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-        timeout: 30000,
-      });
+        cards?: Array<{
+          fields?: {
+            firstName?: string;
+            lastName?: string;
+            email?: string;
+            phone?: string;
+            designation?: string;
+            company?: string;
+            industry?: string;
+            city?: string;
+            websiteUrl?: string;
+          };
+        }>;
+      };
 
-      const f = data?.fields;
-      if (f) {
+      const f = data?.fields ?? data?.cards?.[0]?.fields;
+      if (f && Object.values(f).some((v) => typeof v === "string" && v.trim().length > 0)) {
         if (f.firstName) setFirstName(f.firstName);
         if (f.lastName) setLastName(f.lastName);
         if (f.email && isOnSpot && !emailInput) setEmailInput(f.email);
@@ -285,8 +358,8 @@ function WizardContent() {
       const sent = data.connectionsSentCount ?? 0;
       showToast(
         sent > 0
-          ? `Connected with ${sent} business member${sent === 1 ? "" : "s"}! Welcome to the event.`
-          : "Welcome to the Attendee Portal!",
+          ? `Welcome! Connected with ${sent} member${sent === 1 ? "" : "s"}.`
+          : "Welcome to VIMS Events!",
       );
       router.replace("/home");
     } catch (err: unknown) {
@@ -298,7 +371,7 @@ function WizardContent() {
   }
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="w-full max-w-full overflow-x-hidden space-y-5 pb-24">
       {/* ─── STEP 1 (Non-Registered Only): Basic Event Registration ─── */}
       {step === "basic-register" ? (
         <>
@@ -306,7 +379,9 @@ function WizardContent() {
             <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-400/40 px-3 py-1">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               <span className="text-[11px] font-bold text-[#0E1F3D] dark:text-[#E6DEC8]">
-                Not Registered Yet · Step 1 of 2
+                {isReturningOnSpot
+                  ? "Welcome Back · Register for This Event"
+                  : "Not Registered for This Event · Step 1 of 2"}
               </span>
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
@@ -324,51 +399,61 @@ function WizardContent() {
           )}
 
           <form onSubmit={handleBasicRegisterContinue} className="space-y-4">
-            <div className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] dark:border-white/10 p-5 space-y-4 shadow-sm">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-[#0E1F3D]/70 dark:text-[#D4B483]">
-                Basic Event Registration
-              </p>
+            <div className="rounded-[28px] vims-neo-card p-6 space-y-4">
+              <div className="flex flex-col items-center text-center space-y-2 pb-1">
+                <div className="vims-neo-badge flex h-14 w-14 items-center justify-center rounded-full text-[#0E1F3D] dark:text-[#E6DEC8]">
+                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                  </svg>
+                </div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0E1F3D]/70 dark:text-[#D4B483]">
+                  Basic Event Registration
+                </p>
+              </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Full Name *</label>
+                <label className="pl-2 text-[11px] font-bold text-foreground/80">Full Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="Deeksha Prakash"
+                  autoComplete="off"
+                  placeholder="e.g. Priya Sharma"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                  className="vims-neo-input w-full rounded-full px-4 py-3 text-sm font-medium"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Email Address *</label>
+                <label className="pl-2 text-[11px] font-bold text-foreground/80">Email Address *</label>
                 <input
                   type="email"
                   required
-                  placeholder="you@company.com"
+                  autoComplete="off"
+                  placeholder="e.g. you@company.com"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                  className="vims-neo-input w-full rounded-full px-4 py-3 text-sm font-medium"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Mobile Number *</label>
+                <label className="pl-2 text-[11px] font-bold text-foreground/80">Mobile Number *</label>
                 <input
                   type="tel"
                   required
-                  placeholder="+91 98765 43210"
+                  autoComplete="off"
+                  placeholder="e.g. +91 98765 43210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                  className="vims-neo-input w-full rounded-full px-4 py-3 text-sm font-medium tabular-nums"
                 />
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full rounded-2xl bg-[#0E1F3D] py-3.5 text-sm font-bold text-[#F7F4EE] shadow-lg shadow-[#0A1628]/25 transition-all hover:bg-[#1B3B7A]"
+              className="vims-neo-btn w-full rounded-full py-3.5 text-sm font-extrabold"
             >
               Register for this Event →
             </button>
@@ -398,15 +483,15 @@ function WizardContent() {
             </div>
           )}
 
-          {/* Toggle: Manual Fill vs Upload / Scan Visiting Card */}
+          {/* Liquid Glass Segmented Toggle: Manual Fill vs Scan / Upload Card */}
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#EFE9DC] dark:bg-white/10 p-1">
+            <div className="vims-neo-segment grid grid-cols-2 gap-1.5 rounded-full p-1.5">
               <button
                 type="button"
                 onClick={() => setFillMode("manual")}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition-all ${
+                className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-bold transition-all ${
                   fillMode === "manual"
-                    ? "bg-[#0E1F3D] text-[#F7F4EE] shadow-sm"
+                    ? "vims-neo-segment-active"
                     : "text-[#0E1F3D]/70 dark:text-slate-300"
                 }`}
               >
@@ -418,9 +503,9 @@ function WizardContent() {
               <button
                 type="button"
                 onClick={() => setFillMode("card")}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition-all ${
+                className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-bold transition-all ${
                   fillMode === "card"
-                    ? "bg-[#0E1F3D] text-[#F7F4EE] shadow-sm"
+                    ? "vims-neo-segment-active"
                     : "text-[#0E1F3D]/70 dark:text-slate-300"
                 }`}
               >
@@ -433,13 +518,13 @@ function WizardContent() {
             </div>
 
             {scanMessage && (
-              <div className="rounded-xl border border-[#0D9488]/30 bg-[#0D9488]/10 px-3.5 py-2 text-xs font-semibold text-[#0E1F3D] dark:text-[#5EEAD4]">
+              <div className="rounded-2xl border border-[#0D9488]/30 bg-[#0D9488]/10 px-3.5 py-2.5 text-xs font-semibold text-[#0E1F3D] dark:text-[#5EEAD4]">
                 {scanMessage}
               </div>
             )}
 
             {fillMode === "card" && (
-              <div className="rounded-3xl border-2 border-dashed border-[#D4B483] bg-white dark:bg-[#0D1829] p-5 text-center space-y-3">
+              <div className="rounded-[28px] vims-neo-card p-5 text-center space-y-3">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -458,7 +543,7 @@ function WizardContent() {
                     className="mx-auto max-h-40 rounded-2xl object-contain border border-[#DFD7C4]"
                   />
                 ) : (
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0E1F3D] text-[#E6DEC8]">
+                  <div className="vims-neo-badge mx-auto flex h-14 w-14 items-center justify-center rounded-full text-[#0E1F3D] dark:text-[#E6DEC8]">
                     <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
                     </svg>
@@ -476,7 +561,7 @@ function WizardContent() {
                   type="button"
                   disabled={scanningCard}
                   onClick={() => fileInputRef.current?.click()}
-                  className="rounded-xl bg-[#0E1F3D] px-5 py-2.5 text-xs font-bold text-[#F7F4EE] hover:bg-[#1B3B7A] disabled:opacity-50"
+                  className="vims-neo-btn rounded-full px-6 py-2.5 text-xs font-extrabold disabled:opacity-50"
                 >
                   {scanningCard ? "Extracting details…" : "Open Camera / Upload Photo"}
                 </button>
@@ -485,80 +570,93 @@ function WizardContent() {
           </div>
 
           <form onSubmit={handleConnectAndEnter} className="space-y-4">
-            {/* Business Details Form */}
-            <div className="rounded-3xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] dark:border-white/10 p-4 space-y-3 shadow-sm">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-[#0E1F3D]/70 dark:text-[#D4B483]">
-                Business Details
-              </p>
+            {/* Business Details Form — Soft Neumorphic + Liquid Glass */}
+            <div className="rounded-[28px] vims-neo-card p-5 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0E1F3D]/70 dark:text-[#D4B483]">
+                  Business Details
+                </p>
+                <button
+                  type="button"
+                  onClick={clearBusinessForm}
+                  className="text-[11px] font-bold text-muted-foreground hover:text-destructive transition-colors"
+                >
+                  Clear All
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">First Name *</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">First Name *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Deeksha"
+                    autoComplete="off"
+                    placeholder="e.g. Priya"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Last Name</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Last Name</label>
                   <input
                     type="text"
-                    placeholder="Prakash"
+                    autoComplete="off"
+                    placeholder="e.g. Sharma"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Designation *</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Designation *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Founder / Director"
+                    autoComplete="off"
+                    placeholder="e.g. Founder / Director"
                     value={designation}
                     onChange={(e) => setDesignation(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Company *</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Company *</label>
                   <input
                     type="text"
                     required
-                    placeholder="VIMS Enterprise"
+                    autoComplete="off"
+                    placeholder="e.g. Acme Tech"
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Business Type</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Business Type</label>
                   <select
                     value={businessType}
                     onChange={(e) => setBusinessType(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   >
                     {BUSINESS_TYPES.map((bt) => (
                       <option key={bt} value={bt}>{bt}</option>
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Category / Domain *</label>
+                <div className="min-w-0 space-y-1">
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Category / Domain *</label>
                   <select
                     value={industry}
                     onChange={(e) => setIndustry(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full min-w-0 rounded-2xl px-3 py-2.5 text-sm font-medium"
                   >
                     {CATEGORY_OPTIONS.map((dom) => (
                       <option key={dom} value={dom}>{dom}</option>
@@ -569,56 +667,71 @@ function WizardContent() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Mobile *</label>
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">Mobile *</label>
                   <input
                     type="tel"
                     required
-                    placeholder="+91 98765 43210"
+                    autoComplete="off"
+                    placeholder="e.g. +91 98765 43210"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-medium tabular-nums"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">City *</label>
+                  <label className="pl-1.5 text-[11px] font-bold text-foreground/80">City *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Chennai"
+                    autoComplete="off"
+                    placeholder="e.g. Chennai"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm focus:border-[#0E1F3D] focus:bg-white focus:outline-none"
+                    className="vims-neo-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-medium"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Connect Preferences: Checkbox (Default Ticked) OR Multi-Category Dropdown */}
-            <div className="rounded-3xl border border-[#D4B483]/50 bg-[#0E1F3D]/[0.03] dark:bg-white/5 p-4 space-y-3">
-              <label className="flex items-center gap-3 cursor-pointer rounded-2xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-3.5 transition-colors hover:border-[#0E1F3D]/40">
-                <input
-                  type="checkbox"
-                  checked={connectAllBusiness}
-                  onChange={(e) => setConnectAllBusiness(e.target.checked)}
-                  className="h-4 w-4 rounded border-border accent-[#0E1F3D]"
-                />
+            {/* Connect Preferences — Liquid Glass Pill Toggle + Multi-Category Dropdown */}
+            <div className="rounded-[28px] vims-neo-card p-4 space-y-3">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={connectAllBusiness}
+                onClick={() => setConnectAllBusiness((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 rounded-2xl px-2 py-1 text-left"
+              >
                 <span className="text-sm font-bold text-foreground">
                   Connect with all business persons
                 </span>
-              </label>
+                <span
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-all duration-200 ${
+                    connectAllBusiness
+                      ? "bg-[#0E1F3D] dark:bg-[#D4B483] shadow-inner"
+                      : "vims-neo-segment"
+                  }`}
+                >
+                  <span
+                    className={`h-5 w-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                      connectAllBusiness ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </span>
+              </button>
 
               {!connectAllBusiness && (
-                <div className="space-y-2" ref={dropdownRef}>
-                  <label className="block text-xs font-bold text-foreground">
+                <div className="space-y-2 pt-1" ref={dropdownRef}>
+                  <label className="block pl-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                     Connect specific
                   </label>
 
-                  {/* Multi-Select Dropdown Trigger */}
+                  {/* Liquid Glass Multi-Select Dropdown Trigger */}
                   <div className="relative">
                     <button
                       type="button"
                       onClick={() => setCategoryDropdownOpen((v) => !v)}
-                      className="flex w-full items-center justify-between rounded-xl border border-[#0E1F3D]/30 bg-white dark:bg-[#0D1829] px-3.5 py-2.5 text-left text-sm font-medium text-foreground"
+                      className="vims-neo-input flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm font-semibold"
                     >
                       <span className="truncate">
                         {selectedCategories.length === 0
@@ -639,7 +752,7 @@ function WizardContent() {
                     </button>
 
                     {categoryDropdownOpen && (
-                      <div className="absolute left-0 right-0 top-full z-20 mt-1.5 max-h-52 overflow-y-auto rounded-2xl border border-[#DFD7C4] bg-white dark:bg-[#0D1829] p-2 shadow-xl space-y-1">
+                      <div className="vims-neo-card absolute left-0 right-0 top-full z-20 mt-2 max-h-52 overflow-y-auto rounded-2xl p-2 space-y-1">
                         {CATEGORY_OPTIONS.map((cat) => {
                           const checked = selectedCategories.includes(cat);
                           return (
@@ -647,7 +760,7 @@ function WizardContent() {
                               key={cat}
                               className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer transition-colors ${
                                 checked
-                                  ? "bg-[#0E1F3D]/10 text-[#0E1F3D] dark:text-[#E6DEC8]"
+                                  ? "bg-[#0E1F3D]/12 text-[#0E1F3D] dark:bg-[#D4B483]/20 dark:text-[#E6DEC8]"
                                   : "hover:bg-muted/50 text-foreground"
                               }`}
                             >
@@ -668,18 +781,18 @@ function WizardContent() {
               )}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={() => (isOnSpot ? setStep("basic-register") : router.back())}
-                className="rounded-2xl border border-border bg-white dark:bg-[#0D1829] px-4 py-3.5 text-sm font-bold text-foreground"
+                className="vims-neo-btn-secondary rounded-full px-5 py-3.5 text-sm font-bold"
               >
                 ← Back
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 rounded-2xl bg-[#0E1F3D] py-3.5 text-sm font-bold text-[#F7F4EE] shadow-lg shadow-[#0A1628]/25 transition-all hover:bg-[#1B3B7A] active:scale-[0.99] disabled:opacity-50"
+                className="vims-neo-btn flex-1 rounded-full py-3.5 text-sm font-extrabold disabled:opacity-50"
               >
                 {submitting
                   ? "Connecting…"

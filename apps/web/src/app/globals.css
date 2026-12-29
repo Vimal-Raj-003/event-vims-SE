@@ -108,21 +108,21 @@
     radial-gradient(at 85% 14%, rgba(212, 180, 131, 0.06) 0px, transparent 38%);
 }
 
-/* Crisp elevated enterprise card surface (clean white/cream in light, elevated navy in dark) */
+/* Crisp elevated enterprise card surface (clean white/cream in light, elevated obsidian-navy in dark) */
 .ios-glass {
-  background: #ffffff;
-  border: 1px solid rgba(223, 215, 196, 0.9);
+  background: linear-gradient(180deg, #ffffff 0%, #fdfcf9 100%);
+  border: 1px solid rgba(217, 206, 184, 0.78);
   box-shadow:
     0 1px 2px rgba(10, 22, 40, 0.04),
-    0 8px 24px -12px rgba(10, 22, 40, 0.08);
+    0 10px 26px -16px rgba(10, 22, 40, 0.14);
 }
 
 .dark .ios-glass {
-  background: #14223a;
-  border: 1px solid rgba(212, 180, 131, 0.18);
+  background: linear-gradient(180deg, #13223b 0%, #0e1a2f 100%);
+  border: 1px solid rgba(212, 180, 131, 0.2);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.3),
-    0 12px 28px -12px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 14px 32px -14px rgba(0, 0, 0, 0.62);
 }
 
 /* Selective frosted glass reserved strictly for headers, floating pills & nav bars */
@@ -301,7 +301,12 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 .vims-hero {
-  background: radial-gradient(circle at 22% 28%, #1b3b7a 0%, #0e1f3d 48%, #071122 100%);
+  background:
+    radial-gradient(circle at 86% 14%, rgba(212, 180, 131, 0.22) 0%, transparent 46%),
+    radial-gradient(circle at 18% 24%, #1e4287 0%, #0e1f3d 48%, #060f1f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(230, 222, 200, 0.22),
+    0 18px 36px -18px rgba(6, 15, 31, 0.55);
 }
 
 .vims-navy-card {
@@ -576,8 +581,10 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 /* ─── Utilities ────────────────────────────────────────────────── */
-.scrollbar-none { -ms-overflow-style:none; scrollbar-width:none; }
-.scrollbar-none::-webkit-scrollbar { display:none; }
+.scrollbar-none,
+.no-scrollbar { -ms-overflow-style:none; scrollbar-width:none; }
+.scrollbar-none::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar { display:none; }
 
 .text-balance   { text-wrap: balance; }
 
@@ -803,6 +810,182 @@ main textarea:focus {
 .dark main textarea:focus {
   border-color: #5eead4;
   box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.14);
+}
+
+/* ─── Liquid-Glass Neumorphism (Entry / QR Check-In / Business Details) ─── */
+.vims-neo-card {
+  background: linear-gradient(
+    155deg,
+    rgba(253, 251, 247, 0.92) 0%,
+    rgba(241, 235, 223, 0.88) 100%
+  );
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    12px 14px 28px rgba(14, 31, 61, 0.09),
+    -8px -8px 20px rgba(255, 255, 255, 0.94),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+
+.dark .vims-neo-card {
+  background: linear-gradient(
+    155deg,
+    rgba(21, 36, 63, 0.86) 0%,
+    rgba(11, 21, 39, 0.92) 100%
+  );
+  border: 1px solid rgba(230, 222, 200, 0.18);
+  box-shadow:
+    12px 16px 32px rgba(0, 0, 0, 0.62),
+    -5px -5px 16px rgba(34, 60, 106, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.vims-neo-badge {
+  background: linear-gradient(145deg, #fbf9f5 0%, #ede6d7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    6px 6px 14px rgba(14, 31, 61, 0.11),
+    -6px -6px 14px rgba(255, 255, 255, 0.96),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+
+.dark .vims-neo-badge {
+  background: linear-gradient(145deg, #1b3054 0%, #0d1a31 100%);
+  border: 1px solid rgba(230, 222, 200, 0.24);
+  box-shadow:
+    6px 8px 18px rgba(0, 0, 0, 0.58),
+    -4px -4px 12px rgba(42, 72, 124, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.18);
+}
+
+.vims-neo-input {
+  background: linear-gradient(180deg, #ede7da 0%, #f5f1e8 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  color: #0e1f3d !important;
+  box-shadow:
+    inset 3px 3px 7px rgba(14, 31, 61, 0.09),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.92) !important;
+  transition: box-shadow 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+.vims-neo-input::placeholder {
+  color: rgba(14, 31, 61, 0.42) !important;
+}
+
+.vims-neo-input:focus {
+  background: linear-gradient(180deg, #f3eee4 0%, #ffffff 100%) !important;
+  border-color: rgba(13, 148, 136, 0.5) !important;
+  box-shadow:
+    inset 2px 2px 5px rgba(14, 31, 61, 0.06),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.96),
+    0 0 0 3px rgba(13, 148, 136, 0.14) !important;
+  outline: none;
+}
+
+.dark .vims-neo-input {
+  background: linear-gradient(180deg, #070e1c 0%, #0d182b 100%) !important;
+  border: 1px solid rgba(230, 222, 200, 0.16) !important;
+  color: #f7f4ee !important;
+  box-shadow:
+    inset 3px 3px 8px rgba(0, 0, 0, 0.68),
+    inset -2px -2px 6px rgba(46, 76, 128, 0.2) !important;
+}
+
+.dark .vims-neo-input::placeholder {
+  color: rgba(203, 213, 225, 0.46) !important;
+}
+
+.dark .vims-neo-input:focus {
+  border-color: rgba(212, 180, 131, 0.55) !important;
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.6),
+    0 0 0 3px rgba(212, 180, 131, 0.18) !important;
+}
+
+.vims-neo-segment {
+  background: linear-gradient(180deg, #e9e2d2 0%, #f3eee3 100%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    inset 3px 3px 7px rgba(14, 31, 61, 0.09),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.9);
+}
+
+.dark .vims-neo-segment {
+  background: linear-gradient(180deg, #08101f 0%, #0e1a30 100%);
+  border: 1px solid rgba(230, 222, 200, 0.14);
+  box-shadow:
+    inset 3px 3px 8px rgba(0, 0, 0, 0.65),
+    inset -2px -2px 5px rgba(42, 70, 118, 0.18);
+}
+
+.vims-neo-segment-active {
+  background: linear-gradient(180deg, #1a376c 0%, #0e1f3d 100%);
+  color: #f7f4ee !important;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 6px 16px -4px rgba(14, 31, 61, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    inset 0 -2px 5px rgba(212, 180, 131, 0.22);
+}
+
+.dark .vims-neo-segment-active {
+  background: linear-gradient(180deg, #ece4d0 0%, #d4b483 100%);
+  color: #0a1628 !important;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65);
+}
+
+.vims-neo-btn {
+  background: linear-gradient(180deg, #18366a 0%, #0e1f3d 100%);
+  color: #f7f4ee;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 10px 24px -6px rgba(14, 31, 61, 0.42),
+    -4px -4px 12px rgba(255, 255, 255, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    inset 0 -2px 8px rgba(212, 180, 131, 0.24);
+  transition: transform 160ms ease, box-shadow 180ms ease, filter 180ms ease;
+}
+
+.vims-neo-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow:
+    0 14px 28px -6px rgba(14, 31, 61, 0.48),
+    -4px -4px 12px rgba(255, 255, 255, 0.7),
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 10px rgba(212, 180, 131, 0.34);
+}
+
+.dark .vims-neo-btn {
+  background: linear-gradient(180deg, #efe8d6 0%, #d4b483 100%);
+  color: #0a1628;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 10px 26px -6px rgba(0, 0, 0, 0.65),
+    0 0 18px -4px rgba(212, 180, 131, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.75);
+}
+
+.vims-neo-btn-secondary {
+  background: linear-gradient(180deg, #fcfaf6 0%, #eee7d8 100%);
+  color: #0e1f3d;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    5px 6px 14px rgba(14, 31, 61, 0.1),
+    -4px -4px 12px rgba(255, 255, 255, 0.94),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+
+.dark .vims-neo-btn-secondary {
+  background: linear-gradient(180deg, #1b2f52 0%, #101f38 100%);
+  color: #f7f4ee;
+  border: 1px solid rgba(230, 222, 200, 0.2);
+  box-shadow:
+    6px 8px 18px rgba(0, 0, 0, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {

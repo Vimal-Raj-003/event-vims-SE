@@ -202,6 +202,7 @@ export class PublicController {
       select: {
         id: true,
         name: true,
+        slug: true,
         startAt: true,
         endAt: true,
         venue: true,
@@ -214,6 +215,7 @@ export class PublicController {
     return events.map((e) => ({
       id: e.id,
       name: e.name,
+      slug: e.slug,
       startAt: e.startAt.toISOString(),
       endAt: e.endAt.toISOString(),
       venue: e.venue,
@@ -221,6 +223,93 @@ export class PublicController {
       organisation: e.organiser?.organisation ?? '',
       bucket: bucketFor(e.startAt, e.endAt, now),
     }));
+  }
+
+  @Get('events/by-slug/:slugOrId')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ medium: { limit: 60, ttl: 10_000 } })
+  @Header('Cache-Control', 'public, max-age=15, stale-while-revalidate=30')
+  @ApiOperation({
+    summary:
+      'Public detailed event view by slug, shortHash, or ID — shown when an attendee scans an event invitation QR.',
+  })
+  async eventBySlug(@Param('slugOrId') slugOrId: string) {
+    const now = new Date();
+    const event = await this.prisma.event.findFirst({
+      where: {
+        status: { not: 'DELETED' },
+        OR: [
+          { slug: slugOrId },
+          { id: slugOrId },
+          { shortHash: slugOrId },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        shortHash: true,
+        description: true,
+        startAt: true,
+        endAt: true,
+        venue: true,
+        venueMapUrl: true,
+        expectedCount: true,
+        status: true,
+        brandPrimary: true,
+        brandSecondary: true,
+        organiser: {
+          select: {
+            id: true,
+            name: true,
+            organisation: true,
+          },
+        },
+        _count: {
+          select: { attendees: true },
+        },
+        attendees: {
+          where: { isPaused: false },
+          select: { industry: true, businessType: true },
+          take: 200,
+        },
+      },
+    });
+
+    if (!event) {
+      throw new NotFoundException('Event not found');
+    }
+
+    const counts = new Map<string, number>();
+    for (const a of event.attendees) {
+      const cat = (a.industry || a.businessType || '').trim();
+      if (cat) counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    const topIndustries = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([industry, count]) => ({ industry, count }));
+
+    return {
+      id: event.id,
+      name: event.name,
+      slug: event.slug,
+      shortHash: event.shortHash,
+      description: event.description,
+      startAt: event.startAt.toISOString(),
+      endAt: event.endAt.toISOString(),
+      venue: event.venue,
+      venueMapUrl: event.venueMapUrl,
+      expectedCount: event.expectedCount,
+      status: event.status,
+      bucket: bucketFor(event.startAt, event.endAt, now),
+      brandPrimary: event.brandPrimary,
+      brandSecondary: event.brandSecondary,
+      organiserName: event.organiser?.name ?? 'Event Organiser',
+      organisation: event.organiser?.organisation ?? 'VIMS Events',
+      attendeeCount: event._count.attendees,
+      topIndustries,
+    };
   }
 
   @Get('events/:eventId/preview-attendees')

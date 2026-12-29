@@ -26,6 +26,9 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { ActivityModule } from './activity/activity.module';
 import { MailModule } from './mail/mail.module';
 import { OcrModule } from './ocr/ocr.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { ContactsModule } from './contacts/contacts.module';
+import { ChatModule } from './chat/chat.module';
 import { HealthController } from './health/health.controller';
 import { PublicController } from './public/public.controller';
 
@@ -98,6 +101,9 @@ import { PublicController } from './public/public.controller';
     ActivityModule,
     MailModule,
     OcrModule,
+    RealtimeModule,
+    ContactsModule,
+    ChatModule,
   ],
   controllers: [HealthController, PublicController],
 })

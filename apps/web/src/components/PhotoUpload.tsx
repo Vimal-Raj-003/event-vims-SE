@@ -3,7 +3,12 @@
 import { useRef, useState } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+const API =
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1"
+    ? "/api/v1"
+    : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1");
 
 interface Props {
   currentUrl?: string | null;

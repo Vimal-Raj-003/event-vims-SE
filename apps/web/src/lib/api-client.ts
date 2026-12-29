@@ -1,14 +1,17 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 
 function resolveApiBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  const envUrl = process.env.NEXT_PUBLIC_API_URL;
   if (typeof window !== "undefined") {
     const h = window.location.hostname;
-    // When accessed from phone via HTTPS tunnel or LAN IP, use same-origin Next.js proxy
-    if (h !== "localhost" && h !== "127.0.0.1") {
+    const isLocalEnv = !envUrl || envUrl.includes("localhost") || envUrl.includes("127.0.0.1");
+    // Use same-origin Next.js proxy (/api/v1 -> 127.0.0.1:4000) in dev and when accessed
+    // from a phone via HTTPS tunnel or LAN IP (avoids CORS preflight and cross-port blocks).
+    if (isLocalEnv && (process.env.NODE_ENV !== "production" || (h !== "localhost" && h !== "127.0.0.1"))) {
       return "/api/v1";
     }
   }
+  if (envUrl) return envUrl;
   return "http://localhost:4000/api/v1";
 }
 
@@ -54,6 +57,20 @@ function clearStoredTokens(): void {
   localStorage.removeItem("vims:auth");
 }
 
+const ATTENDEE_ROUTE_PREFIXES = [
+  "/home",
+  "/connections",
+  "/scan",
+  "/directory",
+  "/requests",
+  "/card",
+  "/suggestions",
+  "/profile",
+  "/settings",
+  "/wizard",
+  "/e/",
+];
+
 function getLoginPathForCurrentRole(): string {
   try {
     const authRaw = localStorage.getItem("vims:auth");
@@ -62,10 +79,20 @@ function getLoginPathForCurrentRole(): string {
       const role = authState?.state?.user?.role;
       if (role === "super-admin") return "/auth/super-admin/login";
       if (role === "attendee") return "/auth/attendee/login";
+      if (role === "organiser") return "/auth/organiser/login";
     }
   } catch {
-    // Fall through to default
+    // Fall through to pathname check
   }
+
+  if (typeof window !== "undefined") {
+    const p = window.location.pathname;
+    if (p.startsWith("/admin")) return "/auth/super-admin/login";
+    if (ATTENDEE_ROUTE_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(prefix))) {
+      return "/auth/attendee/login";
+    }
+  }
+
   return "/auth/organiser/login";
 }
 
@@ -97,10 +124,15 @@ let refreshPromise: Promise<TokenPayload> | null = null;
 function refreshTokens(refreshToken: string): Promise<TokenPayload> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = axios
-    .post<{ data: TokenPayload }>(`${API_BASE_URL}/auth/refresh`, { refreshToken })
+    .post<TokenPayload | { data: TokenPayload }>(`${API_BASE_URL}/auth/refresh`, { refreshToken })
     .then((res) => {
-      setStoredTokens(res.data.data);
-      return res.data.data;
+      const body = res.data as TokenPayload & { data?: TokenPayload };
+      const payload = body?.data?.accessToken ? body.data : body;
+      if (!payload?.accessToken || !payload?.refreshToken) {
+        throw new Error("Invalid refresh response");
+      }
+      setStoredTokens(payload);
+      return payload;
     })
     .finally(() => {
       refreshPromise = null;

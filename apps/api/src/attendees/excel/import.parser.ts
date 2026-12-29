@@ -1,10 +1,8 @@
 import * as ExcelJS from 'exceljs';
 import { AttendeeRole } from '@prisma/client';
 import {
-  COLUMNS,
   CATEGORY_TO_ROLE,
   CATEGORY_LABELS,
-  EXPECTED_HEADERS,
   TEMPLATE_SHEET_NAME,
   MAX_ROWS,
   type CategoryLabel,
@@ -70,14 +68,56 @@ export class TemplateError extends Error {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_FIELD_LENGTH = 80;
+const MAX_FIELD_LENGTH = 120;
+
+const HEADER_ALIASES: Record<string, string[]> = {
+  category: ['category', 'role', 'attendee role', 'pass type', 'ticket type'],
+  fullName: ['full name', 'name', 'attendee name', 'your name', 'participant name'],
+  firstName: ['first name', 'firstname', 'given name'],
+  lastName: ['last name', 'lastname', 'surname', 'family name'],
+  email: ['email', 'email address', 'e-mail', 'mail', 'mail id', 'email id'],
+  phone: ['phone', 'phone number', 'mobile', 'mobile number', 'contact', 'contact number', 'whatsapp', 'whatsapp number'],
+  designation: ['designation', 'job title', 'title', 'position', 'your role'],
+  company: ['company', 'company name', 'organisation', 'organization', 'business name', 'firm'],
+  industry: ['industry', 'domain', 'business category', 'sector', 'category / domain'],
+  businessType: ['business type', 'businesstype', 'type'],
+  city: ['city', 'location', 'town', 'place'],
+  linkedinUrl: ['linkedin', 'linkedin url', 'linkedin profile'],
+  websiteUrl: ['website', 'website url', 'company website'],
+  photoUrl: ['photo', 'photo url', 'profile photo', 'profile photo url'],
+};
+
+function normalizeHeader(h: string): string {
+  return h.toLowerCase().replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function matchFieldKey(rawHeader: string): string | null {
+  const norm = normalizeHeader(rawHeader);
+  if (!norm) return null;
+  for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
+    if (aliases.includes(norm)) return key;
+  }
+  // Partial fuzzy match for Google Forms long question headers like "Your Email Address *"
+  if (norm.includes('email') || norm.includes('mail id')) return 'email';
+  if (norm.includes('first name')) return 'firstName';
+  if (norm.includes('last name') || norm.includes('surname')) return 'lastName';
+  if (norm.includes('full name') || norm === 'name' || norm.includes('your name')) return 'fullName';
+  if (norm.includes('phone') || norm.includes('mobile') || norm.includes('contact') || norm.includes('whatsapp')) return 'phone';
+  if (norm.includes('company') || norm.includes('organisation') || norm.includes('organization')) return 'company';
+  if (norm.includes('designation') || norm.includes('job title')) return 'designation';
+  if (norm.includes('industry') || norm.includes('domain') || norm.includes('sector')) return 'industry';
+  if (norm.includes('business type')) return 'businessType';
+  if (norm.includes('city') || norm.includes('location')) return 'city';
+  if (norm.includes('linkedin')) return 'linkedinUrl';
+  if (norm.includes('website')) return 'websiteUrl';
+  return null;
+}
 
 function readCellString(cell: ExcelJS.Cell): string {
   const v = cell.value;
   if (v === null || v === undefined) return '';
   if (typeof v === 'string') return v.trim();
   if (typeof v === 'number' || typeof v === 'boolean') return String(v).trim();
-  // ExcelJS may return rich-text or hyperlink objects
   if (typeof v === 'object') {
     const obj = v as { text?: string; richText?: { text: string }[]; hyperlink?: string };
     if (typeof obj.text === 'string') return obj.text.trim();
@@ -96,39 +136,64 @@ function isValidHttpUrl(s: string): boolean {
   }
 }
 
+function resolveRole(rawCategory: string): AttendeeRole {
+  if (!rawCategory) return AttendeeRole.ATTENDEE;
+  const matched = CATEGORY_LABELS.find(
+    (c) => c.toLowerCase() === rawCategory.trim().toLowerCase(),
+  );
+  if (matched) return CATEGORY_TO_ROLE[matched as CategoryLabel];
+  return AttendeeRole.ATTENDEE;
+}
+
 export async function parseImportWorkbook(
   fileBuffer: Buffer,
   existingEmailsLowercased: Set<string>,
 ): Promise<ParseResult> {
   const workbook = new ExcelJS.Workbook();
-  // Cast: ExcelJS .d.ts wants Buffer<ArrayBuffer> but Node Buffers are Buffer<ArrayBufferLike>.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await workbook.xlsx.load(fileBuffer as any);
 
-  const sheet = workbook.getWorksheet(TEMPLATE_SHEET_NAME);
+  // Support both VIMS template ("Attendees") AND any Google Form / custom Excel (first sheet)
+  const sheet =
+    workbook.getWorksheet(TEMPLATE_SHEET_NAME) ??
+    workbook.worksheets.find((ws) => !ws.name.startsWith('_')) ??
+    workbook.worksheets[0];
+
   if (!sheet) {
     throw new TemplateError(
       'INVALID_TEMPLATE_NO_SHEET',
-      `Worksheet "${TEMPLATE_SHEET_NAME}" not found in the uploaded file.`,
+      'No worksheet found in the uploaded Excel file.',
     );
   }
 
-  // Header validation — row 1 must match EXPECTED_HEADERS exactly
-  const actualHeaders: string[] = [];
-  for (let c = 1; c <= EXPECTED_HEADERS.length; c++) {
-    actualHeaders.push(readCellString(sheet.getRow(1).getCell(c)));
+  // Dynamically map row 1 headers (supports Google Forms exports + VIMS template)
+  const headerRow = sheet.getRow(1);
+  const colIndexToField = new Map<number, string>();
+  const colCount = Math.max(headerRow.cellCount, 20);
+  for (let c = 1; c <= colCount; c++) {
+    const rawH = readCellString(headerRow.getCell(c));
+    if (!rawH) continue;
+    const fieldKey = matchFieldKey(rawH);
+    if (fieldKey && !Array.from(colIndexToField.values()).includes(fieldKey)) {
+      colIndexToField.set(c, fieldKey);
+    }
   }
-  const missing = EXPECTED_HEADERS.filter((h) => !actualHeaders.includes(h));
-  const extra = actualHeaders.filter((h) => h && !EXPECTED_HEADERS.includes(h));
-  if (missing.length > 0 || extra.length > 0) {
+
+  const mappedKeys = new Set(colIndexToField.values());
+  const hasEmail = mappedKeys.has('email');
+  const hasName = mappedKeys.has('firstName') || mappedKeys.has('fullName');
+
+  if (!hasEmail || !hasName) {
     throw new TemplateError(
       'INVALID_TEMPLATE_HEADERS',
-      'Header row does not match the expected template.',
-      { missing, extra, expected: EXPECTED_HEADERS },
+      'Excel file must include at least Name (or First Name) and Email columns.',
+      {
+        detectedColumns: Array.from(mappedKeys),
+        requiredColumns: ['Name (or First Name)', 'Email'],
+      },
     );
   }
 
-  // Row count guard. sheet.rowCount includes header.
   const dataRowCount = Math.max(0, sheet.actualRowCount - 1);
   if (dataRowCount > MAX_ROWS) {
     throw new TemplateError(
@@ -143,81 +208,50 @@ export async function parseImportWorkbook(
   const errors: RowError[] = [];
   const seenInFile = new Set<string>();
 
-  // Iterate rows 2..end (row 1 is the header)
   for (let r = 2; r <= sheet.actualRowCount; r++) {
     const row = sheet.getRow(r);
-
-    // Read every cell into a keyed object based on COLUMNS ordering
     const raw: Record<string, string> = {};
-    COLUMNS.forEach((col, idx) => {
-      raw[col.key] = readCellString(row.getCell(idx + 1));
+    colIndexToField.forEach((fieldKey, colIdx) => {
+      raw[fieldKey] = readCellString(row.getCell(colIdx));
     });
 
-    // Skip completely empty rows (e.g. trailing blanks Excel might keep)
     const anyValue = Object.values(raw).some((v) => v.length > 0);
     if (!anyValue) continue;
 
-    // Required field check
-    let missingField: string | undefined;
-    for (const col of COLUMNS) {
-      if (col.required && !raw[col.key]) {
-        missingField = col.header;
-        break;
-      }
+    // Split Full Name if First Name wasn't separate (common in Google Forms!)
+    let firstName = raw.firstName || '';
+    let lastName = raw.lastName || '';
+    if (!firstName && raw.fullName) {
+      const parts = raw.fullName.trim().split(/\s+/);
+      firstName = parts[0] || '';
+      if (!lastName) lastName = parts.slice(1).join(' ');
     }
-    if (missingField) {
-      errors.push({ row: r, reason: 'MISSING_REQUIRED_FIELD', field: missingField });
+
+    if (!firstName) {
+      errors.push({ row: r, reason: 'MISSING_REQUIRED_FIELD', field: 'Name' });
       continue;
     }
 
-    // Category validation
-    const categoryLabel = raw.category as CategoryLabel;
-    if (!CATEGORY_LABELS.includes(categoryLabel)) {
-      errors.push({ row: r, reason: 'INVALID_CATEGORY', value: raw.category });
+    const email = (raw.email || '').toLowerCase().trim();
+    if (!email || !EMAIL_REGEX.test(email)) {
+      errors.push({ row: r, reason: 'INVALID_EMAIL', field: 'Email', value: raw.email });
       continue;
     }
 
-    // Email validation
-    const email = raw.email.toLowerCase();
-    if (!EMAIL_REGEX.test(email)) {
-      errors.push({ row: r, reason: 'INVALID_EMAIL', value: raw.email });
+    if (firstName.length > MAX_FIELD_LENGTH) {
+      errors.push({ row: r, reason: 'FIELD_TOO_LONG', field: 'Name' });
       continue;
     }
 
-    // Length validation
-    let tooLongField: string | undefined;
-    for (const col of COLUMNS) {
-      if (col.required && raw[col.key].length > MAX_FIELD_LENGTH) {
-        tooLongField = col.header;
-        break;
-      }
-    }
-    if (tooLongField) {
-      errors.push({ row: r, reason: 'FIELD_TOO_LONG', field: tooLongField });
-      continue;
-    }
+    const linkedinUrl = raw.linkedinUrl && isValidHttpUrl(raw.linkedinUrl) ? raw.linkedinUrl : null;
+    const websiteUrl = raw.websiteUrl && isValidHttpUrl(raw.websiteUrl) ? raw.websiteUrl : null;
+    const profilePhotoUrl = raw.photoUrl && isValidHttpUrl(raw.photoUrl) ? raw.photoUrl : null;
 
-    // Optional URL validation
-    if (raw.linkedinUrl && !isValidHttpUrl(raw.linkedinUrl)) {
-      errors.push({ row: r, reason: 'INVALID_URL', field: 'LinkedIn URL', value: raw.linkedinUrl });
-      continue;
-    }
-    if (raw.websiteUrl && !isValidHttpUrl(raw.websiteUrl)) {
-      errors.push({ row: r, reason: 'INVALID_URL', field: 'Website URL', value: raw.websiteUrl });
-      continue;
-    }
-    if (raw.photoUrl && !isValidHttpUrl(raw.photoUrl)) {
-      errors.push({ row: r, reason: 'INVALID_URL', field: 'Photo URL', value: raw.photoUrl });
-      continue;
-    }
-
-    // Duplicate against existing DB
     if (existingEmailsLowercased.has(email)) {
       skipped.push({ row: r, email, reason: 'ALREADY_REGISTERED' });
       continue;
     }
 
-    // Duplicate within this same upload
     if (seenInFile.has(email)) {
       skipped.push({ row: r, email, reason: 'DUPLICATE_IN_FILE' });
       continue;
@@ -227,18 +261,18 @@ export async function parseImportWorkbook(
     toInsert.push({
       row: r,
       email,
-      firstName: raw.firstName,
-      lastName: raw.lastName,
-      phone: raw.phone,
-      designation: raw.designation,
-      company: raw.company,
-      industry: raw.industry,
-      businessType: raw.businessType,
-      city: raw.city,
-      linkedinUrl: raw.linkedinUrl || null,
-      websiteUrl: raw.websiteUrl || null,
-      profilePhotoUrl: raw.photoUrl || null,
-      role: CATEGORY_TO_ROLE[categoryLabel],
+      firstName: firstName.slice(0, MAX_FIELD_LENGTH),
+      lastName: lastName.slice(0, MAX_FIELD_LENGTH),
+      phone: (raw.phone || '').slice(0, 40),
+      designation: (raw.designation || 'Member').slice(0, MAX_FIELD_LENGTH),
+      company: (raw.company || '').slice(0, MAX_FIELD_LENGTH),
+      industry: (raw.industry || 'General Business').slice(0, MAX_FIELD_LENGTH),
+      businessType: (raw.businessType || 'Business').slice(0, MAX_FIELD_LENGTH),
+      city: (raw.city || '').slice(0, MAX_FIELD_LENGTH),
+      linkedinUrl,
+      websiteUrl,
+      profilePhotoUrl,
+      role: resolveRole(raw.category || ''),
     });
   }
 

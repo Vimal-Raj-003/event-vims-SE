@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -95,7 +95,8 @@ function Combobox({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const instanceId = useRef(`cmb-${Math.random().toString(36).slice(2, 9)}`).current;
+  const reactId = useId();
+  const instanceId = `cmb-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const listboxId = `${instanceId}-listbox`;
   const optionId = (id: string) => `${instanceId}-opt-${id}`;
 

@@ -33,7 +33,7 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Get()
-  @Roles('attendee')
+  @Roles('ATTENDEE')
   getNotifications(
     @CurrentUser() user: CurrentUserData,
     @Query() query: PaginationQueryDto,
@@ -46,7 +46,7 @@ export class NotificationsController {
   }
 
   @Patch(':id/read')
-  @Roles('attendee')
+  @Roles('ATTENDEE')
   markAsRead(
     @Param('id') id: string,
     @CurrentUser() user: CurrentUserData,
@@ -55,13 +55,13 @@ export class NotificationsController {
   }
 
   @Patch('read-all')
-  @Roles('attendee')
+  @Roles('ATTENDEE')
   markAllAsRead(@CurrentUser() user: CurrentUserData) {
     return this.notificationsService.markAllAsRead(user.sub);
   }
 
   @Post('push/subscribe')
-  @Roles('attendee')
+  @Roles('ATTENDEE')
   subscribePush(
     @CurrentUser() user: CurrentUserData,
     @Body() dto: PushSubscribeDto,

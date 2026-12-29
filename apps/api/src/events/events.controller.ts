@@ -26,6 +26,7 @@ class CreateEventDto {
   @IsDateString() endAt: string;
   @IsString() @IsNotEmpty() venue: string;
   @IsOptional() @IsString() venueMapUrl?: string;
+  @IsOptional() @IsString() registrationUrl?: string;
   @IsOptional() @Type(() => Number) @IsNumber() expectedCount?: number;
   @IsOptional() @IsString() brandPrimary?: string;
   @IsOptional() @IsString() brandSecondary?: string;
@@ -38,9 +39,20 @@ class UpdateEventDto {
   @IsOptional() @IsDateString() endAt?: string;
   @IsOptional() @IsString() venue?: string;
   @IsOptional() @IsString() venueMapUrl?: string;
+  @IsOptional() @IsString() registrationUrl?: string;
   @IsOptional() @Type(() => Number) @IsNumber() expectedCount?: number;
   @IsOptional() @IsString() brandPrimary?: string;
   @IsOptional() @IsString() brandSecondary?: string;
+}
+
+class GenerateAiInviteDto {
+  @IsString() @IsNotEmpty() prompt: string;
+  @IsOptional() @IsString() eventName?: string;
+  @IsOptional() @IsString() venue?: string;
+  @IsOptional() @IsString() dateText?: string;
+  @IsOptional() @IsString() timeText?: string;
+  @IsOptional() @IsString() orgName?: string;
+  @IsOptional() @IsString() contactEmail?: string;
 }
 
 @Controller('events')
@@ -48,6 +60,12 @@ class UpdateEventDto {
 @Roles('ORGANISER')
 export class EventsController {
   constructor(private readonly eventsService: EventsService) {}
+
+  @Post('ai-invite')
+  @HttpCode(HttpStatus.OK)
+  async generateAiInvite(@Body() dto: GenerateAiInviteDto) {
+    return this.eventsService.generateAiInvite(dto);
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -78,6 +96,15 @@ export class EventsController {
     @Body() dto: UpdateEventDto,
   ) {
     return this.eventsService.update(eventId, user.organiserId!, dto);
+  }
+
+  @Post(':eventId/submit-approval')
+  @HttpCode(HttpStatus.OK)
+  async submitForApproval(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: CurrentUserData,
+  ) {
+    return this.eventsService.submitForApproval(eventId, user.organiserId!);
   }
 
   @Post(':eventId/publish')

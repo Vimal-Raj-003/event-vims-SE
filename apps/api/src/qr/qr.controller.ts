@@ -43,12 +43,12 @@ export class QrController {
       },
     });
 
-    if (!event || event.status === EventStatus.DELETED) {
-      throw new NotFoundException('QR code is invalid or has expired');
+    if (!event || event.status !== EventStatus.PUBLISHED) {
+      throw new NotFoundException('QR code is not active or has expired');
     }
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
-    const registrationUrl = `${frontendUrl}/auth/attendee/register?eventId=${event.id}&eventName=${encodeURIComponent(event.name)}`;
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3001').replace(/\/$/, '');
+    const registrationUrl = `${frontendUrl}/e/${event.slug || event.id}`;
 
     return {
       event: {
@@ -68,15 +68,15 @@ export class QrController {
   async getQrImage(@Param('shortHash') shortHash: string, @Res() res: Response) {
     const event = await this.prisma.event.findUnique({
       where: { shortHash },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, slug: true, status: true },
     });
 
-    if (!event || event.status === EventStatus.DELETED) {
-      throw new NotFoundException('Event not found');
+    if (!event || event.status !== EventStatus.PUBLISHED) {
+      throw new NotFoundException('Event QR is not available');
     }
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
-    const joinUrl = `${frontendUrl}/auth/attendee/register?eventId=${event.id}&eventName=${encodeURIComponent(event.name)}`;
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3001').replace(/\/$/, '');
+    const joinUrl = `${frontendUrl}/e/${event.slug || event.id}`;
 
     const buffer = await buildQrBuffer(joinUrl, 400);
 
@@ -91,15 +91,15 @@ export class QrController {
   async downloadQr(@Param('shortHash') shortHash: string, @Res() res: Response) {
     const event = await this.prisma.event.findUnique({
       where: { shortHash },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, slug: true, status: true },
     });
 
-    if (!event || event.status === EventStatus.DELETED) {
-      throw new NotFoundException('Event not found');
+    if (!event || event.status !== EventStatus.PUBLISHED) {
+      throw new NotFoundException('Event QR is not available');
     }
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
-    const joinUrl = `${frontendUrl}/auth/attendee/register?eventId=${event.id}&eventName=${encodeURIComponent(event.name)}`;
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3001').replace(/\/$/, '');
+    const joinUrl = `${frontendUrl}/e/${event.slug || event.id}`;
 
     /* 800px with highest error correction — print-ready */
     const buffer = await buildQrBuffer(joinUrl, 800);

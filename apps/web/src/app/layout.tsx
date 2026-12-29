@@ -4,6 +4,7 @@ import { Providers } from "@/lib/query-client";
 import { ThemeProvider } from "@/components/theme-provider";
 import { InitialSplashLoader } from "@/components/InitialSplashLoader";
 import { AmbientBackground } from "@/components/AmbientBackground";
+import { HydrationInputSync } from "@/components/HydrationInputSync";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -18,6 +19,13 @@ const fraunces = Fraunces({
   display: "swap",
   weight: ["500", "600", "700"],
 });
+
+/**
+ * Runs synchronously before first paint:
+ * 1. Applies the exact light/dark theme immediately (eliminating Light -> Dark flash on QR/link open).
+ * 2. Captures any early keystrokes typed before React finishes hydrating so inputs never feel frozen or get wiped.
+ */
+const PRE_PAINT_BOOTSTRAP_SCRIPT = `(function(){try{var s=localStorage.getItem('vims-theme');var d=s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;if(d){r.classList.add('dark');r.style.colorScheme='dark';}else{r.classList.remove('dark');r.style.colorScheme='light';}}catch(e){}try{var c={values:new Map(),activeEl:null,cleanup:null};var onIn=function(ev){var t=ev.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT')){c.values.set(t,t.value);c.activeEl=t;}};var onFocus=function(ev){var t=ev.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT')){c.activeEl=t;}};document.addEventListener('input',onIn,true);document.addEventListener('change',onIn,true);document.addEventListener('focusin',onFocus,true);c.cleanup=function(){document.removeEventListener('input',onIn,true);document.removeEventListener('change',onIn,true);document.removeEventListener('focusin',onFocus,true);};window.__vimsPreHydration=c;}catch(e){}})();`;
 
 export const metadata: Metadata = {
   title: {
@@ -88,8 +96,12 @@ export default function RootLayout({
       className={`${plusJakarta.variable} ${fraunces.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_BOOTSTRAP_SCRIPT }} />
+      </head>
       <body className="min-h-screen bg-background text-foreground font-sans antialiased">
         <ThemeProvider>
+          <HydrationInputSync />
           <AmbientBackground />
           <InitialSplashLoader />
           <Providers>{children}</Providers>

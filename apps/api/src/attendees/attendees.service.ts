@@ -190,6 +190,7 @@ export class AttendeesService {
 
     const isAttendee = user.role === 'attendee';
 
+    let excludeAttendeeId = user.sub;
     if (!isAttendee) {
       if (event.organiserId !== user.organiserId) {
         throw new ForbiddenException('You do not own this event');
@@ -197,11 +198,26 @@ export class AttendeesService {
     } else {
       const callerAttendee = await this.prisma.attendee.findUnique({
         where: { id: user.sub },
+        select: { id: true, eventId: true, email: true },
       });
-      if (!callerAttendee || callerAttendee.eventId !== eventId) {
-        throw new ForbiddenException(
-          'You can only view attendees of your own event',
-        );
+      if (!callerAttendee) {
+        throw new ForbiddenException('Attendee session invalid');
+      }
+      if (callerAttendee.eventId !== eventId) {
+        // Allow returning users to view members of their own previously attended events
+        const pastMembership = await this.prisma.attendee.findFirst({
+          where: {
+            eventId,
+            email: { equals: callerAttendee.email, mode: 'insensitive' },
+          },
+          select: { id: true },
+        });
+        if (!pastMembership) {
+          throw new ForbiddenException(
+            'You can only view attendees of events you attended',
+          );
+        }
+        excludeAttendeeId = pastMembership.id;
       }
     }
 
@@ -210,7 +226,7 @@ export class AttendeesService {
     const where: Prisma.AttendeeWhereInput = { eventId };
 
     if (isAttendee) {
-      where.id = { not: user.sub };
+      where.id = { not: excludeAttendeeId };
     }
 
     if (search) {
@@ -734,6 +750,156 @@ export class AttendeesService {
   }
 
   // ──────────────────────────────────────────────
+  // Get Attendee Multi-Event History, Previous Events & Cross-Event Connections
+  // ──────────────────────────────────────────────
+
+  async getMyHistory(attendeeId: string) {
+    const current = await this.prisma.attendee.findUnique({
+      where: { id: attendeeId },
+      select: { id: true, email: true, eventId: true },
+    });
+
+    if (!current) {
+      throw new NotFoundException('Attendee not found');
+    }
+
+    const memberships = await this.prisma.attendee.findMany({
+      where: {
+        email: { equals: current.email, mode: 'insensitive' },
+        event: { status: { not: EventStatus.DELETED } },
+      },
+      include: {
+        event: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            venue: true,
+            startAt: true,
+            endAt: true,
+            status: true,
+            _count: { select: { attendees: true } },
+          },
+        },
+      },
+      orderBy: { registeredAt: 'desc' },
+    });
+
+    const myAttendeeIds = memberships.map((m) => m.id);
+    const myIdSet = new Set(myAttendeeIds);
+    const now = Date.now();
+
+    // Fetch ALL accepted connections across EVERY event this user attended
+    const rawConnections = await this.prisma.connectionRequest.findMany({
+      where: {
+        status: ConnectionStatus.ACCEPTED,
+        OR: [
+          { senderId: { in: myAttendeeIds } },
+          { receiverId: { in: myAttendeeIds } },
+        ],
+      },
+      include: {
+        event: { select: { id: true, name: true, endAt: true } },
+        sender: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            designation: true,
+            company: true,
+            industry: true,
+            email: true,
+            phone: true,
+            city: true,
+            profilePhotoUrl: true,
+            role: true,
+          },
+        },
+        receiver: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            designation: true,
+            company: true,
+            industry: true,
+            email: true,
+            phone: true,
+            city: true,
+            profilePhotoUrl: true,
+            role: true,
+          },
+        },
+      },
+      orderBy: { respondedAt: 'desc' },
+    });
+
+    const connCountByEvent = new Map<string, number>();
+    const allConnections = rawConnections.map((c) => {
+      connCountByEvent.set(c.eventId, (connCountByEvent.get(c.eventId) ?? 0) + 1);
+      const peer = myIdSet.has(c.senderId) ? c.receiver : c.sender;
+      const isCurrentEvent = c.eventId === current.eventId;
+      return {
+        connectionId: c.id,
+        eventId: c.eventId,
+        eventName: c.event.name,
+        isCurrentEvent,
+        connectedAt: c.respondedAt ?? c.createdAt,
+        attendee: peer,
+      };
+    });
+
+    const events = memberships
+      .map((m) => {
+        const endMs = m.event.endAt.getTime();
+        const startMs = m.event.startAt.getTime();
+        const bucket: 'LIVE' | 'UPCOMING' | 'PAST' =
+          endMs < now ? 'PAST' : startMs > now ? 'UPCOMING' : 'LIVE';
+        return {
+          id: m.event.id,
+          attendeeId: m.id,
+          name: m.event.name,
+          slug: m.event.slug,
+          venue: m.event.venue,
+          startAt: m.event.startAt.toISOString(),
+          endAt: m.event.endAt.toISOString(),
+          bucket,
+          isCurrentEvent: m.event.id === current.eventId,
+          memberCount: m.event._count.attendees,
+          connectedCount: connCountByEvent.get(m.event.id) ?? 0,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isCurrentEvent !== b.isCurrentEvent) return a.isCurrentEvent ? -1 : 1;
+        const order = { LIVE: 0, UPCOMING: 1, PAST: 2 };
+        if (order[a.bucket] !== order[b.bucket]) return order[a.bucket] - order[b.bucket];
+        return new Date(b.startAt).getTime() - new Date(a.startAt).getTime();
+      });
+
+    const totalProfileViews = memberships.reduce((acc, m) => acc + (m.profileViewCount ?? 0), 0);
+    const totalCardShares = memberships.reduce((acc, m) => acc + (m.cardShareCount ?? 0), 0);
+    const totalQrScans = memberships.reduce((acc, m) => acc + (m.qrScanCount ?? 0), 0);
+    const pastEventsCount = events.filter((e) => e.bucket === 'PAST').length;
+    const liveEventsCount = events.filter((e) => e.bucket === 'LIVE').length;
+
+    return {
+      isReturningUser: events.length > 1,
+      currentEventId: current.eventId,
+      totals: {
+        totalEvents: events.length,
+        liveEvents: liveEventsCount,
+        pastEvents: pastEventsCount,
+        totalConnections: allConnections.length,
+        totalProfileViews,
+        totalCardShares,
+        totalQrScans,
+      },
+      events,
+      allConnections,
+    };
+  }
+
+  // ──────────────────────────────────────────────
   // Get Public Profile (Attendee)
   // ──────────────────────────────────────────────
 
@@ -865,13 +1031,13 @@ export class AttendeesService {
       data: {
         eventId,
         email: normalizedEmail,
-        firstName: dto.firstName,
-        lastName: '',
-        phone: '',
-        designation: '',
-        company: '',
+        firstName: dto.firstName.trim(),
+        lastName: (dto.lastName ?? '').trim(),
+        phone: (dto.phone ?? '').trim(),
+        designation: (dto.designation ?? '').trim(),
+        company: (dto.company ?? '').trim(),
         businessType: '',
-        industry: '',
+        industry: (dto.industry ?? '').trim(),
         city: '',
         profileCompleted: false,
         consentGiven: true,

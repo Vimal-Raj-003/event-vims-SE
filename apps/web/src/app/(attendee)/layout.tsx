@@ -64,17 +64,17 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
     return (
       <div className="min-h-screen ios-canvas text-[#0A1628] flex justify-center">
         <div className="relative flex min-h-screen w-full max-w-[430px] flex-col bg-[#F7F4EE] dark:bg-[#050911] sm:my-4 sm:min-h-[calc(100vh-2rem)] sm:rounded-[34px] sm:border sm:border-[#DFD7C4] dark:sm:border-[#D4B483]/25 sm:shadow-[0_24px_70px_-18px_rgba(10,22,40,0.35)] overflow-x-clip">
-          <header className="sticky top-0 z-50 border-b border-[#E6DEC8] bg-[#F7F4EE]/92 backdrop-blur-xl sm:rounded-t-[34px]">
+          <header className="sticky top-0 z-50 border-b border-[#E6DEC8] dark:border-white/10 ios-glass sm:rounded-t-[34px]">
             <div className="flex h-14 items-center justify-between px-4">
               <Link href="/" className="flex items-center gap-2.5">
                 <VimsLogo size={34} variant="onLight" />
-                <span className="text-sm font-extrabold tracking-tight text-[#0A1628]">
-                  VIMS <span className="text-[#0D9488]">Events</span>
+                <span className="text-sm font-extrabold tracking-tight text-foreground">
+                  VIMS <span className="text-[#0D9488] dark:text-[#5EEAD4]">Events</span>
                 </span>
               </Link>
               <Link
                 href="/auth/attendee/login"
-                className="rounded-xl border border-[#DFD7C4] bg-white px-3 py-1.5 text-xs font-bold text-[#0E1F3D] hover:bg-[#EFE9DC] transition-colors"
+                className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] px-3 py-1.5 text-xs font-bold text-foreground hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
               >
                 Sign in
               </Link>

@@ -30,7 +30,7 @@ function OrganiserLoginContent() {
         accessToken: string;
         refreshToken: string;
         user: { id: string; email: string; name: string; organisation: string };
-      }>("/auth/organiser/login", form, { timeout: 1500 });
+      }>("/auth/organiser/login", form, { timeout: 15000 });
       setStoredTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
       login({ id: data.user.id, email: data.user.email, name: data.user.name, role: "organiser", organisation: data.user.organisation }, data.accessToken, data.refreshToken);
       router.push("/dashboard");
@@ -173,12 +173,32 @@ function OrganiserLoginContent() {
           Sign up free
         </Link>
       </p>
-      <p className="mt-2 text-center text-xs text-muted-foreground/60">
-        Platform admin?{" "}
-        <Link href="/auth/super-admin/login" className="font-medium text-muted-foreground hover:text-foreground transition-colors">
-          Admin login
-        </Link>
-      </p>
+
+      <div className="mt-5 pt-4 border-t border-border/70">
+        <p className="text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+          All App Portals
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          <Link
+            href="/auth/attendee/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground hover:border-[#0D9488] transition-colors"
+          >
+            Attendee
+          </Link>
+          <Link
+            href="/auth/organiser/login"
+            className="rounded-xl bg-[#0E1F3D] py-2 px-2 text-center text-[11px] font-bold text-[#E6DEC8]"
+          >
+            Organiser
+          </Link>
+          <Link
+            href="/auth/super-admin/login"
+            className="rounded-xl border border-border bg-white dark:bg-[#14223A] py-2 px-2 text-center text-[11px] font-bold text-foreground hover:border-[#0D9488] transition-colors"
+          >
+            Super Admin
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

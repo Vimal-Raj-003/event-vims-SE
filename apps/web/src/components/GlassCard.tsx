@@ -2,6 +2,7 @@
 
 import { forwardRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { usePublicAppOrigin } from "@/lib/public-origin";
 import { motion, useReducedMotion } from "framer-motion";
 import { VimsLogo } from "@/components/VimsLogo";
 
@@ -109,8 +110,7 @@ export const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
     const [flipped, setFlipped] = useState(false);
     const prefersReduced = useReducedMotion();
     const style = FINISH_STYLES[finish];
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "https://se.vimsenterprise.com";
+    const origin = usePublicAppOrigin();
     const profileUrl = `${origin}/profile/${attendeeId || "member"}`;
     const fullName = `${firstName} ${lastName}`.trim() || "VIMS Member";
     const initials = `${firstName?.[0] ?? "V"}${lastName?.[0] ?? "M"}`.toUpperCase();

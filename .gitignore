@@ -35,6 +35,9 @@ apps/api/uploads/
 .pgdata/
 .tools/
 **/.ocr-venv/
+**/.venv/
+**/__pycache__/
+*.pyc
 apps/api-rust/target/
 apps/mobile/.dart_tool/
 apps/mobile/build/

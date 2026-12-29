@@ -62,9 +62,14 @@ export function InstallAppBanner({ compact = false }: InstallAppBannerProps) {
       >
         <div className="flex items-center gap-3 min-w-0">
           <VimsLogo size={36} variant="navy" className="rounded-xl shrink-0" />
-          <h3 className="text-xs font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
-            Install Mobile App
-          </h3>
+          <div className="min-w-0">
+            <h3 className="text-xs font-extrabold text-[#0A1628] dark:text-[#F5F0E6] truncate">
+              Install VIMS Events App
+            </h3>
+            <p className="text-[10px] text-muted-foreground truncate">
+              For better service &amp; faster event experience
+            </p>
+          </div>
         </div>
 
         <button

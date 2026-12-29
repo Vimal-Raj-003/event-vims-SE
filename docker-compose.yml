@@ -36,9 +36,24 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
       VAPID_SUBJECT: mailto:admin@vimsenterprise.com
       CORS_ORIGIN: https://se.vimsenterprise.com
+      OCR_SERVICE_URL: http://ocr:8001
       LOG_LEVEL: info
+    depends_on:
+      - ocr
     volumes:
       - vimsse_uploads:/app/apps/api/uploads
+    networks:
+      - vimsse_net
+
+  ocr:
+    image: vimsse-ocr:latest
+    build:
+      context: .
+      dockerfile: services/ocr/Dockerfile
+    container_name: vimsse-ocr
+    restart: unless-stopped
+    expose:
+      - "8001"
     networks:
       - vimsse_net
 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { apiClient } from "@/lib/api-client";
+import { getRealtimeSocket } from "@/lib/realtime-socket";
 import { showToast } from "@/hooks/use-toast";
 
 interface PendingRequestItem {
@@ -69,7 +70,39 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     load();
-  }, [load]);
+    if (!eventId) return;
+    const socket = getRealtimeSocket();
+    if (!socket) return;
+
+    const onAnnouncement = (payload: {
+      id?: string;
+      eventId?: string;
+      title?: string;
+      body?: string;
+      sentAt?: string;
+    }) => {
+      if (payload.eventId && payload.eventId !== eventId) return;
+      if (!payload.title) return;
+      const item: AnnouncementItem = {
+        id: payload.id || `live-${Date.now()}`,
+        title: payload.title,
+        body: payload.body ?? "",
+        sentAt: payload.sentAt || new Date().toISOString(),
+      };
+      setUpdates((prev) => [item, ...prev.filter((u) => u.id !== item.id)]);
+    };
+
+    const onConnection = () => {
+      load();
+    };
+
+    socket.on("announcement:new", onAnnouncement);
+    socket.on("connection:new", onConnection);
+    return () => {
+      socket.off("announcement:new", onAnnouncement);
+      socket.off("connection:new", onConnection);
+    };
+  }, [load, eventId]);
 
   async function respond(connectionId: string, action: "accept" | "decline") {
     if (!eventId) return;
