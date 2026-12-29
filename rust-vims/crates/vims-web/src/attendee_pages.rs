@@ -10,7 +10,8 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/scan", get(attendee_scan_page))
         .route("/connections", get(attendee_connections_page))
         .route("/directory", get(attendee_directory_page))
-        .route("/card", get(attendee_card_page))
+        .route("/profile", get(attendee_profile_page))
+        .route("/card", get(attendee_profile_page))
 }
 
 async fn event_checkin_page(Path(slug): Path<String>) -> Markup {
@@ -344,12 +345,27 @@ async fn attendee_home_page() -> Markup {
 async fn attendee_scan_page() -> Markup {
     let body = html! {
         div class="card stack" {
-            div class="space-between" {
-                h2 style="margin:0;" { "Event QR Code" }
+            div class="tabs" {
+                button type="button" id="tab-qr-scan" class="tab-btn active" onclick="switchQrTab('scan')" { "Scan QR" }
+                button type="button" id="tab-qr-code" class="tab-btn" onclick="switchQrTab('code')" { "Enter Event Code" }
             }
-            div class="row" {
-                input id="qr-slug-input" class="input" type="text" placeholder="Enter event code or slug";
-                button type="button" class="btn btn-primary" style="width:auto;padding:10px 16px;" onclick="openEventSlug()" { "Go" }
+
+            div id="qr-panel-scan" class="stack" {
+                button type="button" id="btn-open-qr" class="btn btn-primary" onclick="startLiveQrScanner()" { "⊞ Open QR Scanner" }
+                div id="qr-cam-wrap" class="stack hidden" {
+                    video id="qr-video" autoplay playsinline muted style="width:100%;border-radius:16px;background:#000;max-height:240px;object-fit:cover;" {}
+                    button type="button" class="btn btn-outline" onclick="stopLiveQrScanner()" { "Close Camera" }
+                }
+                input id="qr-img-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="decodeQrImage(this.files[0])";
+                button type="button" class="btn btn-outline" onclick="document.getElementById('qr-img-input').click()" { "⬆ Upload QR Image" }
+                div id="qr-err" class="alert-err hidden" {}
+            }
+
+            div id="qr-panel-code" class="stack hidden" {
+                div class="row" {
+                    input id="qr-slug-input" class="input" type="text" placeholder="e.g. techsummit-2026-demo";
+                    button type="button" class="btn btn-gold" style="width:auto;padding:10px 18px;" onclick="openEventSlug()" { "Go →" }
+                }
             }
         }
 
@@ -359,12 +375,13 @@ async fn attendee_scan_page() -> Markup {
                 span id="batch-badge" class="pill pill-gold hidden" { "0" }
             }
 
+            // Separate camera-only input vs library/files-only upload input
             input id="cam-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFiles(this.files)";
-            input id="up-input" type="file" accept="image/*" multiple class="hidden" onchange="handleFiles(this.files)";
+            input id="up-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple class="hidden" onchange="handleFiles(this.files)";
 
             div class="grid-2" {
                 button type="button" id="btn-cam" class="btn btn-primary" onclick="document.getElementById('cam-input').click()" { "📷 Take Photo" }
-                button type="button" id="btn-up" class="btn btn-outline" onclick="document.getElementById('up-input').click()" { "⬆ Upload" }
+                button type="button" id="btn-up" class="btn btn-outline" onclick="document.getElementById('up-input').click()" { "🖼 Upload from Library" }
             }
 
             div id="scan-err" class="alert-err hidden" {}
@@ -372,7 +389,7 @@ async fn attendee_scan_page() -> Markup {
 
             div id="bulk-actions" class="grid-2 hidden" {
                 button type="button" class="btn btn-teal" onclick="downloadExcel()" { "Export Excel" }
-                button type="button" class="btn btn-gold" onclick="saveAllPhone()" { "Save All" }
+                button type="button" class="btn btn-gold" onclick="saveAllPhone()" { "Save All Contacts" }
             }
 
             div id="cards-list" class="stack" {}
@@ -393,6 +410,95 @@ async fn attendee_scan_page() -> Markup {
     let script = r#"
 let activeCards = [];
 let savedHistory = [];
+let qrStream = null;
+let qrTimer = null;
+
+function switchQrTab(mode) {
+  document.getElementById('tab-qr-scan').classList.toggle('active', mode === 'scan');
+  document.getElementById('tab-qr-code').classList.toggle('active', mode === 'code');
+  document.getElementById('qr-panel-scan').classList.toggle('hidden', mode !== 'scan');
+  document.getElementById('qr-panel-code').classList.toggle('hidden', mode !== 'code');
+  if (mode !== 'scan') stopLiveQrScanner();
+}
+
+function handleDecodedQr(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return false;
+  stopLiveQrScanner();
+  const m = txt.match(/\/e\/([^/?#]+)/);
+  if (m && m[1]) {
+    location.href = '/e/' + encodeURIComponent(m[1]);
+    return true;
+  }
+  if (/^https?:\/\//i.test(txt)) {
+    location.href = txt;
+    return true;
+  }
+  location.href = '/e/' + encodeURIComponent(txt);
+  return true;
+}
+
+async function startLiveQrScanner() {
+  const errEl = document.getElementById('qr-err');
+  errEl.classList.add('hidden');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    errEl.textContent = 'Live camera needs HTTPS on mobile — use Upload QR Image or Enter Event Code.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const video = document.getElementById('qr-video');
+    video.srcObject = qrStream;
+    document.getElementById('qr-cam-wrap').classList.remove('hidden');
+    if ('BarcodeDetector' in window) {
+      const detector = new BarcodeDetector({ formats: ['qr_code'] });
+      qrTimer = setInterval(async () => {
+        try {
+          const codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) handleDecodedQr(codes[0].rawValue);
+        } catch {}
+      }, 450);
+    } else {
+      errEl.textContent = 'Camera open — if auto-detect is unsupported in this browser, use Upload QR Image or Enter Event Code.';
+      errEl.classList.remove('hidden');
+    }
+  } catch (e) {
+    errEl.textContent = 'Camera permission denied or unavailable — use Upload QR Image or Enter Event Code.';
+    errEl.classList.remove('hidden');
+  }
+}
+
+function stopLiveQrScanner() {
+  if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+  if (qrStream) { qrStream.getTracks().forEach(t => t.stop()); qrStream = null; }
+  const w = document.getElementById('qr-cam-wrap');
+  if (w) w.classList.add('hidden');
+}
+
+async function decodeQrImage(file) {
+  if (!file) return;
+  const errEl = document.getElementById('qr-err');
+  errEl.classList.add('hidden');
+  try {
+    if ('BarcodeDetector' in window) {
+      const bmp = await createImageBitmap(file);
+      const detector = new BarcodeDetector({ formats: ['qr_code'] });
+      const codes = await detector.detect(bmp);
+      if (codes && codes.length && codes[0].rawValue) {
+        handleDecodedQr(codes[0].rawValue);
+        return;
+      }
+    }
+    errEl.textContent = 'Could not read QR from this image — try clearer lighting or Enter Event Code.';
+    errEl.classList.remove('hidden');
+  } catch {
+    errEl.textContent = 'Could not decode QR image — try Enter Event Code.';
+    errEl.classList.remove('hidden');
+  } finally {
+    document.getElementById('qr-img-input').value = '';
+  }
+}
 
 function openEventSlug() {
   const v = document.getElementById('qr-slug-input').value.trim();
@@ -556,7 +662,13 @@ function buildVcfClient(list) {
     const n = (c.name || '').trim(), co = (c.company || '').trim();
     const fn = (n && co && n.toLowerCase() !== co.toLowerCase()) ? `${n} (${co})` : (n || co || 'Contact');
     const tels = (c.phone || '').split(/[\/,;]+/).map(x => x.trim()).filter(Boolean).map(p => 'TEL;TYPE=CELL,VOICE:' + p);
-    return ['BEGIN:VCARD','VERSION:3.0','N:;' + fn + ';;;','FN:' + fn, ...tels, 'END:VCARD'].join('\r\n');
+    const lines = ['BEGIN:VCARD','VERSION:3.0','N:;' + fn + ';;;','FN:' + fn];
+    if (co) lines.push('ORG:' + co);
+    lines.push(...tels);
+    if ((c.email || '').trim()) lines.push('EMAIL;TYPE=WORK:' + c.email.trim());
+    if ((c.address || '').trim()) lines.push('ADR;TYPE=WORK:;;' + c.address.trim() + ';;;;');
+    lines.push('END:VCARD');
+    return lines.join('\r\n');
   }).join('\r\n');
 }
 
@@ -627,7 +739,10 @@ function toggleHistory() {
 async fn attendee_connections_page() -> Markup {
     let body = html! {
         div class="card stack" {
-            h2 style="margin:0;" { "My People" }
+            div {
+                h2 style="margin:0;" { "Connected People" }
+                p class="muted" style="margin:2px 0 0;" { "People you have connected with & incoming requests" }
+            }
             div class="tabs" style="grid-template-columns:1fr 1fr 1fr;" {
                 button type="button" class="tab-btn active" onclick="filterConns('all',this)" { "All" }
                 button type="button" class="tab-btn" onclick="filterConns('live',this)" { "Live Event" }
@@ -664,7 +779,7 @@ function filterConns(mode, btn) {
 function renderConns() {
   const list = allConns.filter(c => currentFilter === 'all' || (currentFilter === 'live' ? c.isLiveEvent : !c.isLiveEvent));
   const el = document.getElementById('conns-list');
-  if (!list.length) { el.innerHTML = '<p class="muted">No people in this view yet.</p>'; return; }
+  if (!list.length) { el.innerHTML = '<p class="muted">No connected people in this view yet.</p>'; return; }
   el.innerHTML = list.map(c => `
     <div class="list-row">
       <div>
@@ -718,19 +833,19 @@ async function loadConns() {
 loadConns();
 "#;
 
-    page_shell("My People", PortalShell::Attendee("connections"), body, script)
+    page_shell("Connected", PortalShell::Attendee("connections"), body, script)
 }
 
 async fn attendee_directory_page() -> Markup {
     let body = html! {
         div class="card stack" {
-            h2 style="margin:0;" { "My Event Groups" }
-            div id="groups-list" class="stack" { "Loading your events…" }
-        }
-        div id="members-card" class="card stack hidden" {
-            h3 id="members-title" { "Event Members" }
+            div {
+                h2 style="margin:0;" { "People to Connect" }
+                p class="muted" style="margin:2px 0 0;" { "Business members you can connect with across your events" }
+            }
+            div id="groups-list" class="row" style="flex-wrap:wrap;" { "Loading your events…" }
             input id="member-search" class="input" placeholder="Search name, company, or industry…" oninput="loadMembers(activeEventId)";
-            div id="members-list" class="stack" {}
+            div id="members-list" class="stack" { "Loading members…" }
         }
     };
 
@@ -740,29 +855,33 @@ let activeEventId = null;
   if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
   const hist = await vimsApi('/attendees/me/history');
   const events = hist.events || [];
-  document.getElementById('groups-list').innerHTML = events.map(e => `
-    <div class="list-row">
-      <div>
-        <b>${e.name}</b> <span class="pill ${e.isLive?'pill-live':'pill-gold'}">${e.isLive?'LIVE':'PAST'}</span>
-        <div class="muted">${e.venue} · ${e.memberCount} members</div>
-      </div>
-      <button class="btn btn-primary" style="width:auto;padding:7px 12px;font-size:11px;" onclick="selectEvent('${e.eventId}','${e.name.replace(/'/g,'')}')">Members</button>
-    </div>
+  document.getElementById('groups-list').innerHTML = events.map((e, i) => `
+    <button type="button" class="btn ${i===0?'btn-primary':'btn-outline'}" style="width:auto;padding:7px 12px;font-size:11px;border-radius:999px;" onclick="selectEvent('${e.eventId}',this)">
+      ${e.name}${e.isLive ? ' · LIVE' : ''}
+    </button>
   `).join('');
-  if (events.length) selectEvent(events[0].eventId, events[0].name);
+  if (events.length) {
+    activeEventId = events[0].eventId;
+    loadMembers(activeEventId);
+  }
 })();
 
-async function selectEvent(eventId, name) {
+function selectEvent(eventId, btn) {
   activeEventId = eventId;
-  document.getElementById('members-card').classList.remove('hidden');
-  document.getElementById('members-title').textContent = name + ' · Members';
+  document.querySelectorAll('#groups-list button').forEach(b => {
+    b.classList.remove('btn-primary');
+    b.classList.add('btn-outline');
+  });
+  if (btn) { btn.classList.remove('btn-outline'); btn.classList.add('btn-primary'); }
   loadMembers(eventId);
 }
 
 async function loadMembers(eventId) {
+  if (!eventId) return;
   const q = document.getElementById('member-search').value.trim();
   const res = await vimsApi('/events/' + eventId + '/attendees?q=' + encodeURIComponent(q));
-  document.getElementById('members-list').innerHTML = (res.data || []).map(m => `
+  const list = (res.data || []).filter(m => m.connectionStatus !== 'ACCEPTED');
+  document.getElementById('members-list').innerHTML = list.map(m => `
     <div class="list-row">
       <div>
         <b>${m.fullName}</b>
@@ -771,11 +890,11 @@ async function loadMembers(eventId) {
       </div>
       <div>
         ${m.connectionStatus === 'NONE'
-          ? `<button class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" onclick="connectMember('${m.id}')">Connect</button>`
-          : `<span class="pill pill-gold">${m.connectionStatus}</span>`}
+          ? `<button class="btn btn-teal" style="width:auto;padding:7px 12px;font-size:11px;" onclick="connectMember('${m.id}')">Connect</button>`
+          : `<span class="pill pill-warn">${m.connectionStatus}</span>`}
       </div>
     </div>
-  `).join('') || '<p class="muted">No members found.</p>';
+  `).join('') || '<p class="muted">You have already connected with everyone in this event!</p>';
 }
 
 async function connectMember(receiverId) {
@@ -785,34 +904,190 @@ async function connectMember(receiverId) {
 }
 "#;
 
-    page_shell("Groups", PortalShell::Attendee("directory"), body, script)
+    page_shell("People to Connect", PortalShell::Attendee("directory"), body, script)
 }
 
-async fn attendee_card_page() -> Markup {
+async fn attendee_profile_page() -> Markup {
     let body = html! {
-        div class="hero-card stack" {
-            span class="pill pill-gold" { "DIGITAL BUSINESS CARD" }
-            h2 id="card-name" style="font-size:22px;margin:0;" { "Loading…" }
-            div id="card-role" class="muted" style="color:#E2E8F0;" {}
-            div id="card-contact" class="muted" style="color:#CBD5E1;" {}
-            div class="qr-box" style="margin-top:8px;" {
-                img id="card-qr" alt="Attendee QR" src="/api/v1/qr/svg?data=https://vims.events";
-                small style="color:#0E1F3D;font-weight:800;" { "Scan to Connect" }
+        div class="stack" {
+            div class="space-between" style="padding:0 2px;" {
+                h2 style="margin:0;font-size:17px;" { "My Business Card" }
+                span class="flip-hint" { "Tap card to flip ↻" }
+            }
+
+            div class="flip-scene" onclick="toggleCardFlip()" role="button" tabindex="0" aria-label="Flip business card" {
+                div id="business-flip-card" class="flip-card" {
+                    // FRONT SIDE: Clean Business Card (NO QR)
+                    div class="flip-face flip-front" {
+                        div class="space-between" {
+                            div class="row" {
+                                img src="/assets/logo.png" alt="VIMS Events" style="width:28px;height:28px;border-radius:8px;object-fit:contain;";
+                                span style="font-size:11px;font-weight:800;letter-spacing:.08em;color:#D4B483;" { "VIMS BUSINESS CARD" }
+                            }
+                            span id="card-industry" class="pill pill-live" { "" }
+                        }
+
+                        div style="margin:14px 0 10px;" {
+                            h2 id="card-name" style="font-size:22px;margin:0;color:#FFFFFF;" { "Loading…" }
+                            div id="card-role" style="font-size:13px;color:#E2E8F0;margin-top:3px;font-weight:600;" {}
+                        }
+
+                        div style="border-top:1px solid rgba(212,180,131,.24);padding-top:10px;display:flex;flex-direction:column;gap:4px;" {
+                            div id="card-phone" style="font-size:12px;color:#CBD5E1;" {}
+                            div id="card-email" style="font-size:12px;color:#CBD5E1;" {}
+                            div class="space-between" style="margin-top:2px;" {
+                                span id="card-city" style="font-size:11.5px;color:#9FB0C9;" {}
+                                span class="flip-hint" { "Flip for QR ↻" }
+                            }
+                        }
+                    }
+
+                    // BACK SIDE: Scannable QR Code Only
+                    div class="flip-face flip-back" {
+                        div class="qr-box" style="padding:10px;border-radius:16px;" {
+                            img id="card-qr" alt="Attendee QR" src="/api/v1/qr/svg?data=https://vims.events" style="width:144px;height:144px;";
+                        }
+                        div {
+                            b id="card-back-name" style="font-size:14px;color:#FFFFFF;" { "" }
+                            div style="font-size:11px;color:#D4B483;font-weight:700;margin-top:2px;" { "Scan to Connect · Tap to flip back ↻" }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SETTINGS ENTRY INSIDE PROFILE ONLY
+        div class="card stack" {
+            button type="button" class="btn btn-outline space-between" style="padding:12px 14px;" onclick="toggleSettingsPanel()" {
+                span { "⚙ Settings" }
+                span id="settings-chevron" style="color:var(--muted);" { "▾" }
+            }
+
+            div id="settings-panel" class="stack hidden" style="padding-top:6px;" {
+                // Theme toggle inside Settings
+                div class="settings-row" {
+                    div {
+                        b style="font-size:13px;" { "Appearance" }
+                        div id="theme-mode-label" class="muted" { "Dark Mode" }
+                    }
+                    button type="button" class="btn btn-outline" style="width:auto;padding:7px 12px;font-size:11px;" onclick="vimsToggleTheme()" { "Switch Theme" }
+                }
+
+                // Edit Business Details inside Settings
+                div class="stack" style="padding:12px;border-radius:16px;background:var(--surface-soft);border:1px solid var(--border);" {
+                    b style="font-size:13px;" { "Edit Business Details" }
+                    div class="grid-2" {
+                        div class="field" { label { "First Name" } input id="set-fname" class="input" placeholder="e.g. Priya"; }
+                        div class="field" { label { "Last Name" } input id="set-lname" class="input" placeholder="e.g. Sharma"; }
+                    }
+                    div class="grid-2" {
+                        div class="field" { label { "Company" } input id="set-company" class="input" placeholder="e.g. Acme Tech"; }
+                        div class="field" { label { "Designation" } input id="set-desig" class="input" placeholder="e.g. Founder"; }
+                    }
+                    div class="grid-2" {
+                        div class="field" { label { "Phone" } input id="set-phone" class="input" placeholder="e.g. +91 98765 43210"; }
+                        div class="field" { label { "City" } input id="set-city" class="input" placeholder="e.g. Chennai"; }
+                    }
+                    div class="field" { label { "Industry" } input id="set-industry" class="input" placeholder="e.g. Software"; }
+                    button type="button" class="btn btn-teal" onclick="saveProfileSettings()" { "Save Business Details" }
+                }
+
+                // Extra tools inside Settings
+                div class="grid-2" {
+                    button type="button" class="btn btn-outline" onclick="exportSavedExcel()" { "Export Cards Excel" }
+                    button type="button" class="btn btn-danger" onclick="logoutAttendee()" { "Sign Out" }
+                }
             }
         }
     };
 
     let script = r#"
-(async function loadCard() {
-  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
-  const me = await vimsApi('/attendees/me');
-  document.getElementById('card-name').textContent = (me.firstName + ' ' + me.lastName).trim();
+function toggleCardFlip() {
+  document.getElementById('business-flip-card').classList.toggle('flipped');
+}
+
+function toggleSettingsPanel() {
+  const p = document.getElementById('settings-panel');
+  const open = p.classList.toggle('hidden');
+  document.getElementById('settings-chevron').textContent = open ? '▾' : '▴';
+}
+
+function renderCardFromMe(me) {
+  const full = ((me.firstName || '') + ' ' + (me.lastName || '')).trim() || 'Attendee';
+  document.getElementById('card-name').textContent = full;
+  document.getElementById('card-back-name').textContent = full + (me.company ? ' · ' + me.company : '');
   document.getElementById('card-role').textContent = [me.designation, me.company].filter(Boolean).join(' · ');
-  document.getElementById('card-contact').textContent = [me.phone, me.email, me.city].filter(Boolean).join(' · ');
+  document.getElementById('card-industry').textContent = me.industry || 'Business';
+  document.getElementById('card-phone').textContent = me.phone ? ('📞 ' + me.phone) : '';
+  document.getElementById('card-email').textContent = me.email ? ('✉ ' + me.email) : '';
+  document.getElementById('card-city').textContent = me.city ? ('📍 ' + me.city) : '';
   const qrUrl = location.origin + '/e/' + encodeURIComponent(me.event.slug);
   document.getElementById('card-qr').src = '/api/v1/qr/svg?data=' + encodeURIComponent(qrUrl);
+
+  document.getElementById('set-fname').value = me.firstName || '';
+  document.getElementById('set-lname').value = me.lastName || '';
+  document.getElementById('set-company').value = me.company || '';
+  document.getElementById('set-desig').value = me.designation || '';
+  document.getElementById('set-phone').value = me.phone || '';
+  document.getElementById('set-city').value = me.city || '';
+  document.getElementById('set-industry').value = me.industry || '';
+}
+
+async function saveProfileSettings() {
+  try {
+    await vimsApi('/attendees/me', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        firstName: document.getElementById('set-fname').value.trim() || undefined,
+        lastName: document.getElementById('set-lname').value.trim() || undefined,
+        company: document.getElementById('set-company').value.trim() || undefined,
+        designation: document.getElementById('set-desig').value.trim() || undefined,
+        phone: document.getElementById('set-phone').value.trim() || undefined,
+        city: document.getElementById('set-city').value.trim() || undefined,
+        industry: document.getElementById('set-industry').value.trim() || undefined,
+      }),
+    });
+    const fresh = await vimsApi('/attendees/me');
+    renderCardFromMe(fresh);
+    vimsToast('Profile updated!');
+  } catch (e) { vimsToast(e.message); }
+}
+
+async function exportSavedExcel() {
+  try {
+    const res = await fetch('/api/v1/attendees/me/contacts/export', {
+      headers: { Authorization: 'Bearer ' + vimsToken() },
+    });
+    if (!res.ok) throw new Error('Export failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'vims-visiting-cards.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    vimsToast('Excel downloaded!');
+  } catch (e) { vimsToast(e.message); }
+}
+
+function logoutAttendee() {
+  localStorage.removeItem('vims_rust_token');
+  localStorage.removeItem('vims_rust_role');
+  localStorage.removeItem('vims_rust_user');
+  location.href = '/e/techsummit-2026-demo';
+}
+
+(async function loadProfile() {
+  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  const lbl = document.getElementById('theme-mode-label');
+  if (lbl) lbl.textContent = document.documentElement.classList.contains('dark') ? 'Dark Mode' : 'Light Mode';
+  try {
+    const me = await vimsApi('/attendees/me');
+    renderCardFromMe(me);
+  } catch {
+    location.href = '/e/techsummit-2026-demo';
+  }
 })();
 "#;
 
-    page_shell("My Card", PortalShell::Attendee("card"), body, script)
+    page_shell("Profile", PortalShell::Attendee("profile"), body, script)
 }
