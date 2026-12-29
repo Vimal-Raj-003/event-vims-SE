@@ -35,12 +35,12 @@ PREFERRED_VISION_MODELS = (
 )
 
 PREFERRED_TEXT_MODELS = (
-    "gemma4:e2b",
-    "gemma3:4b",
     "gemma3:1b",
-    "qwen2.5vl:3b",
     "qwen2.5:1.5b",
     "qwen2.5:3b",
+    "gemma4:e2b",
+    "gemma3:4b",
+    "qwen2.5vl:3b",
 )
 
 
@@ -124,10 +124,9 @@ def call_ollama_structured(
     if image_b64:
         user_msg["images"] = [image_b64]
 
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "stream": False,
-        "think": False,
         "format": RawModelCardOutput.model_json_schema(),
         "keep_alive": "5m",
         "options": {
@@ -140,6 +139,8 @@ def call_ollama_structured(
             user_msg,
         ],
     }
+    if any(k in model.lower() for k in ("gemma4", "qwen3", "deepseek-r1", "qwq")):
+        payload["think"] = False
     raw_body = json.dumps(payload).encode("utf-8")
 
     try:

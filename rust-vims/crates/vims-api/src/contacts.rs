@@ -1,0 +1,644 @@
+use axum::{
+    extract::{Form, Multipart, Path, State},
+    http::{header, StatusCode},
+    response::IntoResponse,
+    routing::{delete, get, patch, post},
+    Json, Router,
+};
+use base64::Engine;
+use chrono::Utc;
+use rust_xlsxwriter::{Color, Format, Workbook};
+use serde::Deserialize;
+use sqlx::Row;
+
+use crate::{
+    auth::AuthUser,
+    error::{AppError, AppResult},
+    state::AppState,
+};
+use vims_shared::{
+    build_vcard_bundle, detect_image_mime, format_display_phones, generate_id, validate_emails,
+    ScanCardResponse, ScannedCardFields, ScannedCardItem, VCardEntry,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/ocr/scan-card", post(scan_visiting_card))
+        .route("/attendees/me/contacts", get(list_contacts).post(create_contact))
+        .route("/attendees/me/contacts/export", get(export_contacts_excel))
+        .route("/attendees/me/contacts/vcard", get(export_contacts_vcard))
+        .route("/attendees/me/contacts/{id}", patch(update_contact).delete(delete_contact))
+        .route("/vcard-bundle", post(serve_vcard_bundle))
+}
+
+async fn scan_visiting_card(
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> AppResult<Json<serde_json::Value>> {
+    let mut img_bytes: Option<Vec<u8>> = None;
+    let mut file_name = "card.jpg".to_string();
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Invalid multipart upload: {e}")))?
+    {
+        if field.name() == Some("image") || img_bytes.is_none() {
+            if let Some(name) = field.file_name() {
+                file_name = name.to_string();
+            }
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| AppError::BadRequest(format!("Failed reading upload: {e}")))?;
+            if !data.is_empty() {
+                img_bytes = Some(data.to_vec());
+                break;
+            }
+        }
+    }
+
+    let bytes = img_bytes.ok_or_else(|| AppError::BadRequest("Visiting card image is required".into()))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err(AppError::BadRequest("Image must be 8 MB or smaller".into()));
+    }
+    let mime = detect_image_mime(&bytes)
+        .ok_or_else(|| AppError::BadRequest("Only genuine JPEG, PNG, or WebP images are supported".into()))?;
+
+    // Primary Method 1: Gemini 2.5 Flash Multi-Card Structured JSON (4-7s, 0% local RAM) if GEMINI_API_KEY is configured
+    if let Some(api_key) = state.config.gemini_api_key.as_deref() {
+        if let Ok(gemini_res) = call_gemini_multi_card(&state.http, api_key, &bytes, mime).await {
+            if !gemini_res.cards.is_empty() {
+                return Ok(Json(serde_json::to_value(gemini_res).unwrap_or_default()));
+            }
+        }
+    }
+
+    // Automatic Free Offline Backup: FastAPI RapidOCR sidecar on :8001
+    let part = reqwest::multipart::Part::bytes(bytes)
+        .file_name(file_name)
+        .mime_str(mime)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let form = reqwest::multipart::Form::new().part("image", part);
+
+    let url = format!("{}/scan-card", state.config.ocr_service_url);
+    let resp = state
+        .http
+        .post(&url)
+        .multipart(form)
+        .timeout(std::time::Duration::from_secs(110))
+        .send()
+        .await
+        .map_err(|e| AppError::Internal(format!("OCR sidecar unreachable: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Err(AppError::Internal(format!("OCR sidecar returned HTTP {}", resp.status())));
+    }
+
+    let json_val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Internal(format!("Invalid OCR response JSON: {e}")))?;
+
+    Ok(Json(json_val))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiRawCard {
+    #[serde(default)]
+    person_name: String,
+    #[serde(default)]
+    business_name: String,
+    #[serde(default)]
+    phones: Vec<String>,
+    #[serde(default)]
+    emails: Vec<String>,
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    designation: String,
+    #[serde(default)]
+    website: String,
+    #[serde(default)]
+    verification_note: String,
+}
+
+#[derive(Deserialize)]
+struct GeminiBatchPayload {
+    #[serde(default)]
+    cards: Vec<GeminiRawCard>,
+}
+
+async fn call_gemini_multi_card(
+    http: &reqwest::Client,
+    api_key: &str,
+    bytes: &[u8],
+    mime: &str,
+) -> Result<ScanCardResponse, String> {
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let endpoint = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    );
+    let prompt = "Extract EVERY visible visiting/business card from this photo into JSON: \
+        {\"cards\":[{\"personName\":\"\",\"businessName\":\"\",\"phones\":[],\"emails\":[],\"address\":\"\",\"designation\":\"\",\"website\":\"\",\"verificationNote\":\"\"}]}. \
+        Rules: Never invent missing data (use empty string). Read stylized/logo company names (join brand and legal name with ' / ' if both appear). \
+        Never put job titles (CEO, Founder, Director, Manager) in personName. Preserve ALL phone numbers and emails. \
+        If no person name is printed, leave personName empty and put company in businessName.";
+
+    let body = serde_json::json!({
+        "contents": [{
+            "parts": [
+                { "inlineData": { "mimeType": mime, "data": b64 } },
+                { "text": prompt }
+            ]
+        }],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "temperature": 0.0
+        }
+    });
+
+    let res = http
+        .post(&endpoint)
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(45))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !res.status().is_success() {
+        return Err(format!("Gemini HTTP {}", res.status()));
+    }
+
+    let root: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+    let text = root
+        .pointer("/candidates/0/content/parts/0/text")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "Empty Gemini response".to_string())?;
+
+    let parsed: GeminiBatchPayload = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut items = Vec::new();
+    for raw in parsed.cards {
+        let joined_phones = format_display_phones(&raw.phones.join(" / "));
+        let phone_str = if joined_phones == "-" { String::new() } else { joined_phones };
+        let phone_vec: Vec<String> = if phone_str.is_empty() {
+            vec![]
+        } else {
+            phone_str.split(" / ").map(|s| s.to_string()).collect()
+        };
+        let joined_emails = validate_emails(&raw.emails.join(" / "));
+        let email_str = if joined_emails == "-" { String::new() } else { joined_emails };
+
+        let mut parts = raw.person_name.trim().splitn(2, ' ');
+        let first_name = parts.next().unwrap_or("").trim().to_string();
+        let last_name = parts.next().unwrap_or("").trim().to_string();
+        let company = raw.business_name.trim().to_string();
+        let address = raw.address.trim().to_string();
+
+        if first_name.is_empty() && company.is_empty() && phone_str.is_empty() && email_str.is_empty() {
+            continue;
+        }
+
+        items.push(ScannedCardItem {
+            source: "gemini-2.5-flash".into(),
+            confidence: 97,
+            quality_score: 97,
+            crop_preview: String::new(),
+            fields: ScannedCardFields {
+                first_name,
+                last_name,
+                email: email_str,
+                phone: phone_str,
+                phones: phone_vec,
+                designation: raw.designation.trim().to_string(),
+                company,
+                industry: "Other".into(),
+                city: address.split(',').next_back().unwrap_or("").trim().to_string(),
+                address,
+                website_url: raw.website.trim().to_string(),
+                verification_note: raw.verification_note.trim().to_string(),
+            },
+            raw_text: String::new(),
+        });
+    }
+
+    let primary = items
+        .first()
+        .map(|c| c.fields.clone())
+        .unwrap_or(ScannedCardFields {
+            first_name: String::new(),
+            last_name: String::new(),
+            email: String::new(),
+            phone: String::new(),
+            phones: vec![],
+            designation: String::new(),
+            company: String::new(),
+            industry: String::new(),
+            city: String::new(),
+            address: String::new(),
+            website_url: String::new(),
+            verification_note: String::new(),
+        });
+
+    Ok(ScanCardResponse {
+        source: "gemini-2.5-flash".into(),
+        confidence: 97,
+        quality_score: 97,
+        card_count: items.len(),
+        is_blurry: false,
+        fields: primary,
+        cards: items,
+        raw_text: String::new(),
+    })
+}
+
+async fn list_contacts(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<serde_json::Value>> {
+    user.require_role("attendee")?;
+    let rows = sqlx::query(
+        "SELECT id, full_name, designation, company, phone, email, city, industry, website_url, notes, source, created_at
+         FROM saved_contacts WHERE attendee_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(&user.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    let data: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.get::<String, _>("id"),
+                "fullName": r.get::<String, _>("full_name"),
+                "designation": r.get::<String, _>("designation"),
+                "company": r.get::<String, _>("company"),
+                "phone": r.get::<String, _>("phone"),
+                "email": r.get::<String, _>("email"),
+                "city": r.get::<String, _>("city"),
+                "industry": r.get::<String, _>("industry"),
+                "websiteUrl": r.get::<Option<String>, _>("website_url"),
+                "notes": r.get::<Option<String>, _>("notes"),
+                "source": r.get::<String, _>("source"),
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({ "data": data, "total": data.len() })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveContactReq {
+    full_name: Option<String>,
+    designation: Option<String>,
+    company: Option<String>,
+    phone: Option<String>,
+    email: Option<String>,
+    city: Option<String>,
+    industry: Option<String>,
+    website_url: Option<String>,
+    notes: Option<String>,
+    source: Option<String>,
+}
+
+async fn create_contact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<SaveContactReq>,
+) -> AppResult<Json<serde_json::Value>> {
+    user.require_role("attendee")?;
+    let event_id = user
+        .event_id
+        .clone()
+        .ok_or_else(|| AppError::BadRequest("Missing eventId in token".into()))?;
+    let id = generate_id("sc_");
+    let company = req.company.unwrap_or_default().trim().to_string();
+    let full_name = req
+        .full_name
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let resolved_name = if full_name.is_empty() {
+        if company.is_empty() { "Contact".into() } else { company.clone() }
+    } else {
+        full_name
+    };
+
+    sqlx::query(
+        "INSERT INTO saved_contacts (
+            id, attendee_id, event_id, full_name, designation, company, phone, email, city,
+            industry, website_url, notes, source, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())",
+    )
+    .bind(&id)
+    .bind(&user.sub)
+    .bind(&event_id)
+    .bind(&resolved_name)
+    .bind(req.designation.unwrap_or_default().trim())
+    .bind(&company)
+    .bind(req.phone.unwrap_or_default().trim())
+    .bind(req.email.unwrap_or_default().trim())
+    .bind(req.city.unwrap_or_default().trim())
+    .bind(req.industry.unwrap_or_default().trim())
+    .bind(req.website_url.and_then(|s| if s.trim().is_empty() { None } else { Some(s.trim().to_string()) }))
+    .bind(req.notes.and_then(|s| if s.trim().is_empty() { None } else { Some(s.trim().to_string()) }))
+    .bind(req.source.unwrap_or_else(|| "ocr".into()))
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(serde_json::json!({ "id": id, "fullName": resolved_name })))
+}
+
+async fn update_contact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<SaveContactReq>,
+) -> AppResult<Json<serde_json::Value>> {
+    user.require_role("attendee")?;
+    sqlx::query(
+        "UPDATE saved_contacts SET
+            full_name = COALESCE($1, full_name),
+            designation = COALESCE($2, designation),
+            company = COALESCE($3, company),
+            phone = COALESCE($4, phone),
+            email = COALESCE($5, email),
+            city = COALESCE($6, city),
+            website_url = COALESCE($7, website_url),
+            notes = COALESCE($8, notes),
+            updated_at = NOW()
+         WHERE id = $9 AND attendee_id = $10",
+    )
+    .bind(req.full_name)
+    .bind(req.designation)
+    .bind(req.company)
+    .bind(req.phone)
+    .bind(req.email)
+    .bind(req.city)
+    .bind(req.website_url)
+    .bind(req.notes)
+    .bind(&id)
+    .bind(&user.sub)
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(serde_json::json!({ "id": id, "updated": true })))
+}
+
+async fn delete_contact(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<serde_json::Value>> {
+    user.require_role("attendee")?;
+    sqlx::query("DELETE FROM saved_contacts WHERE id = $1 AND attendee_id = $2")
+        .bind(&id)
+        .bind(&user.sub)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
+struct ExportContactRow {
+    full_name: String,
+    company: String,
+    phone: String,
+    email: String,
+    city: String,
+    designation: String,
+    website_url: Option<String>,
+    notes: Option<String>,
+}
+
+/// Native Rust 2-Sheet `.xlsx` Export matching VIMS Business Cards + Read Me workbook!
+async fn export_contacts_excel(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<impl IntoResponse> {
+    user.require_role("attendee")?;
+    let rows = sqlx::query(
+        "SELECT full_name, company, phone, email, city, designation, website_url, notes
+         FROM saved_contacts WHERE attendee_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(&user.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    let records: Vec<ExportContactRow> = rows
+        .into_iter()
+        .map(|r| ExportContactRow {
+            full_name: r.get("full_name"),
+            company: r.get("company"),
+            phone: r.get("phone"),
+            email: r.get("email"),
+            city: r.get("city"),
+            designation: r.get("designation"),
+            website_url: r.get("website_url"),
+            notes: r.get("notes"),
+        })
+        .collect();
+
+    let buf = tokio::task::spawn_blocking(move || build_two_sheet_excel(&records))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+        .map_err(|e| AppError::Internal(format!("Excel generation failed: {e}")))?;
+
+    let filename = format!("vims-visiting-cards-{}.xlsx", Utc::now().format("%Y-%m-%d"));
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        buf,
+    ))
+}
+
+fn build_two_sheet_excel(records: &[ExportContactRow]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+    let mut wb = Workbook::new();
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_font_color(Color::White)
+        .set_background_color(Color::RGB(0x26364A));
+
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Business Cards")?;
+    sheet.set_freeze_panes(1, 0)?;
+
+    let headers = [
+        ("Name", 26.0),
+        ("Contact", 32.0),
+        ("Company Name", 34.0),
+        ("Email", 34.0),
+        ("Address", 46.0),
+        ("Notes / Verification", 44.0),
+    ];
+    for (col, (title, width)) in headers.iter().enumerate() {
+        sheet.write_string_with_format(0, col as u16, *title, &header_fmt)?;
+        sheet.set_column_width(col as u16, *width)?;
+    }
+
+    for (idx, c) in records.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        let raw_name = c.full_name.trim();
+        let raw_company = c.company.trim();
+        let is_company_only = raw_name.is_empty()
+            || (!raw_company.is_empty() && raw_name.eq_ignore_ascii_case(raw_company));
+
+        let display_name = if !raw_name.is_empty() {
+            raw_name
+        } else if !raw_company.is_empty() {
+            raw_company
+        } else {
+            "-"
+        };
+        let display_company = if raw_company.is_empty() { "-" } else { raw_company };
+        let display_contact = format_display_phones(&c.phone);
+        let display_email = if c.email.trim().is_empty() { "-" } else { c.email.trim() };
+
+        let raw_notes = c.notes.as_deref().unwrap_or("").trim();
+        let (addr_part, verify_part) = match raw_notes.split_once(" | Verify: ") {
+            Some((a, v)) => (a.trim(), v.trim()),
+            None => (raw_notes, ""),
+        };
+        let display_address = if !addr_part.is_empty() {
+            addr_part
+        } else if !c.city.trim().is_empty() {
+            c.city.trim()
+        } else {
+            "-"
+        };
+
+        let mut note_parts = Vec::new();
+        if is_company_only && !raw_company.is_empty() {
+            note_parts.push("Name field uses the company name because no person's name is printed.".to_string());
+        }
+        if raw_company.is_empty() {
+            note_parts.push("Company name is not clearly printed on the card.".to_string());
+        }
+        if !c.designation.trim().is_empty() {
+            note_parts.push(c.designation.trim().to_string());
+        }
+        if let Some(web) = &c.website_url {
+            if !web.trim().is_empty() {
+                note_parts.push(format!("Website: {}", web.trim()));
+            }
+        }
+        if !verify_part.is_empty() {
+            note_parts.push(verify_part.to_string());
+        }
+        let display_notes = if note_parts.is_empty() {
+            "-".to_string()
+        } else {
+            note_parts.join("; ")
+        };
+
+        sheet.write_string(row, 0, display_name)?;
+        sheet.write_string(row, 1, &display_contact)?;
+        sheet.write_string(row, 2, display_company)?;
+        sheet.write_string(row, 3, display_email)?;
+        sheet.write_string(row, 4, display_address)?;
+        sheet.write_string(row, 5, &display_notes)?;
+    }
+
+    if !records.is_empty() {
+        sheet.autofilter(0, 0, records.len() as u32, 5)?;
+    }
+
+    let readme = wb.add_worksheet();
+    readme.set_name("Read Me")?;
+    readme.set_column_width(0, 84.0)?;
+    readme.write_string_with_format(0, 0, "Extraction notes", &header_fmt)?;
+    readme.write_string(
+        2,
+        0,
+        &format!("{} business cards exported from VIMS Events (Rust Engine).", records.len()),
+    )?;
+    readme.write_string(
+        3,
+        0,
+        "A hyphen (-) means the detail is not available or is not printed/readable on the card.",
+    )?;
+    readme.write_string(
+        4,
+        0,
+        "For cards without an individual's name, the company name is used in the Name column so the contact can still be saved.",
+    )?;
+    readme.write_string(
+        5,
+        0,
+        "Please verify all contact details against the original cards before contacting anyone.",
+    )?;
+
+    wb.save_to_buffer()
+}
+
+async fn export_contacts_vcard(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<impl IntoResponse> {
+    user.require_role("attendee")?;
+    let rows = sqlx::query(
+        "SELECT full_name, company, phone FROM saved_contacts WHERE attendee_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(&user.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    let entries: Vec<VCardEntry> = rows
+        .into_iter()
+        .map(|r| VCardEntry {
+            name: r.get("full_name"),
+            company: r.get("company"),
+            phone: r.get("phone"),
+        })
+        .collect();
+
+    let vcf = build_vcard_bundle(&entries);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/vcard; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "inline; filename=\"vims-contacts.vcf\"".to_string(),
+            ),
+        ],
+        vcf,
+    ))
+}
+
+#[derive(Deserialize)]
+struct VCardForm {
+    vcf: String,
+    filename: Option<String>,
+    mode: Option<String>,
+}
+
+async fn serve_vcard_bundle(Form(form): Form<VCardForm>) -> impl IntoResponse {
+    let fname = form
+        .filename
+        .unwrap_or_else(|| "vims-contacts.vcf".into())
+        .replace(['"', '/', '\\'], "");
+    let disp = if form.mode.as_deref() == Some("attachment") {
+        format!("attachment; filename=\"{fname}\"")
+    } else {
+        format!("inline; filename=\"{fname}\"")
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/vcard; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
+        ],
+        form.vcf,
+    )
+}

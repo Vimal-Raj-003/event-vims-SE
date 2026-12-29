@@ -39,5 +39,6 @@ apps/api/uploads/
 **/__pycache__/
 *.pyc
 apps/api-rust/target/
+rust-vims/target/
 apps/mobile/.dart_tool/
 apps/mobile/build/

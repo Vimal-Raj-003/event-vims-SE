@@ -1,0 +1,29 @@
+[package]
+name = "vims-api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vims-shared = { path = "../vims-shared" }
+vims-web = { path = "../vims-web" }
+axum.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+hmac.workspace = true
+bcrypt.workspace = true
+reqwest.workspace = true
+rust_xlsxwriter.workspace = true
+qrcode.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dotenvy.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true

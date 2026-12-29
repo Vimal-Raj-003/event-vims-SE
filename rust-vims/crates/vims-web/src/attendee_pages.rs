@@ -1,0 +1,818 @@
+use axum::{extract::Path, routing::get, Router};
+use maud::{html, Markup};
+
+use crate::layout::{page_shell, PortalShell};
+
+pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    Router::new()
+        .route("/e/{slug}", get(event_checkin_page))
+        .route("/home", get(attendee_home_page))
+        .route("/scan", get(attendee_scan_page))
+        .route("/connections", get(attendee_connections_page))
+        .route("/directory", get(attendee_directory_page))
+        .route("/card", get(attendee_card_page))
+}
+
+async fn event_checkin_page(Path(slug): Path<String>) -> Markup {
+    let body = html! {
+        div id="event-hero" class="hero-card" {
+            span class="pill pill-live" { "LIVE EVENT CHECK-IN" }
+            h2 id="ev-name" style="margin-top:8px;font-size:20px;" { "Loading event…" }
+            p id="ev-meta" class="muted" style="color:#CBD5E1;margin:4px 0 0;" { "" }
+        }
+
+        div id="step-identify" class="card stack" {
+            h3 { "Enter Email or Mobile Number" }
+            div class="field" {
+                label { "Email or Mobile" }
+                input id="ident-input" class="input" type="text" placeholder="e.g. attendee@test.com or 9876500001";
+            }
+            button type="button" class="btn btn-gold" onclick="checkRegistration()" { "Continue →" }
+            div id="checkin-err" class="alert-err hidden" {}
+        }
+
+        div id="step-otp" class="card stack hidden" {
+            h3 { "Verify OTP" }
+            p id="otp-hint" class="muted" style="margin:0;" {}
+            div class="field" {
+                label { "6-Digit OTP" }
+                input id="otp-input" class="input" type="text" inputmode="numeric" placeholder="Enter OTP";
+            }
+            button type="button" class="btn btn-teal" onclick="verifyOtp()" { "Verify & Continue →" }
+        }
+
+        div id="step-business-connect" class="card stack hidden" {
+            h3 { "Business Details & Connect" }
+            p class="muted" style="margin:0;" { "You're already registered for this event! Fill your business details and choose who to connect with." }
+            div class="grid-2" {
+                div class="field" { label { "Company" } input id="bc-company" class="input" placeholder="e.g. Acme Tech"; }
+                div class="field" { label { "Designation" } input id="bc-desig" class="input" placeholder="e.g. Founder"; }
+            }
+            div class="grid-2" {
+                div class="field" { label { "Industry" } input id="bc-industry" class="input" placeholder="e.g. Software"; }
+                div class="field" { label { "City" } input id="bc-city" class="input" placeholder="e.g. Chennai"; }
+            }
+            label class="row" style="font-size:12px;font-weight:700;" {
+                input id="bc-connect-all" type="checkbox" checked onchange="toggleCategoryBox('bc')";
+                span { "Connect with all business members in this event (Default)" }
+            }
+            div id="bc-cat-wrap" class="field hidden" {
+                label { "Want to specify a category? Select Industry / Category" }
+                select id="bc-category" class="input" {
+                    option value="" { "Select specific category…" }
+                    option value="Software" { "Software & IT" }
+                    option value="Manufacturing" { "Manufacturing" }
+                    option value="Finance" { "Finance & Fintech" }
+                    option value="Healthcare" { "Healthcare" }
+                    option value="Real Estate" { "Real Estate" }
+                    option value="Consulting" { "Consulting" }
+                    option value="Retail" { "Retail & E-Commerce" }
+                    option value="Education" { "Education" }
+                    option value="Marketing" { "Marketing & Media" }
+                    option value="Startup" { "Startups & Founders" }
+                }
+            }
+            button type="button" class="btn btn-gold" onclick="submitBusinessConnect()" { "Connect & Enter Event →" }
+        }
+
+        div id="step-walkin" class="card stack hidden" {
+            h3 { "Event Registration & Business Details" }
+            p class="muted" style="margin:0;" { "New to this event? Register, add your business details & connect with event members." }
+            div class="grid-2" {
+                div class="field" { label { "First Name" } input id="wi-fname" class="input" placeholder="e.g. Priya"; }
+                div class="field" { label { "Last Name" } input id="wi-lname" class="input" placeholder="e.g. Sharma"; }
+            }
+            div class="grid-2" {
+                div class="field" { label { "Email" } input id="wi-email" class="input" type="email" placeholder="e.g. priya@acme.com"; }
+                div class="field" { label { "Phone" } input id="wi-phone" class="input" type="tel" placeholder="e.g. 9876543210"; }
+            }
+            div class="grid-2" {
+                div class="field" { label { "Company" } input id="wi-company" class="input" placeholder="e.g. Acme Tech"; }
+                div class="field" { label { "Designation" } input id="wi-desig" class="input" placeholder="e.g. Founder"; }
+            }
+            div class="grid-2" {
+                div class="field" { label { "Industry" } input id="wi-industry" class="input" placeholder="e.g. Software"; }
+                div class="field" { label { "City" } input id="wi-city" class="input" placeholder="e.g. Chennai"; }
+            }
+            label class="row" style="font-size:12px;font-weight:700;" {
+                input id="wi-connect-all" type="checkbox" checked onchange="toggleCategoryBox('wi')";
+                span { "Connect with all business members in this event (Default)" }
+            }
+            div id="wi-cat-wrap" class="field hidden" {
+                label { "Want to specify a category? Select Industry / Category" }
+                select id="wi-category" class="input" {
+                    option value="" { "Select specific category…" }
+                    option value="Software" { "Software & IT" }
+                    option value="Manufacturing" { "Manufacturing" }
+                    option value="Finance" { "Finance & Fintech" }
+                    option value="Healthcare" { "Healthcare" }
+                    option value="Real Estate" { "Real Estate" }
+                    option value="Consulting" { "Consulting" }
+                    option value="Retail" { "Retail & E-Commerce" }
+                    option value="Education" { "Education" }
+                    option value="Marketing" { "Marketing & Media" }
+                    option value="Startup" { "Startups & Founders" }
+                }
+            }
+            button type="button" class="btn btn-gold" onclick="submitWalkIn()" { "Register, Connect & Enter Home →" }
+        }
+    };
+
+    let script = format!(
+        r#"
+const EVENT_SLUG = {slug_json};
+(async function loadEvent() {{
+  try {{
+    const ev = await vimsApi('/public/events/' + encodeURIComponent(EVENT_SLUG));
+    document.getElementById('ev-name').textContent = ev.name;
+    document.getElementById('ev-meta').textContent = ev.venue + ' · ' + ev.attendeeCount + ' attendees';
+  }} catch (e) {{
+    document.getElementById('ev-name').textContent = 'Event Check-In';
+    document.getElementById('ev-meta').textContent = e.message;
+  }}
+}})();
+
+async function checkRegistration() {{
+  const ident = document.getElementById('ident-input').value.trim();
+  const errEl = document.getElementById('checkin-err');
+  errEl.classList.add('hidden');
+  if (!ident) return vimsToast('Enter email or mobile');
+  try {{
+    const res = await vimsApi('/auth/attendee/check', {{
+      method: 'POST',
+      body: JSON.stringify({{ eventSlug: EVENT_SLUG, identifier: ident }}),
+    }});
+    if (res.registered) {{
+      const otpRes = await vimsApi('/auth/attendee/send-otp', {{
+        method: 'POST',
+        body: JSON.stringify({{ eventSlug: EVENT_SLUG, identifier: ident }}),
+      }});
+      document.getElementById('step-identify').classList.add('hidden');
+      document.getElementById('step-otp').classList.remove('hidden');
+      document.getElementById('otp-input').value = otpRes.devOtp || '';
+      document.getElementById('otp-hint').textContent = 'OTP sent to ' + otpRes.email + ' (auto-filled for quick test)';
+    }} else {{
+      document.getElementById('step-identify').classList.add('hidden');
+      document.getElementById('step-walkin').classList.remove('hidden');
+      if (ident.includes('@')) document.getElementById('wi-email').value = ident;
+      else document.getElementById('wi-phone').value = ident;
+    }}
+  }} catch (e) {{
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  }}
+}}
+
+function toggleCategoryBox(prefix) {{
+  const checked = document.getElementById(prefix + '-connect-all').checked;
+  document.getElementById(prefix + '-cat-wrap').classList.toggle('hidden', checked);
+}}
+
+async function verifyOtp() {{
+  const ident = document.getElementById('ident-input').value.trim();
+  const otp = document.getElementById('otp-input').value.trim();
+  try {{
+    const res = await vimsApi('/auth/attendee/verify-otp', {{
+      method: 'POST',
+      body: JSON.stringify({{ eventSlug: EVENT_SLUG, identifier: ident, otp }}),
+    }});
+    vimsSetSession(res.accessToken, res.user, 'attendee');
+    if (res.needsOnboarding) {{
+      document.getElementById('step-otp').classList.add('hidden');
+      document.getElementById('step-business-connect').classList.remove('hidden');
+      vimsToast('OTP verified — complete business details to connect!');
+      return;
+    }}
+    vimsToast('Welcome!');
+    location.href = '/home';
+  }} catch (e) {{
+    vimsToast(e.message);
+  }}
+}}
+
+async function submitBusinessConnect() {{
+  const connectAll = document.getElementById('bc-connect-all').checked;
+  const connectCategory = connectAll ? null : (document.getElementById('bc-category').value || null);
+  try {{
+    await vimsApi('/attendees/me', {{
+      method: 'PATCH',
+      body: JSON.stringify({{
+        company: document.getElementById('bc-company').value.trim() || undefined,
+        designation: document.getElementById('bc-desig').value.trim() || undefined,
+        industry: document.getElementById('bc-industry').value.trim() || undefined,
+        city: document.getElementById('bc-city').value.trim() || undefined,
+        connectAll,
+        connectCategory,
+      }}),
+    }});
+    vimsToast('Connected! Welcome!');
+    location.href = '/home';
+  }} catch (e) {{
+    vimsToast(e.message);
+  }}
+}}
+
+async function submitWalkIn() {{
+  const connectAll = document.getElementById('wi-connect-all').checked;
+  const connectCategory = connectAll ? null : (document.getElementById('wi-category').value || null);
+  try {{
+    const res = await vimsApi('/auth/attendee/walkin', {{
+      method: 'POST',
+      body: JSON.stringify({{
+        eventSlug: EVENT_SLUG,
+        firstName: document.getElementById('wi-fname').value.trim(),
+        lastName: document.getElementById('wi-lname').value.trim(),
+        email: document.getElementById('wi-email').value.trim(),
+        phone: document.getElementById('wi-phone').value.trim(),
+        company: document.getElementById('wi-company').value.trim(),
+        designation: document.getElementById('wi-desig').value.trim(),
+        industry: document.getElementById('wi-industry').value.trim(),
+        city: document.getElementById('wi-city').value.trim(),
+        connectAll,
+        connectCategory,
+      }}),
+    }});
+    vimsSetSession(res.accessToken, res.user, 'attendee');
+    vimsToast('Registered & Connected! Welcome!');
+    location.href = '/home';
+  }} catch (e) {{
+    vimsToast(e.message);
+  }}
+}}
+"#,
+        slug_json = format!("\"{}\"", slug.replace('"', ""))
+    );
+
+    page_shell("Event Check-In", PortalShell::Public, body, &script)
+}
+
+async fn attendee_home_page() -> Markup {
+    let body = html! {
+        div id="home-hero" class="hero-card" {
+            div class="space-between" {
+                span class="pill pill-live" { "● LIVE EVENT" }
+                span id="badge-events" class="pill pill-gold" { "1 Event" }
+            }
+            h2 id="welcome-title" style="margin-top:10px;font-size:20px;" { "Welcome" }
+            p id="live-event-line" class="muted" style="color:#CBD5E1;margin:4px 0 0;" { "Loading live event…" }
+        }
+
+        div class="grid-3" {
+            div class="stat-box" { div id="st-events" class="num" { "0" } div class="lbl" { "Events" } }
+            div class="stat-box" { div id="st-conns" class="num" { "0" } div class="lbl" { "People" } }
+            div class="stat-box" { div id="st-views" class="num" { "0" } div class="lbl" { "Views" } }
+        }
+
+        div class="card" {
+            div class="space-between" {
+                h3 style="margin:0;" { "Live Event Updates" }
+                span class="pill pill-live" { "WS LIVE" }
+            }
+            div id="alerts-list" class="muted" style="margin-top:8px;" { "No announcements yet." }
+        }
+
+        div id="past-events-card" class="card hidden" {
+            h3 { "Previous Events" }
+            div id="past-events-list" {}
+        }
+
+        div class="card" {
+            div class="space-between" {
+                h3 style="margin:0;" { "Recent Connections" }
+                a href="/connections" class="muted" style="text-decoration:none;font-weight:700;" { "View All →" }
+            }
+            div id="recent-conns" class="muted" style="margin-top:8px;" { "No connections yet." }
+        }
+    };
+
+    let script = r#"
+(async function initHome() {
+  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  try {
+    const [me, hist] = await Promise.all([
+      vimsApi('/attendees/me'),
+      vimsApi('/attendees/me/history'),
+    ]);
+    document.getElementById('welcome-title').textContent = 'Welcome, ' + (me.firstName || 'Attendee');
+    document.getElementById('live-event-line').textContent = me.event.name + ' · ' + me.event.venue;
+    document.getElementById('st-events').textContent = hist.lifetimeStats.totalEvents;
+    document.getElementById('st-conns').textContent = hist.lifetimeStats.totalConnections;
+    document.getElementById('st-views').textContent = hist.lifetimeStats.totalProfileViews;
+    document.getElementById('badge-events').textContent = hist.lifetimeStats.totalEvents + ' Events Attended';
+
+    const alerts = hist.liveAnnouncements || [];
+    const alertsEl = document.getElementById('alerts-list');
+    if (alerts.length) {
+      alertsEl.innerHTML = alerts.map(a =>
+        '<div class="list-row"><div><b>' + a.title + '</b><div class="muted">' + a.body + '</div></div></div>'
+      ).join('');
+    }
+
+    const past = (hist.events || []).filter(e => !e.isLive);
+    if (past.length) {
+      document.getElementById('past-events-card').classList.remove('hidden');
+      document.getElementById('past-events-list').innerHTML = past.map(e =>
+        '<div class="list-row"><div><b>' + e.name + '</b><div class="muted">' + e.venue + ' · ' + e.memberCount + ' members</div></div><a class="pill pill-gold" style="text-decoration:none;" href="/directory">Open</a></div>'
+      ).join('');
+    }
+
+    const conns = (hist.connections || []).slice(0, 5);
+    if (conns.length) {
+      document.getElementById('recent-conns').innerHTML = conns.map(c =>
+        '<div class="list-row"><div><b>' + c.fullName + '</b><div class="muted">' + c.company + ' · ' + c.eventName + '</div></div><a href="/connections" class="pill pill-live" style="text-decoration:none;">Chat</a></div>'
+      ).join('');
+    }
+
+    vimsConnectWs((msg) => {
+      if (msg.type === 'announcement') {
+        vimsToast('🔔 ' + msg.title + ': ' + msg.body);
+        alertsEl.insertAdjacentHTML('afterbegin',
+          '<div class="list-row"><div><b>' + msg.title + '</b><div class="muted">' + msg.body + '</div></div></div>'
+        );
+      }
+    });
+  } catch (e) {
+    vimsToast('Session expired — please check in');
+    location.href = '/e/techsummit-2026-demo';
+  }
+})();
+"#;
+
+    page_shell("Home", PortalShell::Attendee("home"), body, script)
+}
+
+async fn attendee_scan_page() -> Markup {
+    let body = html! {
+        div class="card stack" {
+            div class="space-between" {
+                h2 style="margin:0;" { "Event QR Code" }
+            }
+            div class="row" {
+                input id="qr-slug-input" class="input" type="text" placeholder="Enter event code or slug";
+                button type="button" class="btn btn-primary" style="width:auto;padding:10px 16px;" onclick="openEventSlug()" { "Go" }
+            }
+        }
+
+        div class="card stack" {
+            div class="space-between" {
+                h2 style="margin:0;" { "Visiting Cards" }
+                span id="batch-badge" class="pill pill-gold hidden" { "0" }
+            }
+
+            input id="cam-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFiles(this.files)";
+            input id="up-input" type="file" accept="image/*" multiple class="hidden" onchange="handleFiles(this.files)";
+
+            div class="grid-2" {
+                button type="button" id="btn-cam" class="btn btn-primary" onclick="document.getElementById('cam-input').click()" { "📷 Take Photo" }
+                button type="button" id="btn-up" class="btn btn-outline" onclick="document.getElementById('up-input').click()" { "⬆ Upload" }
+            }
+
+            div id="scan-err" class="alert-err hidden" {}
+            div id="scan-progress" class="muted hidden" style="font-weight:700;" {}
+
+            div id="bulk-actions" class="grid-2 hidden" {
+                button type="button" class="btn btn-teal" onclick="downloadExcel()" { "Export Excel" }
+                button type="button" class="btn btn-gold" onclick="saveAllPhone()" { "Save All" }
+            }
+
+            div id="cards-list" class="stack" {}
+
+            div id="history-wrap" class="hidden" style="border-top:1px solid var(--border);padding-top:12px;" {
+                div class="space-between" {
+                    button type="button" class="btn btn-outline" style="width:auto;padding:6px 10px;font-size:11px;" onclick="toggleHistory()" id="history-toggle" { "Previously Saved (0)" }
+                    div class="row" {
+                        button type="button" class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" onclick="downloadExcel()" { "Excel" }
+                        button type="button" class="btn btn-gold" style="width:auto;padding:6px 10px;font-size:11px;" onclick="saveHistoryPhone()" { "Save All" }
+                    }
+                }
+                div id="history-list" class="stack hidden" style="margin-top:8px;" {}
+            }
+        }
+    };
+
+    let script = r#"
+let activeCards = [];
+let savedHistory = [];
+
+function openEventSlug() {
+  const v = document.getElementById('qr-slug-input').value.trim();
+  if (v) location.href = '/e/' + encodeURIComponent(v);
+}
+
+async function compressImg(file) {
+  if (file.size < 450 * 1024 && file.type === 'image/jpeg') return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const maxDim = 2400;
+    const s = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * s));
+    c.height = Math.max(1, Math.round(img.naturalHeight * s));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+    return blob ? new File([blob], 'card.jpg', { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+  finally { URL.revokeObjectURL(url); }
+}
+
+function norm10(p) {
+  const d = (p || '').split('/')[0].replace(/\D/g, '');
+  return d.length >= 10 ? d.slice(-10) : d;
+}
+
+function renderActiveCards() {
+  const list = document.getElementById('cards-list');
+  const badge = document.getElementById('batch-badge');
+  const bulk = document.getElementById('bulk-actions');
+  badge.textContent = activeCards.length;
+  badge.classList.toggle('hidden', activeCards.length === 0);
+  bulk.classList.toggle('hidden', activeCards.length === 0);
+
+  list.innerHTML = activeCards.map((c, idx) => `
+    <div class="card" style="padding:12px;">
+      ${c.preview ? `<img src="${c.preview}" style="width:100%;max-height:130px;object-fit:contain;border-radius:12px;margin-bottom:8px;background:#0002;">` : ''}
+      <div class="grid-2">
+        <div class="field"><label>Name</label><input class="input" value="${esc(c.name)}" onchange="editCard(${idx},'name',this.value)" placeholder="e.g. Priya Sharma"></div>
+        <div class="field"><label>Company Name</label><input class="input" value="${esc(c.company)}" onchange="editCard(${idx},'company',this.value)" placeholder="e.g. Acme Tech"></div>
+      </div>
+      <div class="field"><label>Contact</label><input class="input" type="tel" value="${esc(c.phone)}" onchange="editCard(${idx},'phone',this.value)" placeholder="e.g. +91 98765 43210"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" value="${esc(c.email)}" onchange="editCard(${idx},'email',this.value)" placeholder="e.g. priya@acmetech.com"></div>
+      <div class="field"><label>Address</label><input class="input" value="${esc(c.address)}" onchange="editCard(${idx},'address',this.value)" placeholder="e.g. 12 Anna Salai, Chennai"></div>
+      <div class="grid-2" style="margin-top:4px;">
+        <button type="button" class="btn btn-danger" onclick="removeActive(${idx})">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveOnePhone(${idx})">Save</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+}
+
+async function editCard(idx, key, val) {
+  const c = activeCards[idx];
+  if (!c) return;
+  c[key] = val;
+  if (c.dbId && vimsToken()) {
+    await vimsApi('/attendees/me/contacts/' + c.dbId, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        fullName: c.name || c.company,
+        company: c.company,
+        phone: c.phone,
+        email: c.email,
+        city: (c.address || '').split(',').pop().trim(),
+        notes: c.address,
+      }),
+    }).catch(() => {});
+  }
+}
+
+async function removeActive(idx) {
+  const c = activeCards[idx];
+  activeCards.splice(idx, 1);
+  renderActiveCards();
+  if (c && c.dbId && vimsToken()) {
+    await vimsApi('/attendees/me/contacts/' + c.dbId, { method: 'DELETE' }).catch(() => {});
+  }
+}
+
+async function handleFiles(fileList) {
+  const files = Array.from(fileList || []).slice(0, 50);
+  if (!files.length) return;
+  const errEl = document.getElementById('scan-err');
+  const prog = document.getElementById('scan-progress');
+  errEl.classList.add('hidden');
+  prog.classList.remove('hidden');
+
+  for (let i = 0; i < files.length; i++) {
+    prog.textContent = `Scanning photo ${i + 1} / ${files.length}…`;
+    try {
+      const comp = await compressImg(files[i]);
+      const fd = new FormData();
+      fd.append('image', comp);
+      const data = await vimsApi('/ocr/scan-card', { method: 'POST', body: fd });
+      const rawCards = (Array.isArray(data.cards) && data.cards.length) ? data.cards : (data.fields ? [{ fields: data.fields, cropPreview: data.cropPreview }] : []);
+      if (!rawCards.length) {
+        errEl.textContent = 'No readable card text detected — try clearer lighting.';
+        errEl.classList.remove('hidden');
+        continue;
+      }
+      for (const entry of rawCards) {
+        const f = entry.fields || {};
+        const name = ((f.firstName || '') + ' ' + (f.lastName || '')).trim();
+        const company = (f.company || '').trim();
+        const phone = (Array.isArray(f.phones) && f.phones.length > 1) ? f.phones.join(' / ') : (f.phone || '').trim();
+        const email = (f.email || '').trim();
+        const address = (f.address || f.city || '').trim();
+        if (!name && !company && !phone && !email) continue;
+
+        const existing = activeCards.find(x => (email && x.email.toLowerCase() === email.toLowerCase()) || (norm10(phone).length === 10 && norm10(x.phone) === norm10(phone)));
+        if (existing) {
+          existing.name = existing.name || name;
+          existing.company = existing.company || company;
+          existing.phone = existing.phone || phone;
+          existing.email = existing.email || email;
+          if (address.length > existing.address.length) existing.address = address;
+          if (existing.dbId && vimsToken()) {
+            await vimsApi('/attendees/me/contacts/' + existing.dbId, {
+              method: 'PATCH',
+              body: JSON.stringify({ fullName: existing.name || existing.company, company: existing.company, phone: existing.phone, email: existing.email, notes: existing.address }),
+            }).catch(() => {});
+          }
+          continue;
+        }
+
+        let dbId = null;
+        if (vimsToken()) {
+          const saved = await vimsApi('/attendees/me/contacts', {
+            method: 'POST',
+            body: JSON.stringify({ fullName: name || company, company, phone, email, city: address.split(',').pop().trim(), notes: address, source: 'ocr' }),
+          }).catch(() => null);
+          if (saved && saved.id) dbId = saved.id;
+        }
+        activeCards.unshift({ dbId, preview: entry.cropPreview || '', name, company, phone, email, address });
+      }
+      renderActiveCards();
+    } catch (e) {
+      errEl.textContent = e.message || 'Scan failed — please retry.';
+      errEl.classList.remove('hidden');
+    }
+  }
+  prog.classList.add('hidden');
+  document.getElementById('cam-input').value = '';
+  document.getElementById('up-input').value = '';
+}
+
+function buildVcfClient(list) {
+  return list.map(c => {
+    const n = (c.name || '').trim(), co = (c.company || '').trim();
+    const fn = (n && co && n.toLowerCase() !== co.toLowerCase()) ? `${n} (${co})` : (n || co || 'Contact');
+    const tels = (c.phone || '').split(/[\/,;]+/).map(x => x.trim()).filter(Boolean).map(p => 'TEL;TYPE=CELL,VOICE:' + p);
+    return ['BEGIN:VCARD','VERSION:3.0','N:;' + fn + ';;;','FN:' + fn, ...tels, 'END:VCARD'].join('\r\n');
+  }).join('\r\n');
+}
+
+function postVcf(list, fname) {
+  if (!list.length) return vimsToast('No contacts to save');
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = '/api/v1/vcard-bundle';
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  [['vcf', buildVcfClient(list)], ['filename', fname], ['mode', ios ? 'inline' : 'attachment']].forEach(([k, v]) => {
+    const inp = document.createElement('input');
+    inp.type = 'hidden'; inp.name = k; inp.value = v;
+    form.appendChild(inp);
+  });
+  document.body.appendChild(form);
+  form.submit();
+  setTimeout(() => form.remove(), 1200);
+}
+
+function saveOnePhone(idx) { postVcf([activeCards[idx]], 'contact.vcf'); }
+function saveAllPhone() { postVcf(activeCards, 'vims-all-contacts.vcf'); }
+function saveHistoryPhone() { postVcf(savedHistory, 'vims-saved-contacts.vcf'); }
+
+async function downloadExcel() {
+  if (!vimsToken()) return vimsToast('Please check in first to export Excel');
+  try {
+    const res = await fetch('/api/v1/attendees/me/contacts/export', {
+      headers: { Authorization: 'Bearer ' + vimsToken() },
+    });
+    if (!res.ok) throw new Error('Export failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vims-visiting-cards.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    vimsToast('Excel downloaded!');
+  } catch (e) { vimsToast(e.message); }
+}
+
+function toggleHistory() {
+  document.getElementById('history-list').classList.toggle('hidden');
+}
+
+(async function loadSaved() {
+  if (!vimsToken()) return;
+  try {
+    const res = await vimsApi('/attendees/me/contacts');
+    savedHistory = (res.data || []).map(c => ({
+      dbId: c.id, name: c.fullName || '', company: c.company || '',
+      phone: c.phone || '', email: c.email || '', address: c.notes || c.city || ''
+    }));
+    if (savedHistory.length) {
+      document.getElementById('history-wrap').classList.remove('hidden');
+      document.getElementById('history-toggle').textContent = `Previously Saved (${savedHistory.length})`;
+      document.getElementById('history-list').innerHTML = savedHistory.map(h =>
+        `<div class="list-row"><div><b>${esc(h.name || h.company)}</b><div class="muted">${esc([h.company, h.phone, h.email].filter(Boolean).join(' · '))}</div></div></div>`
+      ).join('');
+    }
+  } catch {}
+})();
+"#;
+
+    page_shell("Scan & Cards", PortalShell::Attendee("scan"), body, script)
+}
+
+async fn attendee_connections_page() -> Markup {
+    let body = html! {
+        div class="card stack" {
+            h2 style="margin:0;" { "My People" }
+            div class="tabs" style="grid-template-columns:1fr 1fr 1fr;" {
+                button type="button" class="tab-btn active" onclick="filterConns('all',this)" { "All" }
+                button type="button" class="tab-btn" onclick="filterConns('live',this)" { "Live Event" }
+                button type="button" class="tab-btn" onclick="filterConns('past',this)" { "Past Events" }
+            }
+            div id="conns-list" class="stack" { "Loading connections…" }
+        }
+
+        div id="chat-drawer" class="card stack hidden" {
+            div class="space-between" {
+                h3 id="chat-peer-name" style="margin:0;" { "Chat" }
+                button type="button" class="btn btn-outline" style="width:auto;padding:5px 10px;font-size:11px;" onclick="document.getElementById('chat-drawer').classList.add('hidden')" { "Close" }
+            }
+            div id="chat-msgs" class="stack" style="max-height:240px;overflow-y:auto;" {}
+            div class="row" {
+                input id="chat-input" class="input" placeholder="Type a message…";
+                button type="button" class="btn btn-teal" style="width:auto;padding:10px 14px;" onclick="sendChat()" { "Send" }
+            }
+        }
+    };
+
+    let script = r#"
+let allConns = [];
+let currentFilter = 'all';
+let activePeerId = null;
+
+function filterConns(mode, btn) {
+  currentFilter = mode;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderConns();
+}
+
+function renderConns() {
+  const list = allConns.filter(c => currentFilter === 'all' || (currentFilter === 'live' ? c.isLiveEvent : !c.isLiveEvent));
+  const el = document.getElementById('conns-list');
+  if (!list.length) { el.innerHTML = '<p class="muted">No people in this view yet.</p>'; return; }
+  el.innerHTML = list.map(c => `
+    <div class="list-row">
+      <div>
+        <b>${c.fullName}</b> <span class="pill ${c.status === 'ACCEPTED' ? 'pill-live' : 'pill-warn'}">${c.status}</span>
+        <div class="muted">${c.designation} · ${c.company}</div>
+        <div class="muted">${c.eventName}${c.phone ? ' · ' + c.phone : ''}</div>
+      </div>
+      <div>
+        ${c.status === 'PENDING' && c.isIncoming
+          ? `<button class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" onclick="respond('${c.id}','accept')">Accept</button>`
+          : c.status === 'ACCEPTED'
+            ? `<button class="btn btn-primary" style="width:auto;padding:6px 10px;font-size:11px;" onclick="openChat('${c.peerId}','${c.fullName.replace(/'/g,'')}')">Chat</button>`
+            : ''
+        }
+      </div>
+    </div>
+  `).join('');
+}
+
+async function respond(id, action) {
+  await vimsApi('/connections/' + id + '/respond', { method: 'PATCH', body: JSON.stringify({ action }) });
+  vimsToast('Connection updated!');
+  loadConns();
+}
+
+async function openChat(peerId, name) {
+  activePeerId = peerId;
+  document.getElementById('chat-peer-name').textContent = 'Chat · ' + name;
+  document.getElementById('chat-drawer').classList.remove('hidden');
+  const res = await vimsApi('/chat/' + peerId + '/messages');
+  document.getElementById('chat-msgs').innerHTML = (res.messages || []).map(m =>
+    `<div style="align-self:${m.isMe?'flex-end':'flex-start'};background:${m.isMe?'#0D9488':'var(--surface-soft)'};color:${m.isMe?'#fff':'var(--text)'};padding:8px 12px;border-radius:12px;font-size:12px;max-width:80%;">${m.body}</div>`
+  ).join('') || '<p class="muted">Say hello!</p>';
+}
+
+async function sendChat() {
+  const inp = document.getElementById('chat-input');
+  const body = inp.value.trim();
+  if (!body || !activePeerId) return;
+  await vimsApi('/chat/' + activePeerId + '/messages', { method: 'POST', body: JSON.stringify({ body }) });
+  inp.value = '';
+  openChat(activePeerId, document.getElementById('chat-peer-name').textContent.replace('Chat · ', ''));
+}
+
+async function loadConns() {
+  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  const res = await vimsApi('/connections');
+  allConns = res.data || [];
+  renderConns();
+}
+loadConns();
+"#;
+
+    page_shell("My People", PortalShell::Attendee("connections"), body, script)
+}
+
+async fn attendee_directory_page() -> Markup {
+    let body = html! {
+        div class="card stack" {
+            h2 style="margin:0;" { "My Event Groups" }
+            div id="groups-list" class="stack" { "Loading your events…" }
+        }
+        div id="members-card" class="card stack hidden" {
+            h3 id="members-title" { "Event Members" }
+            input id="member-search" class="input" placeholder="Search name, company, or industry…" oninput="loadMembers(activeEventId)";
+            div id="members-list" class="stack" {}
+        }
+    };
+
+    let script = r#"
+let activeEventId = null;
+(async function initGroups() {
+  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  const hist = await vimsApi('/attendees/me/history');
+  const events = hist.events || [];
+  document.getElementById('groups-list').innerHTML = events.map(e => `
+    <div class="list-row">
+      <div>
+        <b>${e.name}</b> <span class="pill ${e.isLive?'pill-live':'pill-gold'}">${e.isLive?'LIVE':'PAST'}</span>
+        <div class="muted">${e.venue} · ${e.memberCount} members</div>
+      </div>
+      <button class="btn btn-primary" style="width:auto;padding:7px 12px;font-size:11px;" onclick="selectEvent('${e.eventId}','${e.name.replace(/'/g,'')}')">Members</button>
+    </div>
+  `).join('');
+  if (events.length) selectEvent(events[0].eventId, events[0].name);
+})();
+
+async function selectEvent(eventId, name) {
+  activeEventId = eventId;
+  document.getElementById('members-card').classList.remove('hidden');
+  document.getElementById('members-title').textContent = name + ' · Members';
+  loadMembers(eventId);
+}
+
+async function loadMembers(eventId) {
+  const q = document.getElementById('member-search').value.trim();
+  const res = await vimsApi('/events/' + eventId + '/attendees?q=' + encodeURIComponent(q));
+  document.getElementById('members-list').innerHTML = (res.data || []).map(m => `
+    <div class="list-row">
+      <div>
+        <b>${m.fullName}</b>
+        <div class="muted">${m.designation} · ${m.company}</div>
+        <div class="muted">${m.industry} · ${m.city}</div>
+      </div>
+      <div>
+        ${m.connectionStatus === 'NONE'
+          ? `<button class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" onclick="connectMember('${m.id}')">Connect</button>`
+          : `<span class="pill pill-gold">${m.connectionStatus}</span>`}
+      </div>
+    </div>
+  `).join('') || '<p class="muted">No members found.</p>';
+}
+
+async function connectMember(receiverId) {
+  await vimsApi('/connections/request', { method: 'POST', body: JSON.stringify({ receiverId, eventId: activeEventId }) });
+  vimsToast('Connection request sent!');
+  loadMembers(activeEventId);
+}
+"#;
+
+    page_shell("Groups", PortalShell::Attendee("directory"), body, script)
+}
+
+async fn attendee_card_page() -> Markup {
+    let body = html! {
+        div class="hero-card stack" {
+            span class="pill pill-gold" { "DIGITAL BUSINESS CARD" }
+            h2 id="card-name" style="font-size:22px;margin:0;" { "Loading…" }
+            div id="card-role" class="muted" style="color:#E2E8F0;" {}
+            div id="card-contact" class="muted" style="color:#CBD5E1;" {}
+            div class="qr-box" style="margin-top:8px;" {
+                img id="card-qr" alt="Attendee QR" src="/api/v1/qr/svg?data=https://vims.events";
+                small style="color:#0E1F3D;font-weight:800;" { "Scan to Connect" }
+            }
+        }
+    };
+
+    let script = r#"
+(async function loadCard() {
+  if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  const me = await vimsApi('/attendees/me');
+  document.getElementById('card-name').textContent = (me.firstName + ' ' + me.lastName).trim();
+  document.getElementById('card-role').textContent = [me.designation, me.company].filter(Boolean).join(' · ');
+  document.getElementById('card-contact').textContent = [me.phone, me.email, me.city].filter(Boolean).join(' · ');
+  const qrUrl = location.origin + '/e/' + encodeURIComponent(me.event.slug);
+  document.getElementById('card-qr').src = '/api/v1/qr/svg?data=' + encodeURIComponent(qrUrl);
+})();
+"#;
+
+    page_shell("My Card", PortalShell::Attendee("card"), body, script)
+}

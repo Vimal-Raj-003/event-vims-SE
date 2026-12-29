@@ -1,0 +1,8 @@
+[package]
+name = "vims-web"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum.workspace = true
+maud.workspace = true
