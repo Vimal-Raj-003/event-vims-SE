@@ -350,6 +350,28 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     final unreadCount = (totalAlerts > _seenAlertCount ? totalAlerts - _seenAlertCount : 0) +
         pendingIncoming;
 
+    // Organiser & Super Admin portals render their own authentic branded AppBar + Bell + Profile Avatar
+    if (_portal == 'organiser') {
+      return VimsPhoneCanvas(
+        child: OrganiserPortalView(
+          session: _session,
+          onLoggedIn: (s) => setState(() => _session = s),
+          onLogout: _logout,
+          onSwitchPortal: _openPortalSwitcher,
+        ),
+      );
+    }
+    if (_portal == 'super_admin') {
+      return VimsPhoneCanvas(
+        child: AdminPortalView(
+          session: _session,
+          onLoggedIn: (s) => setState(() => _session = s),
+          onLogout: _logout,
+          onSwitchPortal: _openPortalSwitcher,
+        ),
+      );
+    }
+
     // ── Instagram-style Full-Page Notifications View (with ← Back to Home) ──
     if (isAttendeeSignedIn && _showNotificationsPage) {
       return VimsPhoneCanvas(

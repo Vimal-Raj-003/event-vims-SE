@@ -424,14 +424,38 @@ class VimsApiService {
     return Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
   }
 
-  static Future<void> broadcastAlert(String eventId, String title, String body) async {
+  static Future<List<Map<String, dynamic>>> getOrganiserEventMembers(String eventId) async {
+    final base = await getApiBase();
+    final res = await http.get(
+      Uri.parse('$base/organiser/events/$eventId/members'),
+      headers: await _headers(),
+    );
+    final data = Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
+    return ((data['data'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> getOrganiserAnnouncements() async {
+    final base = await getApiBase();
+    final res = await http.get(
+      Uri.parse('$base/organiser/announcements'),
+      headers: await _headers(),
+    );
+    final data = Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
+    return ((data['data'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  static Future<Map<String, dynamic>> broadcastAlert(
+    String eventId,
+    String title,
+    String body,
+  ) async {
     final base = await getApiBase();
     final res = await http.post(
-      Uri.parse('$base/organiser/alerts'),
+      Uri.parse('$base/organiser/announcements'),
       headers: await _headers(),
       body: jsonEncode({'eventId': eventId, 'title': title, 'body': body}),
     );
-    _decodeOrThrow(res);
+    return Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
   }
 
   static Future<void> downloadEventMembersExcel(String eventId, String slug) async {
@@ -473,12 +497,12 @@ class VimsApiService {
     return ((data['data'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
   }
 
-  static Future<void> reviewAdminEvent(String id, String action) async {
+  static Future<void> reviewAdminEvent(String id, String action, {String? reason}) async {
     final base = await getApiBase();
     final res = await http.post(
       Uri.parse('$base/admin/events/$id/$action'),
       headers: await _headers(),
-      body: jsonEncode({}),
+      body: jsonEncode(reason != null && reason.trim().isNotEmpty ? {'reason': reason.trim()} : {}),
     );
     _decodeOrThrow(res);
   }
@@ -492,10 +516,13 @@ class VimsApiService {
 
   static Future<void> toggleAdminOrganiser(String id, String action) async {
     final base = await getApiBase();
-    final res = await http.post(
-      Uri.parse('$base/admin/organisers/$id/$action'),
+    final status = action.toLowerCase() == 'suspend' || action.toUpperCase() == 'SUSPENDED'
+        ? 'SUSPENDED'
+        : 'ACTIVE';
+    final res = await http.patch(
+      Uri.parse('$base/admin/organisers/$id/status'),
       headers: await _headers(),
-      body: jsonEncode({}),
+      body: jsonEncode({'status': status}),
     );
     _decodeOrThrow(res);
   }

@@ -491,7 +491,7 @@ function triggerPushFromApiMutation(method, urlPath, reqBodyBuf, statusCode) {
   }
 
   // 1. Organiser broadcast alert -> Push to all subscribed devices in that event (or all attendees)
-  if (method === 'POST' && urlPath === '/api/v1/organiser/alerts') {
+  if (method === 'POST' && (urlPath === '/api/v1/organiser/announcements' || urlPath === '/api/v1/organiser/alerts')) {
     const title = parsed.title || 'Live Event Announcement';
     const body = parsed.body || 'Tap to view the latest update from the organiser.';
     const eventId = parsed.eventId || '';
@@ -499,6 +499,18 @@ function triggerPushFromApiMutation(method, urlPath, reqBodyBuf, statusCode) {
       { title, body, url: '/?open=notifications', tag: `alert-${Date.now()}`, type: 'announcement' },
       (s) => !eventId || !s.eventId || s.eventId === eventId,
     ).then((r) => console.log(`[Push] Organiser alert pushed to ${r.sent}/${r.total} devices`));
+    return;
+  }
+
+  // 1b. Super Admin approved an event -> Push to organiser devices
+  if (method === 'POST' && /^\/api\/v1\/admin\/events\/[^/]+\/approve$/.test(urlPath)) {
+    dispatchWebPush({
+      title: 'Event Approved & Live!',
+      body: 'Super Admin accepted your event request. Your Event QR is ready to share!',
+      url: '/?portal=organiser',
+      tag: `evt-approved-${Date.now()}`,
+      type: 'event_approved',
+    }).then((r) => console.log(`[Push] Event approval pushed to ${r.sent}/${r.total} devices`));
     return;
   }
 
@@ -553,8 +565,10 @@ function triggerPushFromApiMutation(method, urlPath, reqBodyBuf, statusCode) {
 async function proxyApiRequest(req, res, urlPath) {
   const shouldInspectBody =
     (req.method === 'POST' &&
-      (urlPath === '/api/v1/organiser/alerts' ||
+      (urlPath === '/api/v1/organiser/announcements' ||
+        urlPath === '/api/v1/organiser/alerts' ||
         urlPath === '/api/v1/connections/request' ||
+        /^\/api\/v1\/admin\/events\/[^/]+\/approve$/.test(urlPath) ||
         /^\/api\/v1\/chat\/[^/]+\/messages$/.test(urlPath))) ||
     (req.method === 'PATCH' && /^\/api\/v1\/connections\/[^/]+\/respond$/.test(urlPath));
 
