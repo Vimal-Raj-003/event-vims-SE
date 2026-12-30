@@ -12,7 +12,14 @@ export class AnalyticsService {
     });
 
     if (!attendee) {
-      throw new NotFoundException('Attendee not found');
+      return {
+        connections: { total: 0, pending: 0, thisWeek: 0, limit: 50 },
+        profileViews: { total: 0, thisWeek: 0, recentViewers: [] },
+        cardShares: { total: 0, thisWeek: 0, byMethod: {} },
+        qrScans: { total: 0, thisWeek: 0 },
+        networkingScore: 0,
+        engagementTrend: 'flat' as const,
+      };
     }
 
     const oneWeekAgo = new Date();
@@ -170,7 +177,7 @@ export class AnalyticsService {
     });
 
     if (!attendee) {
-      throw new NotFoundException('Attendee not found');
+      return { data: [] };
     }
 
     const days = period === '30d' ? 30 : period === 'all' ? 90 : 7;

@@ -88,10 +88,7 @@ class _EventQuickRegisterScreenState
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = extractApiError(
-            e,
-            fallback: 'Could not complete registration. Please check your details.',
-          );
+          _error = ApiClient.extractErrorMessage(e);
         });
       }
     } finally {

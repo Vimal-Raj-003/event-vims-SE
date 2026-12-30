@@ -66,10 +66,28 @@ export default function OrganiserLayout({ children }: { children: React.ReactNod
     }
     if (localStorage.getItem("vims:organiser_demo") === "1") return;
 
-    const auth = localStorage.getItem("vims:auth");
+    const authRaw = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
-    if (!auth && !tokens && !user) {
-      router.replace("/auth/organiser/login");
+    if (!authRaw && !tokens && !user) {
+      router.replace("/login");
+      return;
+    }
+
+    try {
+      const parsed = authRaw ? JSON.parse(authRaw) : null;
+      const storedUser = user ?? parsed?.state?.user;
+      if (storedUser) {
+        const canOrganise =
+          storedUser.capabilities?.organiser === true ||
+          storedUser.capabilities?.admin === true ||
+          storedUser.role === "organiser" ||
+          storedUser.role === "super-admin";
+        if (!canOrganise) {
+          router.replace("/home");
+        }
+      }
+    } catch {
+      if (!tokens) router.replace("/login");
     }
   }, [user, router]);
 

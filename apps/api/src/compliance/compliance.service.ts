@@ -8,12 +8,34 @@ export class ComplianceService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  private async findUnifiedUser(user: CurrentUserData) {
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        full_name: string;
+        email: string;
+        mobile: string | null;
+        status: string;
+        created_at: Date;
+        last_login_at: Date | null;
+      }>
+    >(
+      `SELECT id, full_name, email, mobile, status::text AS status, created_at, last_login_at
+       FROM users
+       WHERE id = $1 OR LOWER(email) = LOWER($2)
+       LIMIT 1`,
+      user.userId ?? user.sub,
+      user.email ?? '',
+    );
+    return rows[0] ?? null;
+  }
+
   // ──────────────────────────────────────────────
-  // Right to Access — DPPD Section 4
+  // Right to Access — DPDP Section 4
   // ──────────────────────────────────────────────
 
   async exportData(user: CurrentUserData) {
-    const attendeeId = user.sub;
+    const attendeeId = user.attendeeId ?? user.sub;
 
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
@@ -80,9 +102,35 @@ export class ComplianceService {
     });
 
     if (!attendee) {
-      throw new NotFoundException(
-        `Attendee profile not found for id ${attendeeId}`,
-      );
+      const unified = await this.findUnifiedUser(user);
+      if (!unified) {
+        throw new NotFoundException(`Account profile not found for id ${attendeeId}`);
+      }
+      const parts = unified.full_name.trim().split(/\s+/);
+      return {
+        exportDate: new Date().toISOString(),
+        notice:
+          'This data export is provided in compliance with the Digital Personal Data Protection Act (DPDP), Section 4 — Right to Access.',
+        profile: {
+          id: unified.id,
+          firstName: parts[0] || unified.email.split('@')[0] || 'Member',
+          lastName: parts.slice(1).join(' '),
+          email: unified.email,
+          phone: unified.mobile ?? '',
+          status: unified.status,
+          registeredAt: unified.created_at,
+          lastActiveAt: unified.last_login_at ?? unified.created_at,
+          event: null,
+        },
+        sentConnections: [],
+        receivedConnections: [],
+        notifications: [],
+        summary: {
+          totalSentConnections: 0,
+          totalReceivedConnections: 0,
+          totalNotifications: 0,
+        },
+      };
     }
 
     return {
@@ -125,34 +173,42 @@ export class ComplianceService {
   }
 
   // ──────────────────────────────────────────────
-  // Right to Erasure — DPPD Section 5
+  // Right to Erasure — DPDP Section 5
   // ──────────────────────────────────────────────
 
   async requestDeletion(
     user: CurrentUserData,
     dto?: { reason?: string },
   ) {
-    const attendeeId = user.sub;
-    const requesterEmail = user.email;
+    const attendeeId = user.attendeeId ?? user.sub;
     const eventId = user.eventId ?? null;
 
-    // Verify attendee exists
+    // Look up event-scoped attendee first, else fall back to unified users account
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
       select: { id: true, firstName: true, lastName: true, email: true },
     });
 
-    if (!attendee) {
-      throw new NotFoundException(
-        `Attendee profile not found for id ${attendeeId}`,
-      );
+    let displayName: string;
+    let requesterEmail: string;
+
+    if (attendee) {
+      displayName = `${attendee.firstName} ${attendee.lastName}`.trim();
+      requesterEmail = attendee.email;
+    } else {
+      const unified = await this.findUnifiedUser(user);
+      if (!unified) {
+        throw new NotFoundException(`Account profile not found for id ${attendeeId}`);
+      }
+      displayName = unified.full_name;
+      requesterEmail = unified.email;
     }
 
     const userReason = dto?.reason?.trim();
-    const trailer = `submitted by ${attendee.firstName} ${attendee.lastName} (${attendee.email})`;
+    const trailer = `submitted by ${displayName} (${requesterEmail})`;
     const reason = userReason
       ? `${userReason}\n\n— ${trailer}`
-      : `Data deletion requested by attendee ${attendee.firstName} ${attendee.lastName} (${attendee.email})`;
+      : `Data deletion requested by ${displayName} (${requesterEmail})`;
 
     const deletionRequest = await this.prisma.dataDeletionRequest.create({
       data: {
@@ -164,7 +220,7 @@ export class ComplianceService {
     });
 
     this.logger.log(
-      `Data deletion request ${deletionRequest.id} created by attendee ${attendeeId}`,
+      `Data deletion request ${deletionRequest.id} created by ${requesterEmail} (id=${attendeeId})`,
     );
 
     return {
@@ -172,7 +228,7 @@ export class ComplianceService {
       status: deletionRequest.status,
       requestedAt: deletionRequest.requestedAt,
       message:
-        'Your data deletion request has been submitted and is pending review by a Super Administrator. You will be notified once the request is processed.',
+        'Your data deletion request has been submitted and is pending review by an Administrator. You will be notified once the request is processed.',
     };
   }
 }

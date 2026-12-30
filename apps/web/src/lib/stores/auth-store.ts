@@ -1,16 +1,40 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-type UserRole = "attendee" | "organiser" | "super-admin";
+export type UserRole = "attendee" | "organiser" | "super-admin";
 
-interface User {
+export interface UserCapabilities {
+  attendee: boolean;
+  organiser: boolean;
+  admin: boolean;
+}
+
+export interface OrganiserApplicationSummary {
   id: string;
+  organisation: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | string;
+  rejectionReason?: string | null;
+  createdAt?: string;
+  reviewedAt?: string | null;
+}
+
+export interface User {
+  id: string;
+  userId?: string;
   email: string;
   name: string;
+  mobile?: string | null;
+  adminLoginId?: string | null;
   role: UserRole;
+  defaultPortal?: "ATTENDEE" | "ORGANISER" | "ADMIN" | string;
+  capabilities?: UserCapabilities;
+  status?: string;
   avatarUrl?: string;
   organisation?: string;
-  eventId?: string;
+  organiserId?: string | null;
+  eventId?: string | null;
+  attendeeId?: string | null;
+  organiserApplication?: OrganiserApplicationSummary | null;
 }
 
 interface AuthState {
@@ -54,9 +78,7 @@ export const useAuthStore = create<AuthState>()(
           accessToken,
           refreshToken,
           isAuthenticated: true,
-          profileCompleted: profileCompleted ?? false,
-          // Keep activeEventId in sync for attendees so suggestions/home
-          // queries continue to work after token-refresh-driven re-auth.
+          profileCompleted: profileCompleted ?? true,
           ...(user.eventId ? { activeEventId: user.eventId } : {}),
         }),
 

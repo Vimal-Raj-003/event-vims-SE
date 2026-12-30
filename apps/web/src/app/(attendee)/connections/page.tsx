@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { saveContactsToPhone } from "@/lib/phone-contacts";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { AvatarWithStar, RoleChip } from "@/components/profile/RoleBadge";
-import { ChatSheet } from "@/components/ChatSheet";
 import { showToast } from "@/hooks/use-toast";
 import type { AttendeeRole } from "@/lib/role-utils";
 
@@ -32,16 +32,17 @@ interface ConnectionItem {
 }
 
 export default function MyPeoplePage() {
+  const router = useRouter();
   const user = useAuthStore((s) => s.user) as { eventId?: string } | null;
   const activeEventId = useAuthStore((s) => s.activeEventId);
   const eventId = activeEventId || user?.eventId || "";
 
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
+  const [unreadByPeer, setUnreadByPeer] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<"ALL" | "LIVE" | "PAST">("ALL");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [chatPeer, setChatPeer] = useState<ConnectionItem["attendee"] | null>(null);
 
   const fetchConnections = useCallback(async () => {
     setLoading(true);
@@ -78,6 +79,16 @@ export default function MyPeoplePage() {
 
   useEffect(() => {
     fetchConnections().finally(() => setLoading(false));
+    apiClient
+      .get<{ data?: Array<{ peer: { id: string }; unreadCount: number }> }>("/chat/inbox")
+      .then(({ data }) => {
+        const map: Record<string, number> = {};
+        for (const item of data?.data ?? []) {
+          if (item.unreadCount > 0) map[item.peer.id] = item.unreadCount;
+        }
+        setUnreadByPeer(map);
+      })
+      .catch(() => {});
   }, [fetchConnections]);
 
   const hasPastConnections = useMemo(
@@ -198,15 +209,23 @@ export default function MyPeoplePage() {
           </span>
         </div>
 
-        <Link
-          href="/suggestions"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4B483]/60 bg-[#0E1F3D]/5 dark:bg-white/10 px-3 py-1.5 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8] hover:bg-[#0E1F3D] hover:text-white transition-colors"
-        >
-          <svg className="h-3.5 w-3.5 text-[#0D9488]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-          </svg>
-          Matches
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/chats"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D9488] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:brightness-110 transition-all"
+          >
+            Chats
+          </Link>
+          <Link
+            href="/suggestions"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4B483]/60 bg-[#0E1F3D]/5 dark:bg-white/10 px-3 py-1.5 text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8] hover:bg-[#0E1F3D] hover:text-white transition-colors"
+          >
+            <svg className="h-3.5 w-3.5 text-[#0D9488]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+            </svg>
+            Matches
+          </Link>
+        </div>
       </div>
 
       {/* Live vs Previous Events Scope Filter (for returning users) */}
@@ -344,16 +363,28 @@ export default function MyPeoplePage() {
                       <p>{a.email}</p>
                       {a.phone && <p>{a.phone}</p>}
                     </div>
-                    <div className={`grid gap-2 ${conn.isCurrentEvent !== false ? "grid-cols-4" : "grid-cols-3"}`}>
-                      {conn.isCurrentEvent !== false && (
-                        <button
-                          type="button"
-                          onClick={() => setChatPeer(a)}
-                          className="rounded-xl bg-[#0D9488] py-2 text-center text-xs font-bold text-white"
-                        >
-                          Chat
-                        </button>
-                      )}
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetEventId = conn.eventId || eventId;
+                          if (targetEventId) {
+                            router.push(
+                              `/chats?eventId=${encodeURIComponent(targetEventId)}&peerId=${encodeURIComponent(a.id)}`,
+                            );
+                          } else {
+                            router.push("/chats");
+                          }
+                        }}
+                        className="relative rounded-xl bg-[#0D9488] py-2 text-center text-xs font-extrabold text-white"
+                      >
+                        Chat
+                        {(unreadByPeer[a.id] ?? 0) > 0 && (
+                          <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-white px-1 text-[9px] font-black text-[#0D9488]">
+                            {unreadByPeer[a.id]}
+                          </span>
+                        )}
+                      </button>
                       {a.phone && (
                         <a
                           href={`tel:${a.phone}`}
@@ -383,8 +414,6 @@ export default function MyPeoplePage() {
           })}
         </div>
       )}
-
-      <ChatSheet eventId={eventId} peer={chatPeer} onClose={() => setChatPeer(null)} />
     </div>
   );
 }

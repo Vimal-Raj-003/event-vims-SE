@@ -14,7 +14,7 @@ export class AnalyticsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ATTENDEE')
   async getAnalytics(@CurrentUser() user: CurrentUserData) {
-    return this.analyticsService.getDashboardData(user.sub);
+    return this.analyticsService.getDashboardData(user.attendeeId ?? user.sub);
   }
 
   @Get('attendees/me/analytics/trends')
@@ -24,6 +24,6 @@ export class AnalyticsController {
     @CurrentUser() user: CurrentUserData,
     @Query('period') period?: string,
   ) {
-    return this.analyticsService.getTrends(user.sub, period ?? '7d');
+    return this.analyticsService.getTrends(user.attendeeId ?? user.sub, period ?? '7d');
   }
 }

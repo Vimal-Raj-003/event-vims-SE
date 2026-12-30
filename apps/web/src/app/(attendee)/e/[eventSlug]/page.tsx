@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, getStoredTokens, setStoredTokens } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 
 interface EventInfo {
@@ -40,7 +41,54 @@ export default function EventQrEntryPage() {
   const [serverIssue, setServerIssue] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [joiningEvent, setJoiningEvent] = useState(false);
   const [error, setError] = useState("");
+  const { isAuthenticated, user, login } = useAuthStore();
+  const hasSession = Boolean(isAuthenticated || getStoredTokens()?.accessToken);
+
+  async function handleJoinAuthenticatedEvent() {
+    if (!event || joiningEvent) return;
+    setError("");
+    setJoiningEvent(true);
+    try {
+      const { data } = await apiClient.post<{
+        accessToken: string;
+        refreshToken: string;
+        attendeeId: string;
+        eventId: string;
+        eventName?: string;
+        profileCompleted?: boolean;
+      }>(`/auth/events/${event.id}/join`);
+
+      setStoredTokens({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+      });
+      if (user) {
+        login(
+          {
+            ...user,
+            eventId: data.eventId,
+            attendeeId: data.attendeeId,
+          },
+          data.accessToken,
+          data.refreshToken,
+          data.profileCompleted ?? true,
+        );
+      }
+      router.replace("/home");
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401) {
+        router.push(`/login?redirect=${encodeURIComponent(`/e/${rawSlug}`)}`);
+        return;
+      }
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg ?? "Could not join this event. Please try again.");
+    } finally {
+      setJoiningEvent(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -268,10 +316,10 @@ export default function EventQrEntryPage() {
             Retry
           </button>
           <Link
-            href="/auth/attendee/login"
+            href="/login"
             className="inline-flex rounded-2xl bg-[#0E1F3D] px-5 py-2.5 text-xs font-bold text-[#F7F4EE]"
           >
-            Browse Events
+            Login to VIMS
           </Link>
         </div>
       </div>
@@ -306,7 +354,59 @@ export default function EventQrEntryPage() {
         </div>
       </div>
 
-      {/* Event Registration Check Card — Soft Neumorphic + Liquid Glass */}
+      {/* Unified VIMS Account Event Join Card */}
+      <div className="rounded-[28px] border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-5 shadow-sm space-y-4">
+        {hasSession ? (
+          <>
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold">
+                Signed in as {user?.name || user?.email || "VIMS Member"}
+              </span>
+              <h2 className="text-base font-extrabold text-foreground">
+                Join {event.name} with your VIMS account
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Tap once to check in and enter event networking immediately.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleJoinAuthenticatedEvent}
+              disabled={joiningEvent}
+              className="w-full rounded-2xl bg-[#0D9488] py-3.5 text-sm font-extrabold text-white shadow-md hover:brightness-110 transition-all disabled:opacity-50"
+            >
+              {joiningEvent ? "Joining event…" : "Join Event & Enter Networking →"}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="space-y-1">
+              <h2 className="text-base font-extrabold text-foreground">
+                Sign in or create a VIMS account to join
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                After logging in or verifying your account, you&apos;ll return right here to join <strong className="text-foreground">{event.name}</strong> automatically.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Link
+                href={`/login?redirect=${encodeURIComponent(`/e/${rawSlug}`)}`}
+                className="rounded-2xl bg-[#0E1F3D] py-3 text-center text-xs font-extrabold text-[#F7F4EE] shadow-md hover:bg-[#1B3B7A] transition-colors"
+              >
+                Login
+              </Link>
+              <Link
+                href={`/register?redirect=${encodeURIComponent(`/e/${rawSlug}`)}`}
+                className="rounded-2xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 py-3 text-center text-xs font-extrabold text-foreground hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
+              >
+                Create Account
+              </Link>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Event Registration Check Card — Soft Neumorphic + Liquid Glass (Venue Walk-in / OTP Check-in) */}
       <div className="rounded-[28px] vims-neo-card p-6 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2.5">
           <div className="vims-neo-badge flex h-14 w-14 items-center justify-center rounded-full text-[#0E1F3D] dark:text-[#E6DEC8]">
@@ -365,10 +465,10 @@ export default function EventQrEntryPage() {
             Pre-Register / Event Details
           </Link>
           <Link
-            href="/auth/attendee/login"
+            href="/login"
             className="font-semibold text-muted-foreground hover:text-foreground"
           >
-            Switch Event
+            Login
           </Link>
         </div>
       </div>

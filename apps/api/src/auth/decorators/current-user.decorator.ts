@@ -2,10 +2,15 @@ import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 export interface CurrentUserData {
   sub: string;
+  userId?: string;
   email: string;
   role: string;
+  canAttend?: boolean;
+  canOrganise?: boolean;
+  isAdmin?: boolean;
   organiserId?: string;
   eventId?: string;
+  attendeeId?: string;
   isSuperAdmin?: boolean;
   type: 'access' | 'refresh';
 }

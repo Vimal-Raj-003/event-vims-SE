@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/auth_models.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/auth_service.dart';
 
 class EventQrLandingScreen extends ConsumerStatefulWidget {
@@ -19,7 +21,52 @@ class EventQrLandingScreen extends ConsumerStatefulWidget {
 class _EventQrLandingScreenState extends ConsumerState<EventQrLandingScreen> {
   QrResolvedEvent? _event;
   bool _loading = true;
+  bool _joining = false;
   String? _error;
+
+  Future<void> _joinAuthenticated(QrResolvedEvent event) async {
+    if (_joining) return;
+    setState(() => _joining = true);
+    try {
+      final data = await ref.read(authServiceProvider).joinEvent(event.id);
+      final auth = ref.read(authProvider);
+      final tokens = AuthTokens.fromJson(data);
+      if (auth.user != null && tokens.accessToken.isNotEmpty) {
+        await ref.read(authProvider.notifier).setSession(
+              user: AuthUser(
+                id: auth.user!.id,
+                userId: auth.user!.userId,
+                email: auth.user!.email,
+                mobile: auth.user!.mobile,
+                adminLoginId: auth.user!.adminLoginId,
+                name: auth.user!.name,
+                role: auth.user!.role,
+                capabilities: auth.user!.capabilities,
+                status: auth.user!.status,
+                defaultPortal: auth.user!.defaultPortal,
+                organisation: auth.user!.organisation,
+                organiserId: auth.user!.organiserId,
+                attendeeId: (data['attendeeId'] as String?) ?? auth.user!.attendeeId,
+                eventId: event.id,
+                avatarUrl: auth.user!.avatarUrl,
+                organiserApplication: auth.user!.organiserApplication,
+              ),
+              tokens: tokens,
+              activeEventId: event.id,
+              profileCompleted: true,
+            );
+      }
+      if (mounted) context.go('/attendee/home');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ApiClient.extractErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
+  }
 
   String get _shortHash {
     final clean = widget.eventSlug.trim();
@@ -61,10 +108,7 @@ class _EventQrLandingScreenState extends ConsumerState<EventQrLandingScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = extractApiError(
-            e,
-            fallback: 'This QR code is invalid or the event has ended.',
-          );
+          _error = ApiClient.extractErrorMessage(e);
           _loading = false;
         });
       }
@@ -118,7 +162,7 @@ class _EventQrLandingScreenState extends ConsumerState<EventQrLandingScreen> {
                 ? _ErrorView(
                     message: _error ?? 'Event not found.',
                     onRetry: _resolveEvent,
-                    onBrowse: () => context.go('/auth/attendee/login'),
+                    onBrowse: () => context.go('/login'),
                   )
                 : _buildContent(context, theme, _event!),
       ),
@@ -390,32 +434,55 @@ class _EventQrLandingScreenState extends ConsumerState<EventQrLandingScreen> {
 
             const SizedBox(height: 22),
 
-            // Primary CTA
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () {
-                  context.push(
-                    '/event/register?eventId=${Uri.encodeComponent(event.id)}&eventName=${Uri.encodeComponent(event.name)}',
-                  );
-                },
-                icon: const Icon(Icons.how_to_reg_rounded, size: 19),
-                label: const Text('Register for This Event'),
+            // Primary CTA (Unified Auth Aware)
+            if (ref.watch(authProvider).isAuthenticated) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _joining ? null : () => _joinAuthenticated(event),
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 19),
+                  label: Text(
+                    _joining
+                        ? 'Joining Event…'
+                        : 'Join Event with My VIMS Account',
+                  ),
+                ),
               ),
-            ),
+            ] else ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    context.push(
+                      '/login?redirect=${Uri.encodeComponent('/e/${widget.eventSlug}')}',
+                    );
+                  },
+                  icon: const Icon(Icons.login_rounded, size: 19),
+                  label: const Text('Login to Join Event'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    context.push(
+                      '/register?redirect=${Uri.encodeComponent('/e/${widget.eventSlug}')}',
+                    );
+                  },
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 19),
+                  label: const Text('Create Account to Join'),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
-
-            // Secondary CTA
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () {
-                  context.push(
-                    '/auth/attendee/login?eventId=${Uri.encodeComponent(event.id)}',
-                  );
-                },
-                child: const Text('Already Registered? Log In'),
-              ),
+            TextButton(
+              onPressed: () {
+                context.push(
+                  '/event/register?eventId=${Uri.encodeComponent(event.id)}&eventName=${Uri.encodeComponent(event.name)}',
+                );
+              },
+              child: const Text('Walk-In Quick Register (No Account)'),
             ),
 
             const SizedBox(height: 18),

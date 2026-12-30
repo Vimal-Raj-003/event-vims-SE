@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, Fragment } from "react";
 import { motion } from "framer-motion";
+import { apiClient, getStoredTokens, setStoredTokens } from "@/lib/api-client";
+import { useAuthStore, type User } from "@/lib/stores/auth-store";
 import { VimsLogo } from "@/components/VimsLogo";
 
 const NAV_LINKS = [
@@ -14,13 +16,46 @@ const NAV_LINKS = [
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAuth = pathname.startsWith("/auth") || pathname.startsWith("/invite");
+  const router = useRouter();
+  const loginStore = useAuthStore((s) => s.login);
+  const isAuth =
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/invite") ||
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/verify-email" ||
+    pathname === "/forgot-password" ||
+    pathname.startsWith("/organiser/apply");
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
+
+  // If user opens VIMS (/) with an already valid session, restore and open their dashboard directly
+  useEffect(() => {
+    if (pathname !== "/") return;
+    const tokens = getStoredTokens();
+    if (!tokens?.accessToken) return;
+    let active = true;
+    apiClient
+      .get<{ user: User; redirectTo?: string; accessToken?: string; refreshToken?: string }>("/auth/me")
+      .then(({ data }) => {
+        if (!active || !data?.user) return;
+        const access = data.accessToken ?? tokens.accessToken;
+        const refresh = data.refreshToken ?? tokens.refreshToken;
+        setStoredTokens({ accessToken: access, refreshToken: refresh });
+        loginStore(data.user, access, refresh, true);
+        router.replace(data.redirectTo ?? "/home");
+      })
+      .catch(() => {
+        // Invalid/expired session — stay cleanly on the public welcome page
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname, loginStore, router]);
 
   if (isAuth) return <Fragment>{children}</Fragment>;
 
@@ -78,65 +113,27 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             })}
           </nav>
 
-          {/* Actions — static crisp ink */}
+          {/* Actions — strictly 3 separate unified options (no role-split login buttons) */}
           <div className="flex items-center gap-2">
-            {/* Login dropdown — hover + keyboard focus-within accessible */}
-            <div className="relative group hidden sm:block">
-              <button
-                type="button"
-                aria-haspopup="menu"
-                className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/12 transition-colors duration-200"
-              >
-                Log In
-                <svg
-                  className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-              <div
-                role="menu"
-                className="absolute right-0 top-full mt-2.5 w-56 rounded-2xl border border-[#D4B483]/25 bg-[#0A1628]/96 backdrop-blur-xl shadow-2xl opacity-0 invisible translate-y-1 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 transition-all duration-180 overflow-hidden"
-              >
-                <Link
-                  href="/auth/organiser/login"
-                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white/90 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
-                >
-                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" />
-                  </svg>
-                  Organiser Portal
-                </Link>
-                <Link
-                  href="/auth/attendee/login"
-                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-white/90 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
-                >
-                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
-                  </svg>
-                  Attendee Login
-                </Link>
-                <Link
-                  href="/auth/super-admin/login"
-                  className="flex items-center gap-2.5 px-4 py-3 text-sm font-semibold border-t border-white/10 text-white/85 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors duration-150"
-                >
-                  <svg className="h-4 w-4 text-[#D4B483]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-                  </svg>
-                  Super Admin
-                </Link>
-              </div>
-            </div>
+            <Link
+              href="/organiser/apply"
+              className="hidden lg:inline-flex items-center rounded-full border border-[#D4B483]/35 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-[#E6DEC8] hover:bg-white/15 transition-colors duration-200"
+            >
+              Want to be an Organiser?
+            </Link>
 
             <Link
-              href="/auth/organiser/signup"
+              href="/login"
+              className="hidden sm:inline-flex items-center rounded-full px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-white/12 transition-colors duration-200"
+            >
+              Login
+            </Link>
+
+            <Link
+              href="/register"
               className="group/cta inline-flex items-center gap-1.5 rounded-full px-4 sm:px-5 py-2 text-xs sm:text-sm font-extrabold shadow-md bg-[#E6DEC8] text-[#0A1628] hover:bg-white shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]"
             >
-              Get Started
+              Create Account
               <svg className="h-3.5 w-3.5 transition-transform duration-200 group-hover/cta:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5-5 5M6 12h12" />
               </svg>
@@ -181,30 +178,27 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                 {label}
               </a>
             ))}
-            <div className="border-t border-white/10 pt-2 mt-1">
-              <p className="px-4 py-1 text-[10px] font-bold uppercase tracking-widest text-[#E6DEC8]/50">
-                Log In As
-              </p>
+            <div className="border-t border-white/10 pt-2 mt-1 space-y-1">
               <Link
-                href="/auth/organiser/login"
+                href="/login"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium text-white/85 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors"
+                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white hover:text-[#E6DEC8] hover:bg-white/10 transition-colors"
               >
-                Organiser
+                Login
               </Link>
               <Link
-                href="/auth/attendee/login"
+                href="/register"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium text-white/85 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors"
+                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-bold text-[#5EEAD4] hover:bg-white/10 transition-colors"
               >
-                Attendee
+                Create Account
               </Link>
               <Link
-                href="/auth/super-admin/login"
+                href="/organiser/apply"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium text-white/85 hover:text-[#E6DEC8] hover:bg-white/10 transition-colors"
+                className="flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#E6DEC8] hover:bg-white/10 transition-colors"
               >
-                Super Admin
+                Want to be an Organiser?
               </Link>
             </div>
           </div>
@@ -274,17 +268,16 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               </ul>
             </div>
 
-            {/* Portals */}
+            {/* Get Started */}
             <div>
               <h4 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#C69B6D] mb-5">
-                Portals
+                Get Started
               </h4>
               <ul className="space-y-3">
                 {[
-                  { label: "Organiser Portal", href: "/auth/organiser/login" },
-                  { label: "Organiser Sign Up", href: "/auth/organiser/signup" },
-                  { label: "Attendee Check-In", href: "/auth/attendee/login" },
-                  { label: "Super Admin Portal", href: "/auth/super-admin/login" },
+                  { label: "Login", href: "/login" },
+                  { label: "Create Account", href: "/register" },
+                  { label: "Want to be an Organiser?", href: "/organiser/apply" },
                 ].map((item) => (
                   <li key={item.href}>
                     <Link

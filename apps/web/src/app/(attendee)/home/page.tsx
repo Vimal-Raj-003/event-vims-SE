@@ -150,10 +150,14 @@ export default function DashboardPage() {
     | null
     | undefined;
   const currentEvent = history?.events.find((e) => e.isCurrentEvent) ?? history?.events[0];
-  const eventName =
-    profileWithEvent?.event?.name ?? currentEvent?.name ?? "VIMS TechSummit 2026 (Demo)";
+  const hasJoinedEvents = Boolean(eventId || (history?.events?.length ?? 0) > 0);
+  const eventName = hasJoinedEvents
+    ? (profileWithEvent?.event?.name ?? currentEvent?.name ?? "Your VIMS Event")
+    : "Welcome to VIMS Events";
   const attendeeName = `${profileWithEvent?.firstName ?? user?.name ?? "Member"} ${profileWithEvent?.lastName ?? ""}`.trim();
   const profileUrl = `${publicOrigin}/profile/${user?.id ?? "member"}`;
+  const canOrganise = Boolean(user?.capabilities?.organiser || user?.role === "organiser");
+  const isAdmin = Boolean(user?.capabilities?.admin || user?.role === "super-admin");
 
   const allConnections = history?.allConnections ?? [];
   const pastEvents = (history?.events ?? []).filter((e) => !e.isCurrentEvent);
@@ -185,7 +189,7 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#E6DEC8]">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Event
+                {hasJoinedEvents ? "Live Event" : "Attendee Home"}
               </span>
               {history?.isReturningUser && (
                 <span className="inline-flex items-center rounded-full bg-[#D4B483]/20 border border-[#D4B483]/35 px-2 py-0.5 text-[10px] font-bold text-[#E6DEC8]">
@@ -197,7 +201,9 @@ export default function DashboardPage() {
               {eventName}
             </h1>
             <p className="mt-1 text-xs text-slate-300">
-              Hi{profile?.firstName ? `, ${profile.firstName}` : ""} · Profile {completenessPercent}%
+              {hasJoinedEvents
+                ? `Hi${profile?.firstName ? `, ${profile.firstName}` : ""} · Profile ${completenessPercent}%`
+                : `Hi, ${attendeeName} · Ready to scan an event QR or build your network`}
             </p>
           </div>
 
@@ -221,6 +227,61 @@ export default function DashboardPage() {
           </div>
         </div>
       </motion.div>
+
+      {/* Dual-Capability Quick Portal Switcher (Organiser / Admin) */}
+      {(canOrganise || isAdmin) && (
+        <div className="flex flex-wrap gap-2">
+          {canOrganise && (
+            <Link
+              href="/dashboard"
+              className="flex-1 min-w-[160px] flex items-center justify-between rounded-2xl border border-[#0D9488]/35 bg-[#0D9488]/10 px-3.5 py-2.5 text-xs font-extrabold text-[#0D9488] dark:text-[#5EEAD4] hover:bg-[#0D9488]/15 transition-colors"
+            >
+              <span>Organiser Dashboard</span>
+              <span>→</span>
+            </Link>
+          )}
+          {isAdmin && (
+            <Link
+              href="/admin/overview"
+              className="flex-1 min-w-[160px] flex items-center justify-between rounded-2xl border border-[#BE123C]/30 bg-[#BE123C]/10 px-3.5 py-2.5 text-xs font-extrabold text-[#BE123C] dark:text-rose-300 hover:bg-[#BE123C]/15 transition-colors"
+            >
+              <span>Admin Dashboard</span>
+              <span>→</span>
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Eventless Welcome Banner for New Attendees */}
+      {!hasJoinedEvents && (
+        <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-4 shadow-sm space-y-3">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#9A6B3F] dark:text-[#D4B483]">
+              Get Started
+            </p>
+            <h2 className="mt-0.5 text-sm font-extrabold text-foreground">
+              You haven&apos;t joined an event yet
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+              Scan an event invitation QR code to join a live event, customize your digital business card, or apply to host your own events.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href="/scan"
+              className="rounded-xl bg-[#0E1F3D] py-2.5 px-3 text-center text-xs font-bold text-[#F7F4EE] hover:bg-[#1B3B7A] transition-colors"
+            >
+              Scan Event QR
+            </Link>
+            <Link
+              href={canOrganise ? "/dashboard" : "/organiser/apply"}
+              className="rounded-xl border border-[#D4B483]/60 bg-[#D4B483]/15 py-2.5 px-3 text-center text-xs font-bold text-[#0E1F3D] dark:text-[#E6DEC8] hover:bg-[#D4B483]/25 transition-colors"
+            >
+              {canOrganise ? "Organiser Portal" : "Become an Organiser"}
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Live Event Updates */}
       {liveUpdates.length > 0 && (

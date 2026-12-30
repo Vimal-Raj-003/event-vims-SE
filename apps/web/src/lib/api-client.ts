@@ -57,43 +57,8 @@ function clearStoredTokens(): void {
   localStorage.removeItem("vims:auth");
 }
 
-const ATTENDEE_ROUTE_PREFIXES = [
-  "/home",
-  "/connections",
-  "/scan",
-  "/directory",
-  "/requests",
-  "/card",
-  "/suggestions",
-  "/profile",
-  "/settings",
-  "/wizard",
-  "/e/",
-];
-
 function getLoginPathForCurrentRole(): string {
-  try {
-    const authRaw = localStorage.getItem("vims:auth");
-    if (authRaw) {
-      const authState = JSON.parse(authRaw);
-      const role = authState?.state?.user?.role;
-      if (role === "super-admin") return "/auth/super-admin/login";
-      if (role === "attendee") return "/auth/attendee/login";
-      if (role === "organiser") return "/auth/organiser/login";
-    }
-  } catch {
-    // Fall through to pathname check
-  }
-
-  if (typeof window !== "undefined") {
-    const p = window.location.pathname;
-    if (p.startsWith("/admin")) return "/auth/super-admin/login";
-    if (ATTENDEE_ROUTE_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(prefix))) {
-      return "/auth/attendee/login";
-    }
-  }
-
-  return "/auth/organiser/login";
+  return "/login";
 }
 
 export const apiClient = axios.create({

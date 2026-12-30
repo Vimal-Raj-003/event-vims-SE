@@ -23,6 +23,18 @@ class SendMessageDto {
   body: string;
 }
 
+@Controller('chat')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('ATTENDEE')
+export class ChatInboxController {
+  constructor(private readonly chatService: ChatService) {}
+
+  @Get('inbox')
+  getUnifiedInbox(@CurrentUser() user: CurrentUserData) {
+    return this.chatService.getUnifiedInbox(user);
+  }
+}
+
 @Controller('events/:eventId/chat')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ATTENDEE')
@@ -34,7 +46,7 @@ export class ChatController {
     @Param('eventId') eventId: string,
     @CurrentUser() user: CurrentUserData,
   ) {
-    return this.chatService.listConversations(eventId, user.sub);
+    return this.chatService.listConversations(eventId, user);
   }
 
   @Get(':peerId/messages')
@@ -43,7 +55,7 @@ export class ChatController {
     @Param('peerId') peerId: string,
     @CurrentUser() user: CurrentUserData,
   ) {
-    return this.chatService.getMessages(eventId, user.sub, peerId);
+    return this.chatService.getMessages(eventId, user, peerId);
   }
 
   @Post(':peerId/messages')
@@ -54,7 +66,7 @@ export class ChatController {
     @CurrentUser() user: CurrentUserData,
     @Body() dto: SendMessageDto,
   ) {
-    return this.chatService.sendMessage(eventId, user.sub, peerId, dto.body);
+    return this.chatService.sendMessage(eventId, user, peerId, dto.body);
   }
 
   @Patch(':peerId/read')
@@ -63,6 +75,6 @@ export class ChatController {
     @Param('peerId') peerId: string,
     @CurrentUser() user: CurrentUserData,
   ) {
-    return this.chatService.markRead(eventId, user.sub, peerId);
+    return this.chatService.markRead(eventId, user, peerId);
   }
 }

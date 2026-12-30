@@ -12,16 +12,92 @@ use crate::AppState;
 #[serde(rename_all = "camelCase")]
 pub struct JwtClaims {
     pub sub: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
     pub email: String,
     pub role: String,
+    #[serde(default = "default_true")]
+    pub can_attend: bool,
+    #[serde(default)]
+    pub can_organise: bool,
+    #[serde(default)]
+    pub is_admin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organiser_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attendee_id: Option<String>,
     pub is_super_admin: bool,
     #[serde(rename = "type")]
     pub token_type: String,
     pub exp: usize,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedLoginRequest {
+    pub identifier: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedRegisterRequest {
+    pub full_name: String,
+    pub email: String,
+    pub mobile: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyEmailOtpRequest {
+    pub email: String,
+    pub otp: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganiserApplicationRequest {
+    pub organisation: String,
+    pub contact_email: Option<String>,
+    pub contact_mobile: Option<String>,
+    pub website_url: Option<String>,
+    pub description: Option<String>,
+}
+
+fn normalize_mobile(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('[') {
+        return None;
+    }
+    let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 8 || digits.len() > 15 {
+        return None;
+    }
+    if trimmed.starts_with('+') {
+        return Some(format!("+{digits}"));
+    }
+    if digits.len() == 10 {
+        return Some(format!("+91{digits}"));
+    }
+    if digits.len() == 11 && digits.starts_with('0') {
+        return Some(format!("+91{}", &digits[1..]));
+    }
+    if digits.len() == 12 && digits.starts_with("91") {
+        return Some(format!("+{digits}"));
+    }
+    Some(format!("+{digits}"))
+}
+
+fn looks_like_admin_id(raw: &str) -> bool {
+    let u = raw.trim().to_uppercase();
+    u.starts_with("VIMS-ADM-") && u[9..].chars().all(|c| c.is_ascii_digit()) && !u[9..].is_empty()
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,10 +147,15 @@ fn issue_tokens(
 
     let access_claims = JwtClaims {
         sub: sub.to_string(),
+        user_id: None,
         email: email.to_string(),
         role: role.to_string(),
+        can_attend: true,
+        can_organise: organiser_id.is_some(),
+        is_admin: is_super_admin,
         organiser_id: organiser_id.clone(),
         event_id: event_id.clone(),
+        attendee_id: None,
         is_super_admin,
         token_type: "access".to_string(),
         exp: access_exp,
@@ -82,10 +163,15 @@ fn issue_tokens(
 
     let refresh_claims = JwtClaims {
         sub: sub.to_string(),
+        user_id: None,
         email: email.to_string(),
         role: role.to_string(),
+        can_attend: true,
+        can_organise: organiser_id.is_some(),
+        is_admin: is_super_admin,
         organiser_id,
         event_id,
+        attendee_id: None,
         is_super_admin,
         token_type: "refresh".to_string(),
         exp: refresh_exp,

@@ -24,7 +24,7 @@ class PushSubscribeDto {
 
 class PaginationQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number = 1;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) pageSize?: number = 20;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) pageSize?: number = 30;
 }
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -39,7 +39,7 @@ export class NotificationsController {
     @Query() query: PaginationQueryDto,
   ) {
     return this.notificationsService.getNotifications(
-      user.sub,
+      user,
       query.page,
       query.pageSize,
     );
@@ -51,13 +51,13 @@ export class NotificationsController {
     @Param('id') id: string,
     @CurrentUser() user: CurrentUserData,
   ) {
-    return this.notificationsService.markAsRead(id, user.sub);
+    return this.notificationsService.markAsRead(id, user);
   }
 
   @Patch('read-all')
   @Roles('ATTENDEE')
   markAllAsRead(@CurrentUser() user: CurrentUserData) {
-    return this.notificationsService.markAllAsRead(user.sub);
+    return this.notificationsService.markAllAsRead(user);
   }
 
   @Post('push/subscribe')
@@ -66,6 +66,6 @@ export class NotificationsController {
     @CurrentUser() user: CurrentUserData,
     @Body() dto: PushSubscribeDto,
   ) {
-    return this.notificationsService.subscribePush(user.sub, dto);
+    return this.notificationsService.subscribePush(user, dto);
   }
 }

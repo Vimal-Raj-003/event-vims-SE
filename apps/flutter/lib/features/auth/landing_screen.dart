@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/api_settings_sheet.dart';
 import '../../core/widgets/qr_scanner_sheet.dart';
 import '../../core/widgets/vims_brand_badge.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/config_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/auth_service.dart';
@@ -23,6 +24,21 @@ class _LandingScreenState extends ConsumerState<LandingScreen> {
   void initState() {
     super.initState();
     _loadStats();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreSessionIfLoggedIn();
+    });
+  }
+
+  Future<void> _restoreSessionIfLoggedIn() async {
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated) return;
+    final fresh =
+        await ref.read(authProvider.notifier).refreshSessionFromServer();
+    if (!mounted || fresh == null) return;
+    final nextAuth = ref.read(authProvider);
+    if (nextAuth.isAuthenticated) {
+      context.go(nextAuth.defaultHomeRoute);
+    }
   }
 
   Future<void> _loadStats() async {
@@ -42,8 +58,7 @@ class _LandingScreenState extends ConsumerState<LandingScreen> {
       return;
     }
 
-    // If user scanned/pasted a raw event ID, open Attendee Login with eventId prefilled
-    context.push('/auth/attendee/login?eventId=${Uri.encodeComponent(scanned)}');
+    context.push('/e/${Uri.encodeComponent(scanned)}');
   }
 
   @override
@@ -141,7 +156,7 @@ class _LandingScreenState extends ConsumerState<LandingScreen> {
                             Text(
                               _networkingNow > 0
                                   ? '$_networkingNow people networking live'
-                                  : 'One Event QR · Verified Networking',
+                                  : 'One VIMS Account · Verified Networking',
                               style: const TextStyle(
                                 color: VimsColors.sand,
                                 fontSize: 12,
@@ -164,72 +179,117 @@ class _LandingScreenState extends ConsumerState<LandingScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Scan an event QR code to view event details, register in seconds, and connect privately with fellow attendees.',
+                        'Sign in once to access your Attendee Home, join events via QR, or apply to host events on VIMS.',
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
+                          color: Colors.white.withValues(alpha: 0.82),
                           fontSize: 14,
                           height: 1.48,
                         ),
                       ),
                       const SizedBox(height: 20),
+
+                      // Strictly the 3 required Landing Page actions:
+                      // 1. Login | 2. Create Account | 3. Want to be an Organiser?
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: () => context.push('/login'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: VimsColors.sand,
+                                foregroundColor: VimsColors.midnight,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                              child: const Text(
+                                'Login',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => context.push('/register'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                              child: const Text(
+                                'Create Account',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _scanEventQr,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: VimsColors.sand,
-                            foregroundColor: VimsColors.midnight,
+                        child: TextButton.icon(
+                          onPressed: () => context.push('/organiser/apply'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: VimsColors.sand,
+                            backgroundColor:
+                                VimsColors.sand.withValues(alpha: 0.14),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: BorderSide(
+                                color: VimsColors.sand.withValues(alpha: 0.35),
+                              ),
+                            ),
                           ),
-                          icon: const Icon(Icons.qr_code_scanner_rounded),
-                          label: const Text('Scan Event QR to Register'),
+                          icon: const Icon(Icons.business_center_outlined,
+                              size: 18),
+                          label: const Text(
+                            'Want to be an Organiser?',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 24),
-                Text(
-                  'Choose Your Portal',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+                const SizedBox(height: 18),
+                Card(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
+                    ),
+                    leading: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color:
+                            VimsColors.attendeeEmerald.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        color: VimsColors.attendeeEmerald,
+                      ),
+                    ),
+                    title: const Text(
+                      'Have an Event Invitation QR?',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: const Text(
+                      'Scan to preview the event and join with your VIMS account.',
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                        size: 16),
+                    onTap: _scanEventQr,
                   ),
                 ),
-                const SizedBox(height: 12),
 
-                _PortalCard(
-                  title: 'Attendee Portal',
-                  subtitle:
-                      'Join via Event QR, Event ID, or Browse. Share your digital card & discover smart matches.',
-                  badge: 'QR & OTP',
-                  icon: Icons.qr_code_scanner_rounded,
-                  accent: VimsColors.attendeeEmerald,
-                  onTap: () => context.push('/auth/attendee/login'),
-                ),
-                const SizedBox(height: 12),
-
-                _PortalCard(
-                  title: 'Organiser Dashboard',
-                  subtitle:
-                      'Create & publish events, track live attendance, send announcements, and export ROI reports.',
-                  badge: 'Organiser',
-                  icon: Icons.event_available_rounded,
-                  accent: VimsColors.navy,
-                  onTap: () => context.push('/auth/organiser/login'),
-                ),
-                const SizedBox(height: 12),
-
-                _PortalCard(
-                  title: 'Super Admin Panel',
-                  subtitle:
-                      'Platform-wide analytics, organiser management, DPDP deletion queue & audit logs.',
-                  badge: 'Admin',
-                  icon: Icons.admin_panel_settings_rounded,
-                  accent: VimsColors.adminRose,
-                  onTap: () => context.push('/auth/super-admin/login'),
-                ),
-
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 Center(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
@@ -264,87 +324,6 @@ class _LandingScreenState extends ConsumerState<LandingScreen> {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PortalCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String badge;
-  final IconData icon;
-  final Color accent;
-  final VoidCallback onTap;
-
-  const _PortalCard({
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.icon,
-    required this.accent,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: accent, size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        StatusPill(label: badge, color: accent),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 16,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
           ),
         ),
       ),

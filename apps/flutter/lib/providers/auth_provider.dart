@@ -29,14 +29,14 @@ class AuthState {
 
   String get defaultHomeRoute {
     if (!isAuthenticated) return '/';
-    switch (user!.role) {
-      case UserRole.attendee:
-        return profileCompleted ? '/attendee/home' : '/attendee/wizard';
-      case UserRole.organiser:
-        return '/organiser/dashboard';
-      case UserRole.superAdmin:
-        return '/admin/overview';
+    final u = user!;
+    if (u.capabilities.admin || u.role == UserRole.superAdmin) {
+      return '/admin/overview';
     }
+    if (u.capabilities.organiser || u.role == UserRole.organiser) {
+      return '/organiser/dashboard';
+    }
+    return '/attendee/home';
   }
 
   AuthState copyWith({
@@ -133,15 +133,50 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (current == null) return;
     final updated = AuthUser(
       id: current.id,
+      userId: current.userId,
       email: current.email,
+      mobile: current.mobile,
+      adminLoginId: current.adminLoginId,
       name: name,
       role: current.role,
+      capabilities: current.capabilities,
+      status: current.status,
+      defaultPortal: current.defaultPortal,
       organisation: current.organisation,
+      organiserId: current.organiserId,
+      attendeeId: current.attendeeId,
       eventId: current.eventId,
       avatarUrl: current.avatarUrl,
+      organiserApplication: current.organiserApplication,
     );
     await _prefs.setString(_kAuthUserKey, jsonEncode(updated.toJson()));
     state = state.copyWith(user: updated);
+  }
+
+  /// Fetches live account status and capabilities from GET /auth/me.
+  /// Clears session automatically if account was blocked or revoked.
+  Future<AuthUser?> refreshSessionFromServer() async {
+    if (!state.isAuthenticated) return null;
+    try {
+      final res = await _apiClient.dio.get<Map<String, dynamic>>(
+        ApiEndpoints.authMe,
+      );
+      final data = res.data ?? const {};
+      final userMap = (data['user'] as Map<String, dynamic>?) ?? data;
+      final freshUser = AuthUser.fromJson(userMap);
+      if (freshUser.status == 'BLOCKED' || freshUser.status == 'SUSPENDED') {
+        await clearSession();
+        return null;
+      }
+      await _prefs.setString(_kAuthUserKey, jsonEncode(freshUser.toJson()));
+      state = state.copyWith(
+        user: freshUser,
+        activeEventId: freshUser.eventId ?? state.activeEventId,
+      );
+      return freshUser;
+    } catch (_) {
+      return state.user;
+    }
   }
 
   Future<void> clearSession() async {

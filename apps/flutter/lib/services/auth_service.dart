@@ -45,11 +45,13 @@ class AuthLoginResult {
   final AuthUser user;
   final AuthTokens tokens;
   final bool profileCompleted;
+  final String? destination;
 
   const AuthLoginResult({
     required this.user,
     required this.tokens,
-    this.profileCompleted = false,
+    this.profileCompleted = true,
+    this.destination,
   });
 }
 
@@ -57,6 +59,162 @@ class AuthService {
   final ApiClient _client;
 
   AuthService(this._client);
+
+  // ── Unified Auth Methods ───────────────────────
+
+  Future<AuthLoginResult> unifiedLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.login,
+      data: {
+        'identifier': identifier.trim(),
+        'password': password,
+      },
+    );
+    final data = res.data ?? const {};
+    final userMap = (data['user'] as Map<String, dynamic>?) ?? const {};
+    return AuthLoginResult(
+      user: AuthUser.fromJson(userMap),
+      tokens: AuthTokens.fromJson(data),
+      profileCompleted: true,
+      destination: data['destination'] as String?,
+    );
+  }
+
+  Future<Map<String, dynamic>> registerAccount({
+    required String fullName,
+    required String email,
+    required String mobile,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.register,
+      data: {
+        'fullName': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'mobile': mobile.trim(),
+        'password': password,
+        'confirmPassword': confirmPassword,
+      },
+    );
+    return res.data ?? const {};
+  }
+
+  Future<AuthLoginResult> verifyEmailOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.verifyEmail,
+      data: {
+        'email': email.trim().toLowerCase(),
+        'otp': otp.trim(),
+      },
+    );
+    final data = res.data ?? const {};
+    final userMap = (data['user'] as Map<String, dynamic>?) ?? const {};
+    return AuthLoginResult(
+      user: AuthUser.fromJson(userMap),
+      tokens: AuthTokens.fromJson(data),
+      profileCompleted: true,
+      destination: data['destination'] as String?,
+    );
+  }
+
+  Future<Map<String, dynamic>> resendEmailOtp(String email) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.resendOtp,
+      data: {'email': email.trim().toLowerCase()},
+    );
+    return res.data ?? const {};
+  }
+
+  Future<Map<String, dynamic>> requestPasswordReset(String identifier) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.forgotPassword,
+      data: {'identifier': identifier.trim()},
+    );
+    return res.data ?? const {};
+  }
+
+  Future<Map<String, dynamic>> resetPassword({
+    required String identifier,
+    required String otp,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.resetPassword,
+      data: {
+        'identifier': identifier.trim(),
+        'otp': otp.trim(),
+        'newPassword': newPassword,
+        'confirmPassword': confirmPassword,
+      },
+    );
+    return res.data ?? const {};
+  }
+
+  Future<AuthUser> fetchMe() async {
+    final res = await _client.dio.get<Map<String, dynamic>>(
+      ApiEndpoints.authMe,
+    );
+    final data = res.data ?? const {};
+    final userMap = (data['user'] as Map<String, dynamic>?) ?? data;
+    return AuthUser.fromJson(userMap);
+  }
+
+  Future<Map<String, dynamic>> joinEvent(String eventId) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.joinEvent(eventId),
+    );
+    return res.data ?? const {};
+  }
+
+  Future<OrganiserApplicationInfo?> fetchMyOrganiserApplication() async {
+    final res = await _client.dio.get<Map<String, dynamic>>(
+      ApiEndpoints.organiserApplicationMe,
+    );
+    final appMap = res.data?['application'];
+    if (appMap is Map<String, dynamic>) {
+      return OrganiserApplicationInfo.fromJson(appMap);
+    }
+    return null;
+  }
+
+  Future<OrganiserApplicationInfo> submitOrganiserApplication({
+    required String organisationName,
+    required String contactName,
+    required String contactEmail,
+    required String contactMobile,
+    String? website,
+    String? eventTypes,
+    String? expectedScale,
+    String? notes,
+  }) async {
+    final res = await _client.dio.post<Map<String, dynamic>>(
+      ApiEndpoints.organiserApplication,
+      data: {
+        'organisationName': organisationName.trim(),
+        'contactName': contactName.trim(),
+        'contactEmail': contactEmail.trim(),
+        'contactMobile': contactMobile.trim(),
+        if (website != null && website.trim().isNotEmpty)
+          'website': website.trim(),
+        if (eventTypes != null && eventTypes.trim().isNotEmpty)
+          'eventTypes': eventTypes.trim(),
+        if (expectedScale != null && expectedScale.trim().isNotEmpty)
+          'expectedScale': expectedScale.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    final appMap = (res.data?['application'] as Map<String, dynamic>?) ??
+        (res.data ?? const {});
+    return OrganiserApplicationInfo.fromJson(appMap);
+  }
 
   Future<int> fetchNetworkingNowCount() async {
     try {

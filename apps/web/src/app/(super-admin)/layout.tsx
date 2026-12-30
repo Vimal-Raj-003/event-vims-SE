@@ -26,7 +26,7 @@ interface NavItem {
   label: string;
   desc?: string;
   match: (pathname: string, statusQuery: string | null) => boolean;
-  badgeKey?: "pending";
+  badgeKey?: "pending" | "orgApps";
   icon: ReactNode;
 }
 
@@ -39,15 +39,15 @@ const CONNECTED_PORTALS = [
     color: "bg-[#0E1F3D] text-[#E6DEC8]",
   },
   {
-    href: "/auth/organiser/login",
-    label: "Organiser Portal",
+    href: "/dashboard",
+    label: "Organiser Mode",
     sub: "Event creation & analytics",
     badge: "Org",
     color: "bg-[#0D9488] text-white",
   },
   {
-    href: "/auth/attendee/login",
-    label: "Attendee Portal",
+    href: "/home",
+    label: "Attendee Mode",
     sub: "QR check-in & networking",
     badge: "User",
     color: "bg-[#9A6B3F] text-white",
@@ -55,6 +55,9 @@ const CONNECTED_PORTALS = [
 ];
 
 const MORE_MENU_ITEMS = [
+  { href: "/admin/users", label: "User Management", desc: "Search users, roles, block & unblock accounts" },
+  { href: "/admin/organiser-applications", label: "Organiser Applications", desc: "Approve or reject organiser requests" },
+  { href: "/admin/admins", label: "Admin Management", desc: "Authorised admins & VIMS-ADM IDs" },
   { href: "/admin/events/new", label: "Create Event", desc: "Publish a new event directly with live QR" },
   { href: "/admin/attendees", label: "Attendees Directory", desc: "Search, filter, roles & global directory" },
   { href: "/admin/deletion-requests", label: "Deletion Requests", desc: "DPDP right-to-erasure queue" },
@@ -106,9 +109,30 @@ const SIDEBAR_CORE: NavItem[] = [
     ),
   },
   {
+    href: "/admin/users",
+    label: "Users",
+    match: (p) => p.startsWith("/admin/users"),
+    icon: (
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M17.982 18.725A7.488 7.488 0 0012 15.75a7.488 7.488 0 00-5.982 2.975m11.963 0a9 9 0 10-11.963 0m11.963 0A8.966 8.966 0 0112 21a8.966 8.966 0 01-5.982-2.275M15 9.75a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    ),
+  },
+  {
+    href: "/admin/organiser-applications",
+    label: "Organiser Requests",
+    badgeKey: "orgApps",
+    match: (p) => p.startsWith("/admin/organiser-applications"),
+    icon: (
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+      </svg>
+    ),
+  },
+  {
     href: "/admin/organisers",
     label: "Organisers",
-    match: (p) => p.startsWith("/admin/organisers"),
+    match: (p) => p.startsWith("/admin/organisers") && !p.startsWith("/admin/organiser-applications"),
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15" />
@@ -138,6 +162,16 @@ const SIDEBAR_CORE: NavItem[] = [
 ];
 
 const SIDEBAR_GOVERNANCE: NavItem[] = [
+  {
+    href: "/admin/admins",
+    label: "Admin Management",
+    match: (p) => p.startsWith("/admin/admins"),
+    icon: (
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+      </svg>
+    ),
+  },
   {
     href: "/admin/support-tickets",
     label: "Request Handle",
@@ -183,6 +217,9 @@ const SIDEBAR_GOVERNANCE: NavItem[] = [
 
 function getPageTitle(pathname: string, statusQuery: string | null): string {
   if (pathname === "/admin/overview") return "Platform Governance";
+  if (pathname.startsWith("/admin/users")) return "User Management";
+  if (pathname.startsWith("/admin/organiser-applications")) return "Organiser Applications";
+  if (pathname.startsWith("/admin/admins")) return "Admin Management";
   if (pathname === "/admin/events/new") return "Create Event";
   if (pathname === "/admin/events" && statusQuery === "PENDING_APPROVAL") return "Approval Queue";
   if (pathname.startsWith("/admin/events/")) return "Event Details";
@@ -207,6 +244,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
 
   const [pendingItems, setPendingItems] = useState<PendingNotifItem[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
+  const [pendingOrgApps, setPendingOrgApps] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -223,22 +261,49 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
     }
     if (localStorage.getItem("vims:admin_demo") === "1") return;
 
-    const auth = localStorage.getItem("vims:auth");
+    const authRaw = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
-    if (!auth && !tokens && !user) {
-      router.replace("/auth/super-admin/login");
+    if (!authRaw && !tokens && !user) {
+      router.replace("/login");
+      return;
+    }
+
+    try {
+      const parsed = authRaw ? JSON.parse(authRaw) : null;
+      const storedUser = user ?? parsed?.state?.user;
+      if (storedUser) {
+        const isAdmin =
+          storedUser.capabilities?.admin === true || storedUser.role === "super-admin";
+        if (!isAdmin) {
+          router.replace("/home");
+        }
+      }
+    } catch {
+      if (!tokens) router.replace("/login");
     }
   }, [user, router]);
 
   const loadPendingCount = useCallback(async () => {
     try {
-      const { data } = await apiClient.get<{
-        meta?: { totalItems?: number };
-        data?: PendingNotifItem[];
-      }>("/admin/events/pending?pageSize=10");
-      const list = data?.data ?? [];
-      setPendingItems(list);
-      setPendingCount(data?.meta?.totalItems ?? list.length);
+      const [evRes, orgAppRes] = await Promise.allSettled([
+        apiClient.get<{
+          meta?: { totalItems?: number };
+          data?: PendingNotifItem[];
+        }>("/admin/events/pending?pageSize=10"),
+        apiClient.get<{ meta?: { totalItems?: number }; data?: unknown[] }>(
+          "/admin/organiser-applications?status=PENDING&pageSize=1",
+        ),
+      ]);
+      if (evRes.status === "fulfilled") {
+        const list = evRes.value.data?.data ?? [];
+        setPendingItems(list);
+        setPendingCount(evRes.value.data?.meta?.totalItems ?? list.length);
+      }
+      if (orgAppRes.status === "fulfilled") {
+        setPendingOrgApps(
+          orgAppRes.value.data?.meta?.totalItems ?? orgAppRes.value.data?.data?.length ?? 0,
+        );
+      }
     } catch {
       // ignore if unauthenticated
     }
@@ -283,7 +348,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
     logoutStore();
     clearStoredTokens();
     setMenuOpen(false);
-    router.push("/auth/super-admin/login");
+    router.push("/login");
   }
 
   const tabs: LiquidNavTab[] = [
@@ -385,7 +450,12 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
             </p>
             {SIDEBAR_CORE.map((item) => {
               const active = item.match(pathname, statusQuery);
-              const badge = item.badgeKey === "pending" ? pendingCount : 0;
+              const badge =
+                item.badgeKey === "pending"
+                  ? pendingCount
+                  : item.badgeKey === "orgApps"
+                    ? pendingOrgApps
+                    : 0;
               return (
                 <Link
                   key={item.href}

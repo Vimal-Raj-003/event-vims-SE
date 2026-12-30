@@ -2,10 +2,13 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { normalizeMobile } from '../common/utils/phone.util';
+import * as bcrypt from 'bcrypt';
 import {
   AttendeeRole,
   DeletionRequestStatus,
@@ -147,6 +150,17 @@ export class AdminService {
       }),
     ]);
 
+    const userStatsRows = await this.prisma.$queryRawUnsafe<
+      Array<{ total_users: bigint; blocked_users: bigint; pending_org_apps: bigint }>
+    >(`
+      SELECT
+        (SELECT COUNT(*) FROM users) AS total_users,
+        (SELECT COUNT(*) FROM users WHERE status <> 'ACTIVE') AS blocked_users,
+        (SELECT COUNT(*) FROM organiser_applications WHERE status = 'PENDING') AS pending_org_apps
+    `).catch(() => [{ total_users: BigInt(0), blocked_users: BigInt(0), pending_org_apps: BigInt(0) }]);
+
+    const userStats = userStatsRows[0];
+
     return {
       totalOrganisers,
       activeOrganisers,
@@ -160,6 +174,9 @@ export class AdminService {
       upcomingEvents,
       pendingDeletionRequests,
       openSupportTickets,
+      totalUsers: Number(userStats?.total_users ?? 0),
+      blockedUsers: Number(userStats?.blocked_users ?? 0),
+      pendingOrganiserApplications: Number(userStats?.pending_org_apps ?? 0),
     };
   }
 
@@ -1728,6 +1745,711 @@ export class AdminService {
 
     this.logger.log(`Platform settings updated by Super Admin ${adminId}`);
     return updated;
+  }
+
+  // ──────────────────────────────────────────────
+  // User Management (Unified Users)
+  // ──────────────────────────────────────────────
+
+  async listUsers(params: PaginationParams & { status?: string; role?: string; search?: string }) {
+    const { page, pageSize, status, role, search } = params;
+    const offset = (page - 1) * pageSize;
+    const statusFilter = status && ['ACTIVE', 'BLOCKED', 'SUSPENDED'].includes(status) ? status : null;
+    const roleFilter = role && ['ATTENDEE', 'ORGANISER', 'ADMIN'].includes(role) ? role : null;
+    const searchPattern = search?.trim() ? `%${search.trim()}%` : null;
+
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        full_name: string;
+        email: string;
+        mobile: string | null;
+        admin_login_id: string | null;
+        status: string;
+        blocked_reason: string | null;
+        email_verified_at: Date | null;
+        can_attend: boolean;
+        can_organise: boolean;
+        is_admin: boolean;
+        default_portal: string;
+        organiser_id: string | null;
+        last_login_at: Date | null;
+        created_at: Date;
+        event_count: bigint;
+        attended_count: bigint;
+      }>
+    >(
+      `SELECT u.id, u.full_name, u.email, u.mobile, u.admin_login_id,
+              u.status::text AS status, u.blocked_reason, u.email_verified_at,
+              u.can_attend, u.can_organise, u.is_admin, u.default_portal::text AS default_portal,
+              u.organiser_id, u.last_login_at, u.created_at,
+              (SELECT COUNT(*) FROM events e WHERE e.owner_user_id = u.id OR (u.organiser_id IS NOT NULL AND e.organiser_id = u.organiser_id)) AS event_count,
+              (SELECT COUNT(*) FROM attendees a WHERE a.user_id = u.id) AS attended_count
+       FROM users u
+       WHERE ($1::text IS NULL OR u.status::text = $1)
+         AND (
+           $2::text IS NULL
+           OR ($2 = 'ADMIN' AND u.is_admin = true)
+           OR ($2 = 'ORGANISER' AND u.can_organise = true)
+           OR ($2 = 'ATTENDEE' AND u.is_admin = false AND u.can_organise = false)
+         )
+         AND (
+           $3::text IS NULL
+           OR u.full_name ILIKE $3
+           OR u.email ILIKE $3
+           OR COALESCE(u.mobile, '') ILIKE $3
+           OR COALESCE(u.admin_login_id, '') ILIKE $3
+         )
+       ORDER BY u.created_at DESC
+       LIMIT $4 OFFSET $5`,
+      statusFilter,
+      roleFilter,
+      searchPattern,
+      pageSize,
+      offset,
+    );
+
+    const countRows = await this.prisma.$queryRawUnsafe<Array<{ total: bigint }>>(
+      `SELECT COUNT(*) AS total
+       FROM users u
+       WHERE ($1::text IS NULL OR u.status::text = $1)
+         AND (
+           $2::text IS NULL
+           OR ($2 = 'ADMIN' AND u.is_admin = true)
+           OR ($2 = 'ORGANISER' AND u.can_organise = true)
+           OR ($2 = 'ATTENDEE' AND u.is_admin = false AND u.can_organise = false)
+         )
+         AND (
+           $3::text IS NULL
+           OR u.full_name ILIKE $3
+           OR u.email ILIKE $3
+           OR COALESCE(u.mobile, '') ILIKE $3
+           OR COALESCE(u.admin_login_id, '') ILIKE $3
+         )`,
+      statusFilter,
+      roleFilter,
+      searchPattern,
+    );
+
+    const totalItems = Number(countRows[0]?.total ?? 0);
+
+    return {
+      data: rows.map((u) => ({
+        id: u.id,
+        fullName: u.full_name,
+        email: u.email,
+        mobile: u.mobile,
+        adminLoginId: u.admin_login_id,
+        status: u.status,
+        blockedReason: u.blocked_reason,
+        emailVerified: Boolean(u.email_verified_at),
+        capabilities: {
+          attendee: u.can_attend,
+          organiser: u.can_organise,
+          admin: u.is_admin,
+        },
+        defaultPortal: u.default_portal,
+        organiserId: u.organiser_id,
+        ownedEventCount: Number(u.event_count),
+        attendedEventCount: Number(u.attended_count),
+        lastLoginAt: u.last_login_at,
+        createdAt: u.created_at,
+      })),
+      meta: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+      },
+    };
+  }
+
+  async blockUser(
+    userId: string,
+    reason: string,
+    adminUserId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    if (userId === adminUserId) {
+      throw new BadRequestException('You cannot block your own active admin account.');
+    }
+
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{ id: string; email: string; organiser_id: string | null; super_admin_id: string | null }>
+    >(`SELECT id, email, organiser_id, super_admin_id FROM users WHERE id = $1 LIMIT 1`, userId);
+    const target = rows[0];
+    if (!target) throw new NotFoundException(`User ${userId} not found`);
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE users SET status = 'BLOCKED'::"AccountStatus", blocked_reason = $1, updated_at = NOW() WHERE id = $2`,
+      reason.trim() || 'Blocked by administrator.',
+      userId,
+    );
+
+    if (target.organiser_id) {
+      await this.prisma.organiser
+        .update({ where: { id: target.organiser_id }, data: { status: 'SUSPENDED' } })
+        .catch(() => {});
+    }
+
+    await this.prisma.refreshToken.updateMany({
+      where: {
+        OR: [{ userId }, { userId: target.organiser_id ?? '' }, { userId: target.super_admin_id ?? '' }],
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'block_user',
+        entityType: 'user',
+        entityId: userId,
+        metadata: { adminId: adminUserId, userEmail: target.email, reason: reason.trim() },
+        ip,
+        userAgent,
+      },
+    });
+
+    return { id: userId, status: 'BLOCKED', blockedReason: reason.trim() };
+  }
+
+  async unblockUser(userId: string, adminUserId: string, ip: string, userAgent: string) {
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{ id: string; email: string; organiser_id: string | null }>
+    >(`SELECT id, email, organiser_id FROM users WHERE id = $1 LIMIT 1`, userId);
+    const target = rows[0];
+    if (!target) throw new NotFoundException(`User ${userId} not found`);
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE users SET status = 'ACTIVE'::"AccountStatus", blocked_reason = NULL, updated_at = NOW() WHERE id = $1`,
+      userId,
+    );
+
+    if (target.organiser_id) {
+      await this.prisma.organiser
+        .update({ where: { id: target.organiser_id }, data: { status: 'ACTIVE' } })
+        .catch(() => {});
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'unblock_user',
+        entityType: 'user',
+        entityId: userId,
+        metadata: { adminId: adminUserId, userEmail: target.email },
+        ip,
+        userAgent,
+      },
+    });
+
+    return { id: userId, status: 'ACTIVE' };
+  }
+
+  // ──────────────────────────────────────────────
+  // Organiser Application Approval / Rejection
+  // ──────────────────────────────────────────────
+
+  async listOrganiserApplications(
+    params: PaginationParams & { status?: string; search?: string },
+  ) {
+    const { page, pageSize, status, search } = params;
+    const offset = (page - 1) * pageSize;
+    const statusFilter = status && ['PENDING', 'APPROVED', 'REJECTED'].includes(status) ? status : null;
+    const searchPattern = search?.trim() ? `%${search.trim()}%` : null;
+
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        user_id: string;
+        organisation: string;
+        contact_email: string;
+        contact_mobile: string;
+        website_url: string | null;
+        description: string | null;
+        status: string;
+        rejection_reason: string | null;
+        reviewed_at: Date | null;
+        created_at: Date;
+        user_full_name: string;
+        user_email: string;
+        user_mobile: string | null;
+        user_status: string;
+      }>
+    >(
+      `SELECT oa.id, oa.user_id, oa.organisation, oa.contact_email, oa.contact_mobile,
+              oa.website_url, oa.description, oa.status::text AS status,
+              oa.rejection_reason, oa.reviewed_at, oa.created_at,
+              u.full_name AS user_full_name, u.email AS user_email, u.mobile AS user_mobile,
+              u.status::text AS user_status
+       FROM organiser_applications oa
+       JOIN users u ON u.id = oa.user_id
+       WHERE ($1::text IS NULL OR oa.status::text = $1)
+         AND (
+           $2::text IS NULL
+           OR oa.organisation ILIKE $2
+           OR u.full_name ILIKE $2
+           OR u.email ILIKE $2
+           OR oa.contact_email ILIKE $2
+         )
+       ORDER BY CASE WHEN oa.status = 'PENDING' THEN 0 ELSE 1 END, oa.created_at DESC
+       LIMIT $3 OFFSET $4`,
+      statusFilter,
+      searchPattern,
+      pageSize,
+      offset,
+    );
+
+    const countRows = await this.prisma.$queryRawUnsafe<Array<{ total: bigint }>>(
+      `SELECT COUNT(*) AS total
+       FROM organiser_applications oa
+       JOIN users u ON u.id = oa.user_id
+       WHERE ($1::text IS NULL OR oa.status::text = $1)
+         AND (
+           $2::text IS NULL
+           OR oa.organisation ILIKE $2
+           OR u.full_name ILIKE $2
+           OR u.email ILIKE $2
+           OR oa.contact_email ILIKE $2
+         )`,
+      statusFilter,
+      searchPattern,
+    );
+
+    const totalItems = Number(countRows[0]?.total ?? 0);
+
+    return {
+      data: rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        organisation: r.organisation,
+        organisationName: r.organisation,
+        contactName: r.user_full_name,
+        contactEmail: r.contact_email,
+        contactMobile: r.contact_mobile,
+        websiteUrl: r.website_url,
+        website: r.website_url,
+        description: r.description,
+        notes: r.description,
+        eventTypes: null,
+        expectedScale: null,
+        status: r.status,
+        rejectionReason: r.rejection_reason,
+        reviewedAt: r.reviewed_at,
+        createdAt: r.created_at,
+        applicant: {
+          id: r.user_id,
+          fullName: r.user_full_name,
+          email: r.user_email,
+          mobile: r.user_mobile,
+          status: r.user_status,
+        },
+        user: {
+          fullName: r.user_full_name,
+          email: r.user_email,
+          mobile: r.user_mobile,
+          status: r.user_status,
+        },
+      })),
+      meta: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+      },
+    };
+  }
+
+  async approveOrganiserApplication(
+    appId: string,
+    adminUserId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const appRows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        user_id: string;
+        organisation: string;
+        contact_email: string;
+        contact_mobile: string;
+        status: string;
+      }>
+    >(
+      `SELECT id, user_id, organisation, contact_email, contact_mobile, status::text AS status
+       FROM organiser_applications WHERE id = $1 LIMIT 1`,
+      appId,
+    );
+
+    const app = appRows[0];
+    if (!app) throw new NotFoundException('Organiser application not found');
+    if (app.status !== 'PENDING') {
+      throw new BadRequestException(`Application is already ${app.status}`);
+    }
+
+    const userRows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        full_name: string;
+        email: string;
+        mobile: string | null;
+        password_hash: string | null;
+        organiser_id: string | null;
+        is_admin: boolean;
+      }>
+    >(
+      `SELECT id, full_name, email, mobile, password_hash, organiser_id, is_admin
+       FROM users WHERE id = $1 LIMIT 1`,
+      app.user_id,
+    );
+    const applicant = userRows[0];
+    if (!applicant) throw new NotFoundException('Applicant user account not found');
+
+    // Create or link the Organiser profile for this stable userId
+    let organiserId = applicant.organiser_id;
+    if (!organiserId) {
+      const existingOrg = await this.prisma.organiser.findUnique({
+        where: { email: applicant.email.toLowerCase() },
+        select: { id: true },
+      });
+      if (existingOrg) {
+        organiserId = existingOrg.id;
+        await this.prisma.organiser.update({
+          where: { id: organiserId },
+          data: {
+            organisation: app.organisation,
+            mobile: app.contact_mobile || applicant.mobile || '',
+            status: 'ACTIVE',
+            emailVerifiedAt: new Date(),
+          },
+        });
+      } else {
+        const createdOrg = await this.prisma.organiser.create({
+          data: {
+            name: applicant.full_name,
+            organisation: app.organisation,
+            email: applicant.email.toLowerCase(),
+            mobile: app.contact_mobile || applicant.mobile || '',
+            passwordHash:
+              applicant.password_hash ?? (await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10)),
+            status: 'ACTIVE',
+            emailVerifiedAt: new Date(),
+          },
+        });
+        organiserId = createdOrg.id;
+      }
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE organisers SET user_id = $1 WHERE id = $2`,
+        applicant.id,
+        organiserId,
+      );
+    }
+
+    const nextPortal = applicant.is_admin ? 'ADMIN' : 'ORGANISER';
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE users
+       SET can_attend = true,
+           can_organise = true,
+           organiser_id = $1,
+           default_portal = $2::"DefaultPortal",
+           updated_at = NOW()
+       WHERE id = $3`,
+      organiserId,
+      nextPortal,
+      applicant.id,
+    );
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE organiser_applications
+       SET status = 'APPROVED'::"ApplicationStatus",
+           rejection_reason = NULL,
+           reviewed_by_user_id = $1,
+           reviewed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $2`,
+      adminUserId,
+      appId,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'approve_organiser_application',
+        entityType: 'organiser_application',
+        entityId: appId,
+        metadata: {
+          adminId: adminUserId,
+          userId: applicant.id,
+          userEmail: applicant.email,
+          organisation: app.organisation,
+          organiserId,
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    this.realtime.emitToUser(applicant.id, 'organiser_application:approved', {
+      applicationId: appId,
+      organisation: app.organisation,
+      organiserId,
+    });
+
+    this.logger.log(`Organiser application ${appId} approved for ${applicant.email} -> org ${organiserId}`);
+
+    return {
+      id: appId,
+      status: 'APPROVED',
+      userId: applicant.id,
+      organiserId,
+      organisation: app.organisation,
+    };
+  }
+
+  async rejectOrganiserApplication(
+    appId: string,
+    reason: string,
+    adminUserId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const appRows = await this.prisma.$queryRawUnsafe<
+      Array<{ id: string; user_id: string; organisation: string; status: string }>
+    >(
+      `SELECT id, user_id, organisation, status::text AS status
+       FROM organiser_applications WHERE id = $1 LIMIT 1`,
+      appId,
+    );
+
+    const app = appRows[0];
+    if (!app) throw new NotFoundException('Organiser application not found');
+    if (app.status !== 'PENDING') {
+      throw new BadRequestException(`Application is already ${app.status}`);
+    }
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE organiser_applications
+       SET status = 'REJECTED'::"ApplicationStatus",
+           rejection_reason = $1,
+           reviewed_by_user_id = $2,
+           reviewed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $3`,
+      reason.trim(),
+      adminUserId,
+      appId,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'reject_organiser_application',
+        entityType: 'organiser_application',
+        entityId: appId,
+        metadata: {
+          adminId: adminUserId,
+          userId: app.user_id,
+          organisation: app.organisation,
+          reason: reason.trim(),
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    this.realtime.emitToUser(app.user_id, 'organiser_application:rejected', {
+      applicationId: appId,
+      reason: reason.trim(),
+    });
+
+    return { id: appId, status: 'REJECTED', rejectionReason: reason.trim() };
+  }
+
+  // ──────────────────────────────────────────────
+  // Admin Management (Authorised Admins Only)
+  // ──────────────────────────────────────────────
+
+  async listAdmins() {
+    const rows = await this.prisma.$queryRawUnsafe<
+      Array<{
+        id: string;
+        full_name: string;
+        email: string;
+        mobile: string | null;
+        admin_login_id: string | null;
+        status: string;
+        blocked_reason: string | null;
+        last_login_at: Date | null;
+        created_at: Date;
+      }>
+    >(
+      `SELECT id, full_name, email, mobile, admin_login_id, status::text AS status,
+              blocked_reason, last_login_at, created_at
+       FROM users
+       WHERE is_admin = true
+       ORDER BY created_at ASC`,
+    );
+
+    return {
+      data: rows.map((a) => ({
+        id: a.id,
+        userId: a.id,
+        superAdminId: null,
+        fullName: a.full_name,
+        email: a.email,
+        mobile: a.mobile,
+        adminLoginId: a.admin_login_id,
+        status: a.status,
+        blockedReason: a.blocked_reason,
+        lastLoginAt: a.last_login_at,
+        createdAt: a.created_at,
+      })),
+    };
+  }
+
+  async createAdminAccount(
+    dto: {
+      fullName: string;
+      email: string;
+      password: string;
+      mobile?: string;
+      adminLoginId?: string;
+    },
+    adminUserId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.prisma.$queryRawUnsafe<Array<{ id: string; is_admin: boolean }>>(
+      `SELECT id, is_admin FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+      email,
+    );
+    if (existing[0]?.is_admin) {
+      throw new ConflictException('An admin account with this email already exists.');
+    }
+
+    // Allocate next VIMS-ADM-XXX code (or honour explicit unused code)
+    const usedCodes = await this.prisma.$queryRawUnsafe<Array<{ admin_login_id: string }>>(
+      `SELECT admin_login_id FROM users WHERE admin_login_id IS NOT NULL`,
+    );
+    const codeSet = new Set(usedCodes.map((r) => r.admin_login_id.toUpperCase()));
+    const requestedCode = dto.adminLoginId?.trim().toUpperCase();
+    let adminLoginId = requestedCode || 'VIMS-ADM-001';
+    if (requestedCode && codeSet.has(requestedCode)) {
+      throw new ConflictException(`Admin Login ID ${requestedCode} is already assigned.`);
+    }
+    if (!requestedCode) {
+      let seq = 1;
+      while (codeSet.has(adminLoginId)) {
+        seq += 1;
+        adminLoginId = `VIMS-ADM-${String(seq).padStart(3, '0')}`;
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const mobileNormalized = normalizeMobile(dto.mobile);
+
+    const sa = await this.prisma.superAdmin.upsert({
+      where: { email },
+      update: { name: dto.fullName.trim(), passwordHash },
+      create: {
+        email,
+        name: dto.fullName.trim(),
+        passwordHash,
+        mfaEnabled: false,
+      },
+    });
+
+    let userId: string;
+    if (existing[0]) {
+      userId = existing[0].id;
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE users
+         SET full_name = $1,
+             admin_login_id = $2,
+             password_hash = $3,
+             is_admin = true,
+             can_attend = true,
+             default_portal = 'ADMIN'::"DefaultPortal",
+             super_admin_id = $4,
+             email_verified_at = COALESCE(email_verified_at, NOW()),
+             status = 'ACTIVE'::"AccountStatus",
+             updated_at = NOW()
+         WHERE id = $5`,
+        dto.fullName.trim(),
+        adminLoginId,
+        passwordHash,
+        sa.id,
+        userId,
+      );
+    } else {
+      userId = `usr_${crypto.randomBytes(10).toString('hex')}`;
+      await this.prisma.$executeRawUnsafe(
+        `INSERT INTO users (
+           id, full_name, email, mobile, mobile_normalized, admin_login_id, password_hash,
+           status, email_verified_at, can_attend, can_organise, is_admin,
+           default_portal, super_admin_id, created_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE'::"AccountStatus", NOW(), true, false, true, 'ADMIN'::"DefaultPortal", $8, NOW(), NOW())`,
+        userId,
+        dto.fullName.trim(),
+        email,
+        dto.mobile?.trim() || null,
+        mobileNormalized,
+        adminLoginId,
+        passwordHash,
+        sa.id,
+      );
+    }
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE super_admins SET user_id = $1, admin_login_id = $2 WHERE id = $3`,
+      userId,
+      adminLoginId,
+      sa.id,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'create_admin_account',
+        entityType: 'admin',
+        entityId: userId,
+        metadata: { createdByAdminId: adminUserId, email, adminLoginId },
+        ip,
+        userAgent,
+      },
+    });
+
+    return {
+      id: userId,
+      fullName: dto.fullName.trim(),
+      email,
+      adminLoginId,
+      status: 'ACTIVE',
+    };
+  }
+
+  async updateAdminStatus(
+    targetUserId: string,
+    status: 'ACTIVE' | 'BLOCKED',
+    reason: string | undefined,
+    adminUserId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    if (status === 'BLOCKED') {
+      return this.blockUser(targetUserId, reason ?? 'Admin access disabled.', adminUserId, ip, userAgent);
+    }
+    return this.unblockUser(targetUserId, adminUserId, ip, userAgent);
   }
 
   // ──────────────────────────────────────────────

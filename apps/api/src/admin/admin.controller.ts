@@ -33,6 +33,7 @@ import {
   IsEmail,
   IsDateString,
   MaxLength,
+  MinLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { TicketStatus, TicketPriority, AttendeeRole } from '@prisma/client';
@@ -82,6 +83,27 @@ class UpdateTicketDto {
   @IsOptional() @IsEnum(TicketStatus) status?: TicketStatus;
   @IsOptional() @IsEnum(TicketPriority) priority?: TicketPriority;
   @IsOptional() @IsString() adminNote?: string;
+}
+
+class BlockUserDto {
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+}
+
+class RejectOrganiserApplicationDto {
+  @IsString() @IsNotEmpty() @MaxLength(500) reason: string;
+}
+
+class CreateAdminAccountDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) fullName: string;
+  @IsEmail() email: string;
+  @IsString() @MinLength(8) @MaxLength(128) password: string;
+  @IsOptional() @IsString() @MaxLength(30) mobile?: string;
+  @IsOptional() @IsString() @MaxLength(32) adminLoginId?: string;
+}
+
+class UpdateAdminStatusDto {
+  @IsString() @IsNotEmpty() status: 'ACTIVE' | 'BLOCKED';
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
 }
 
 @Controller('admin')
@@ -471,6 +493,135 @@ export class AdminController {
     return this.adminService.updatePlatformSettings(
       dto,
       user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  // ──────────────────────────────────────────────
+  // User Management (Unified Users)
+  // ──────────────────────────────────────────────
+
+  @Get('users')
+  async listUsers(
+    @Query('page', new ParseIntPipe({ optional: true })) page = 1,
+    @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
+    @Query('status') status?: string,
+    @Query('role') role?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.adminService.listUsers({ page, pageSize, status, role, search });
+  }
+
+  @Patch('users/:userId/block')
+  async blockUser(
+    @Param('userId') userId: string,
+    @Body() dto: BlockUserDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.blockUser(
+      userId,
+      dto.reason ?? 'Blocked by administrator.',
+      user.userId ?? user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('users/:userId/unblock')
+  async unblockUser(
+    @Param('userId') userId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.unblockUser(
+      userId,
+      user.userId ?? user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  // ──────────────────────────────────────────────
+  // Organiser Applications (Approval / Rejection)
+  // ──────────────────────────────────────────────
+
+  @Get('organiser-applications')
+  async listOrganiserApplications(
+    @Query('page', new ParseIntPipe({ optional: true })) page = 1,
+    @Query('pageSize', new ParseIntPipe({ optional: true })) pageSize = 20,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.adminService.listOrganiserApplications({ page, pageSize, status, search });
+  }
+
+  @Patch('organiser-applications/:id/approve')
+  async approveOrganiserApplication(
+    @Param('id') id: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.approveOrganiserApplication(
+      id,
+      user.userId ?? user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('organiser-applications/:id/reject')
+  async rejectOrganiserApplication(
+    @Param('id') id: string,
+    @Body() dto: RejectOrganiserApplicationDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.rejectOrganiserApplication(
+      id,
+      dto.reason,
+      user.userId ?? user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  // ──────────────────────────────────────────────
+  // Admin Management (Authorised Admins Only)
+  // ──────────────────────────────────────────────
+
+  @Get('admins')
+  async listAdmins() {
+    return this.adminService.listAdmins();
+  }
+
+  @Post('admins')
+  async createAdmin(
+    @Body() dto: CreateAdminAccountDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createAdminAccount(
+      dto,
+      user.userId ?? user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('admins/:userId/status')
+  async updateAdminStatus(
+    @Param('userId') userId: string,
+    @Body() dto: UpdateAdminStatusDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAdminStatus(
+      userId,
+      dto.status,
+      dto.reason,
+      user.userId ?? user.sub,
       req.ip ?? req.socket.remoteAddress ?? 'unknown',
       req.headers['user-agent'] ?? 'unknown',
     );

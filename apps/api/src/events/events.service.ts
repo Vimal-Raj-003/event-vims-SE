@@ -83,12 +83,19 @@ export class EventsService {
       },
     });
 
-    /* Update qrUrl with the real eventId */
-    const qrUrl = `${baseUrl}/auth/attendee/register?eventId=${event.id}&eventName=${encodeURIComponent(dto.name)}`;
+    /* Update qrUrl and stable owner_user_id with the real eventId */
+    const qrUrl = `${baseUrl}/e/${event.slug}`;
     await this.prisma.event.update({
       where: { id: event.id },
       data: { qrUrl },
     });
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE events e
+       SET owner_user_id = o.user_id
+       FROM organisers o
+       WHERE e.id = $1 AND o.id = e.organiser_id AND o.user_id IS NOT NULL`,
+      event.id,
+    );
 
     const org = await this.prisma.organiser.findUnique({
       where: { id: organiserId },

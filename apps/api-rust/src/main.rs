@@ -3,6 +3,7 @@ mod auth;
 mod events;
 mod ocr;
 mod realtime;
+mod unified_auth;
 
 use axum::{
     extract::State,
@@ -106,6 +107,15 @@ async fn main() {
         .route(
             "/api/v1/public/events/{event_id}/preview-attendees",
             get(events::preview_attendees),
+        )
+        // Unified Single Authentication & Organiser Application
+        .route("/api/v1/auth/login", post(unified_auth::unified_login))
+        .route("/api/v1/auth/register", post(unified_auth::unified_register))
+        .route("/api/v1/auth/verify-email", post(unified_auth::unified_verify_email))
+        .route("/api/v1/auth/me", get(unified_auth::unified_me))
+        .route(
+            "/api/v1/auth/organiser-application",
+            post(unified_auth::apply_organiser),
         )
         .route("/api/v1/auth/organiser/login", post(auth::organiser_login))
         .route("/api/v1/auth/super-admin/login", post(auth::super_admin_login))

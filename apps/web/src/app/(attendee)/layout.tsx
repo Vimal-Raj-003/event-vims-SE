@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { apiClient } from "@/lib/api-client";
+import { getRealtimeSocket } from "@/lib/realtime-socket";
 import { useAnalytics, useAttendeeProfile } from "@/lib/hooks/use-attendee";
 import { useToast } from "@/hooks/use-toast";
 import { LiquidNavBar, type LiquidNavTab } from "@/components/LiquidNavBar";
@@ -73,10 +75,10 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
                 </span>
               </Link>
               <Link
-                href="/auth/attendee/login"
+                href="/login"
                 className="rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#14223A] px-3 py-1.5 text-xs font-bold text-foreground hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
               >
-                Sign in
+                Login
               </Link>
             </div>
           </header>
@@ -126,10 +128,141 @@ export default function AttendeeLayout({ children }: { children: React.ReactNode
 function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, profileCompleted, setProfileCompleted } = useAuthStore();
+  const { isAuthenticated, user, activeEventId, profileCompleted, setProfileCompleted } = useAuthStore();
   const { data: profile, isLoading: profileLoading } = useAttendeeProfile();
   const { data: analytics } = useAnalytics();
   const [extraAnnouncements, setExtraAnnouncements] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [unreadDbNotifs, setUnreadDbNotifs] = useState(0);
+  const [chatBanner, setChatBanner] = useState<{
+    eventId: string;
+    peerId: string;
+    senderName: string;
+    body: string;
+    count?: number;
+  } | null>(null);
+  const offlineBannerShownRef = useState(() => ({ shown: false }))[0];
+
+  const syncUnreadChatAndNotifs = useCallback(async (showOfflineBanner = false) => {
+    try {
+      const [inboxRes, notifRes] = await Promise.allSettled([
+        apiClient.get<{
+          totalUnread?: number;
+          data?: Array<{
+            eventId: string;
+            unreadCount: number;
+            peer: { id: string; firstName: string; lastName: string };
+            lastMessage?: { body: string } | null;
+          }>;
+        }>("/chat/inbox"),
+        apiClient.get<{ unreadCount?: number }>("/notifications?pageSize=1"),
+      ]);
+
+      if (inboxRes.status === "fulfilled") {
+        const total = inboxRes.value.data?.totalUnread ?? 0;
+        setUnreadChatCount(total);
+
+        // If user received messages while offline, show a WhatsApp-style clickable top banner on return!
+        if (
+          showOfflineBanner &&
+          !offlineBannerShownRef.shown &&
+          total > 0 &&
+          !pathname.startsWith("/chats")
+        ) {
+          const unreadThreads = (inboxRes.value.data?.data ?? []).filter((d) => d.unreadCount > 0);
+          const top = unreadThreads[0];
+          if (top) {
+            offlineBannerShownRef.shown = true;
+            const senderName = `${top.peer.firstName} ${top.peer.lastName}`.trim();
+            setChatBanner({
+              eventId: top.eventId,
+              peerId: unreadThreads.length === 1 ? top.peer.id : "",
+              senderName:
+                unreadThreads.length === 1
+                  ? senderName
+                  : `${senderName} + ${unreadThreads.length - 1} other`,
+              body: top.lastMessage?.body ?? "Sent you a new message",
+              count: total,
+            });
+          }
+        }
+      }
+
+      if (notifRes.status === "fulfilled") {
+        setUnreadDbNotifs(notifRes.value.data?.unreadCount ?? 0);
+      }
+    } catch {
+      // ignore if unauthenticated
+    }
+  }, [offlineBannerShownRef, pathname]);
+
+  useEffect(() => {
+    syncUnreadChatAndNotifs(true);
+    const onSync = () => syncUnreadChatAndNotifs(false);
+    const onWake = () => syncUnreadChatAndNotifs(true);
+    window.addEventListener("vims:chat-sync", onSync);
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onWake);
+
+    const socket = getRealtimeSocket();
+    const onLiveMessage = (payload: {
+      eventId?: string;
+      peerId?: string;
+      senderName?: string;
+      message?: { senderId?: string; body?: string };
+    }) => {
+      syncUnreadChatAndNotifs(false);
+      const myIds = new Set([user?.id, user?.attendeeId].filter(Boolean));
+      if (!payload?.message || myIds.has(payload.message.senderId)) return;
+
+      // Show clickable WhatsApp-style top notification banner if not already in that chat
+      const currentParams = new URLSearchParams(window.location.search);
+      const inSameChat =
+        pathname.startsWith("/chats") &&
+        currentParams.get("peerId") === payload.peerId;
+      if (!inSameChat && payload.eventId && payload.peerId) {
+        setChatBanner({
+          eventId: payload.eventId,
+          peerId: payload.peerId,
+          senderName: payload.senderName || "New Message",
+          body: payload.message.body || "",
+        });
+      }
+
+      // Native browser notification when tab is backgrounded
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        document.visibilityState === "hidden" &&
+        Notification.permission === "granted"
+      ) {
+        const n = new Notification(payload.senderName || "New VIMS Message", {
+          body: payload.message.body || "",
+        });
+        n.onclick = () => {
+          window.focus();
+          if (payload.eventId && payload.peerId) {
+            router.push(
+              `/chats?eventId=${encodeURIComponent(payload.eventId)}&peerId=${encodeURIComponent(payload.peerId)}`,
+            );
+          }
+        };
+      }
+    };
+
+    socket?.on("chat:message", onLiveMessage);
+    socket?.on("chat:read", onSync);
+    const poll = setInterval(() => syncUnreadChatAndNotifs(false), 20000);
+
+    return () => {
+      window.removeEventListener("vims:chat-sync", onSync);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
+      socket?.off("chat:message", onLiveMessage);
+      socket?.off("chat:read", onSync);
+      clearInterval(poll);
+    };
+  }, [syncUnreadChatAndNotifs, pathname, router, user?.id, user?.attendeeId]);
 
   useEffect(() => {
     function syncAnnouncements() {
@@ -149,7 +282,11 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
   }, [pathname]);
 
   const unreadNotifs =
-    pathname === "/requests" ? 0 : (analytics?.connections?.pending ?? 0) + extraAnnouncements;
+    pathname === "/requests"
+      ? 0
+      : (analytics?.connections?.pending ?? 0) +
+        extraAnnouncements +
+        Math.max(unreadDbNotifs, unreadChatCount);
   const navTabs: LiquidNavTab[] = TABS;
   const profileWithMeta = profile as
     | { firstName?: string; lastName?: string; designation?: string; event?: { name: string }; profileCompleted?: boolean }
@@ -166,20 +303,27 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
     const authRaw = localStorage.getItem("vims:auth");
     const tokens = localStorage.getItem("vims:tokens");
     if (!authRaw && !tokens) {
-      router.replace("/auth/attendee/login");
+      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
       return;
     }
 
     try {
       const parsed = authRaw ? JSON.parse(authRaw) : null;
-      const role = parsed?.state?.user?.role;
-      if (role && role !== "attendee") {
-        router.replace("/auth/attendee/login");
+      const storedUser = parsed?.state?.user;
+      if (!storedUser && !tokens) {
+        router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+        return;
+      }
+      // Dual capability: Attendees, Approved Organisers, and Admins can all use Attendee Mode
+      if (storedUser?.capabilities && storedUser.capabilities.attendee === false) {
+        router.replace("/login");
       }
     } catch {
-      router.replace("/auth/attendee/login");
+      if (!tokens) {
+        router.replace("/login");
+      }
     }
-  }, [isPublicQrLanding, router]);
+  }, [isPublicQrLanding, isOnSpotWizard, pathname, router]);
 
   useEffect(() => {
     if (typeof apiProfileCompleted === "boolean" && apiProfileCompleted !== profileCompleted) {
@@ -190,10 +334,12 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (isPublicQrLanding) return;
     if (profileLoading || apiProfileCompleted === undefined) return;
-    if (isAuthenticated && !apiProfileCompleted && !pathname.startsWith("/wizard")) {
+    // Allow newly registered users with 0 joined events to use Attendee Home without being forced into event wizard
+    const hasJoinedEvent = Boolean(activeEventId || user?.eventId);
+    if (isAuthenticated && hasJoinedEvent && !apiProfileCompleted && !pathname.startsWith("/wizard")) {
       router.replace("/wizard");
     }
-  }, [isPublicQrLanding, isAuthenticated, apiProfileCompleted, profileLoading, pathname, router]);
+  }, [isPublicQrLanding, isAuthenticated, activeEventId, user?.eventId, apiProfileCompleted, profileLoading, pathname, router]);
 
   const activeTabIndex = Math.max(
     0,
@@ -219,7 +365,22 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
               </div>
             </Link>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
+              <Link
+                href="/chats"
+                className="relative rounded-xl p-2 text-[#0E1F3D]/80 dark:text-slate-200 hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
+                aria-label="Chats"
+                title="Chats"
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 01.778-.332 48.294 48.294 0 005.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+                </svg>
+                {unreadChatCount > 0 && (
+                  <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0D9488] px-1 text-[9px] font-extrabold text-white">
+                    {unreadChatCount > 9 ? "9+" : unreadChatCount}
+                  </span>
+                )}
+              </Link>
               <Link
                 href="/requests"
                 className="relative rounded-xl p-2 text-[#0E1F3D]/80 dark:text-slate-200 hover:bg-[#EFE9DC] dark:hover:bg-white/10 transition-colors"
@@ -237,6 +398,46 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
             </div>
           </div>
         </header>
+
+        {/* Clickable WhatsApp-Style Live & Offline Message Notification Banner */}
+        {chatBanner && !pathname.startsWith("/chats") && (
+          <div className="px-3 pt-2.5 z-40">
+            <div className="flex items-center gap-2.5 rounded-2xl bg-[#0E1F3D] border border-[#5EEAD4]/35 px-3.5 py-2.5 text-white shadow-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  const dest = chatBanner.peerId
+                    ? `/chats?eventId=${encodeURIComponent(chatBanner.eventId)}&peerId=${encodeURIComponent(chatBanner.peerId)}`
+                    : "/chats";
+                  setChatBanner(null);
+                  router.push(dest);
+                }}
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0D9488] text-xs font-extrabold text-white">
+                  {chatBanner.count && chatBanner.count > 1 ? chatBanner.count : "💬"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-extrabold text-[#5EEAD4] truncate">
+                      {chatBanner.senderName}
+                    </p>
+                    <span className="text-[10px] font-bold text-[#E6DEC8]/80">· Tap to reply</span>
+                  </div>
+                  <p className="text-xs text-slate-200 truncate">{chatBanner.body}</p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatBanner(null)}
+                aria-label="Dismiss notification"
+                className="rounded-full p-1 text-slate-300 hover:bg-white/10"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Mobile App Single-Column Main Content */}
         <main className="w-full flex-1 px-4 pb-28 pt-4">

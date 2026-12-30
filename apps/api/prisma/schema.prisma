@@ -8,21 +8,79 @@ datasource db {
   directUrl = env("DATABASE_URL_DIRECT")
 }
 
+model User {
+  id                    String                 @id @default(cuid())
+  fullName              String                 @map("full_name")
+  email                 String                 @unique
+  mobile                String?
+  mobileNormalized      String?                @unique @map("mobile_normalized")
+  adminLoginId          String?                @unique @map("admin_login_id")
+  passwordHash          String?                @map("password_hash")
+  status                AccountStatus          @default(ACTIVE)
+  blockedReason         String?                @map("blocked_reason")
+  emailVerifiedAt       DateTime?              @map("email_verified_at")
+  canAttend             Boolean                @default(true) @map("can_attend")
+  canOrganise           Boolean                @default(false) @map("can_organise")
+  isAdmin               Boolean                @default(false) @map("is_admin")
+  defaultPortal         DefaultPortal          @default(ATTENDEE) @map("default_portal")
+  organiserId           String?                @unique @map("organiser_id")
+  superAdminId          String?                @unique @map("super_admin_id")
+  lastLoginAt           DateTime?              @map("last_login_at")
+  createdAt             DateTime               @default(now()) @map("created_at")
+  updatedAt             DateTime               @updatedAt @map("updated_at")
+  organiser             Organiser?             @relation("UserOrganiserLink", fields: [organiserId], references: [id])
+  superAdmin            SuperAdmin?            @relation("UserSuperAdminLink", fields: [superAdminId], references: [id])
+  attendees             Attendee[]
+  ownedEvents           Event[]                @relation("EventOwnerUser")
+  organiserApplications OrganiserApplication[]
+  auditLogs             AuditLog[]             @relation("AuditActorUser")
+
+  @@index([status])
+  @@index([canOrganise])
+  @@index([isAdmin])
+  @@map("users")
+}
+
+model OrganiserApplication {
+  id               String            @id @default(cuid())
+  userId           String            @map("user_id")
+  organisation     String
+  contactEmail     String            @map("contact_email")
+  contactMobile    String            @map("contact_mobile")
+  websiteUrl       String?           @map("website_url")
+  description      String?           @db.VarChar(1000)
+  status           ApplicationStatus @default(PENDING)
+  rejectionReason  String?           @map("rejection_reason")
+  reviewedByUserId String?           @map("reviewed_by_user_id")
+  reviewedAt       DateTime?         @map("reviewed_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("organiser_applications")
+}
+
 model SuperAdmin {
   id           String    @id @default(cuid())
   email        String    @unique
+  adminLoginId String?   @unique @map("admin_login_id")
+  userId       String?   @unique @map("user_id")
   passwordHash String    @map("password_hash")
   name         String
   mfaEnabled   Boolean   @default(false) @map("mfa_enabled")
   lastLoginAt  DateTime? @map("last_login_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
+  user         User?     @relation("UserSuperAdminLink")
 
   @@map("super_admins")
 }
 
 model Organiser {
   id              String             @id @default(cuid())
+  userId          String?            @unique @map("user_id")
   name            String
   organisation    String
   email           String             @unique
@@ -32,6 +90,7 @@ model Organiser {
   emailVerifiedAt DateTime?          @map("email_verified_at")
   createdAt       DateTime           @default(now()) @map("created_at")
   updatedAt       DateTime           @updatedAt @map("updated_at")
+  user            User?              @relation("UserOrganiserLink")
   announcements   Announcement[]
   auditLogs       AuditLog[]
   events          Event[]
@@ -44,6 +103,7 @@ model Organiser {
 model Event {
   id               String                @id @default(cuid())
   organiserId      String                @map("organiser_id")
+  ownerUserId      String?               @map("owner_user_id")
   slug             String                @unique
   shortHash        String                @unique @map("short_hash")
   name             String
@@ -74,8 +134,10 @@ model Event {
   fieldConfigs     EventFieldConfig[]
   eventRules       EventRule?
   organiser        Organiser             @relation(fields: [organiserId], references: [id])
+  ownerUser        User?                 @relation("EventOwnerUser", fields: [ownerUserId], references: [id])
 
   @@index([organiserId])
+  @@index([ownerUserId])
   @@index([status])
   @@index([startAt])
   @@map("events")
@@ -107,6 +169,7 @@ model EventRule {
 model Attendee {
   id                  String              @id @default(cuid())
   eventId             String              @map("event_id")
+  userId              String?             @map("user_id")
   firstName           String              @map("first_name")
   lastName            String              @map("last_name")
   email               String
@@ -142,6 +205,7 @@ model Attendee {
   cardShareCount      Int                 @default(0) @map("card_share_count")
   qrScanCount         Int                 @default(0) @map("qr_scan_count")
   event               Event               @relation(fields: [eventId], references: [id])
+  user                User?               @relation(fields: [userId], references: [id])
   receivedConnections ConnectionRequest[] @relation("ReceivedConnections")
   sentConnections     ConnectionRequest[] @relation("SentConnections")
   notifications       Notification[]
@@ -159,6 +223,7 @@ model Attendee {
 
   @@unique([eventId, email])
   @@index([eventId])
+  @@index([userId])
   @@index([eventId, businessType])
   @@index([eventId, industry])
   @@index([eventId, city])
@@ -210,20 +275,23 @@ model Announcement {
 }
 
 model AuditLog {
-  id         String     @id @default(cuid())
-  actorId    String?    @map("actor_id")
-  actorRole  String?    @map("actor_role")
-  action     String
-  entityType String     @map("entity_type")
-  entityId   String?    @map("entity_id")
-  metadata   Json       @default("{}")
-  ip         String?
-  userAgent  String?    @map("user_agent")
-  createdAt  DateTime   @default(now()) @map("created_at")
-  organiser  Organiser? @relation(fields: [actorId], references: [id])
+  id          String     @id @default(cuid())
+  actorId     String?    @map("actor_id")
+  actorUserId String?    @map("actor_user_id")
+  actorRole   String?    @map("actor_role")
+  action      String
+  entityType  String     @map("entity_type")
+  entityId    String?    @map("entity_id")
+  metadata    Json       @default("{}")
+  ip          String?
+  userAgent   String?    @map("user_agent")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  organiser   Organiser? @relation(fields: [actorId], references: [id])
+  actorUser   User?      @relation("AuditActorUser", fields: [actorUserId], references: [id])
 
   @@index([entityType, entityId])
   @@index([actorId])
+  @@index([actorUserId])
   @@index([createdAt])
   @@map("audit_logs")
 }
@@ -479,6 +547,24 @@ model PlatformSettings {
   updatedAt                   DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+  SUSPENDED
+}
+
+enum DefaultPortal {
+  ATTENDEE
+  ORGANISER
+  ADMIN
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum TicketStatus {

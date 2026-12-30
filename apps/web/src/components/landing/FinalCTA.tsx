@@ -24,15 +24,21 @@ export function FinalCTA() {
         <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto">
           Launch your first event in under five minutes — completely free during beta, with visiting card OCR, QR exchange, and live ROI tracking included.
         </p>
-        <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-          <Link href="/auth/organiser/signup" className="btn-primary px-7 py-3.5 text-base">
-            Create Your First Event
+        <div className="mt-10 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5">
+          <Link href="/register" className="btn-primary px-7 py-3.5 text-base">
+            Create Account
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5-5 5M6 12h12" />
             </svg>
           </Link>
-          <Link href="/auth/attendee/login" className="btn-ghost px-7 py-3.5 text-base">
-            Attendee? Join Event
+          <Link href="/login" className="btn-ghost px-7 py-3.5 text-base">
+            Login
+          </Link>
+          <Link
+            href="/organiser/apply"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4B483]/45 bg-white/[0.08] px-6 py-3.5 text-sm font-bold text-[#E6DEC8] hover:bg-white/15 transition-all"
+          >
+            Want to be an Organiser? →
           </Link>
         </div>
       </div>

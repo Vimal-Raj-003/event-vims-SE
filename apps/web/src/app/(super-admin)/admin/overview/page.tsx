@@ -10,6 +10,9 @@ import { LinkLoader } from "@/components/LinkLoader";
 import { EventQrShareSheet, type ApprovedQrEvent } from "@/components/EventQrShareSheet";
 
 interface Analytics {
+  totalUsers?: number;
+  blockedUsers?: number;
+  pendingOrganiserApplications?: number;
   totalOrganisers: number;
   totalEvents: number;
   totalAttendees: number;
@@ -188,9 +191,9 @@ export default function AdminOverviewPage() {
   const kpis = [
     {
       label: "Pending",
-      value: analytics.pendingEvents ?? pendingEvents.length,
+      value: (analytics.pendingEvents ?? pendingEvents.length) + (analytics.pendingOrganiserApplications ?? 0),
       accent: "text-amber-600 dark:text-amber-400",
-      sub: "Awaiting approval",
+      sub: `${analytics.pendingEvents ?? pendingEvents.length} events · ${analytics.pendingOrganiserApplications ?? 0} org apps`,
     },
     {
       label: "Live Events",
@@ -199,10 +202,10 @@ export default function AdminOverviewPage() {
       sub: `of ${analytics.totalEvents} total`,
     },
     {
-      label: "Organisers",
-      value: analytics.totalOrganisers,
+      label: "Users",
+      value: analytics.totalUsers ?? analytics.totalAttendees,
       accent: "text-foreground",
-      sub: `${analytics.activeOrganisers ?? analytics.totalOrganisers} active`,
+      sub: `${analytics.totalOrganisers} orgs · ${analytics.blockedUsers ?? 0} blocked`,
     },
     {
       label: "Attendees",
@@ -223,7 +226,7 @@ export default function AdminOverviewPage() {
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#E6DEC8]">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Super Admin Console
+            Admin Governance Console
           </span>
           <button
             type="button"
@@ -239,8 +242,29 @@ export default function AdminOverviewPage() {
             Platform Governance
           </h1>
           <p className="mt-0.5 text-xs text-slate-300">
-            Accept event requests to create events &amp; share live QR instantly.
+            Manage users, approve organiser applications, publish events &amp; share live QR instantly.
           </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link
+            href="/admin/users"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
+          >
+            User Management →
+          </Link>
+          <Link
+            href="/admin/organiser-applications"
+            className="rounded-xl bg-[#D4B483]/20 border border-[#D4B483]/40 px-3 py-1.5 text-[11px] font-bold text-[#E6DEC8] hover:bg-[#D4B483]/30 transition-colors"
+          >
+            Organiser Apps ({analytics.pendingOrganiserApplications ?? 0}) →
+          </Link>
+          <Link
+            href="/admin/admins"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
+          >
+            Admins →
+          </Link>
         </div>
       </motion.div>
 

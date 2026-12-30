@@ -81,14 +81,14 @@ export default function Hero() {
             </p>
 
             <div
-              className="animate-in mt-8 flex flex-col items-center gap-3.5 sm:flex-row sm:justify-center lg:justify-start"
+              className="animate-in mt-8 flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center lg:justify-start"
               style={{ animationDelay: "220ms" }}
             >
               <Link
-                href="/auth/organiser/signup"
+                href="/register"
                 className="btn-primary px-7 py-3.5 text-sm sm:text-base"
               >
-                Host an Event Free
+                Create Account
                 <svg
                   className="h-4 w-4"
                   fill="none"
@@ -100,10 +100,16 @@ export default function Hero() {
                 </svg>
               </Link>
               <Link
-                href="/auth/attendee/login"
+                href="/login"
                 className="btn-ghost px-7 py-3.5 text-sm sm:text-base"
               >
-                Attendee? Join Event
+                Login
+              </Link>
+              <Link
+                href="/organiser/apply"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D4B483]/40 bg-white/[0.08] px-5 py-3.5 text-xs sm:text-sm font-bold text-[#E6DEC8] hover:bg-white/15 transition-all"
+              >
+                Want to be an Organiser? →
               </Link>
             </div>
 

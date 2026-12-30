@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
 import {
+  ConnectedSocket,
+  MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
@@ -12,11 +15,14 @@ import type { Server, Socket } from 'socket.io';
 
 export interface SocketUserPayload {
   sub: string;
+  userId?: string;
+  attendeeId?: string;
   email: string;
   role: string;
   eventId?: string;
   organiserId?: string;
   isSuperAdmin?: boolean;
+  isAdmin?: boolean;
   type?: string;
 }
 
@@ -40,12 +46,26 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   private readonly logger = new Logger(RealtimeGateway.name);
   public readonly bus = new EventEmitter();
+  private readonly onlineCounts = new Map<string, number>();
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {
     this.bus.setMaxListeners(500);
+  }
+
+  private getIdentityKeys(payload: SocketUserPayload): string[] {
+    const keys = new Set<string>();
+    if (payload.sub) keys.add(payload.sub);
+    if (payload.attendeeId) keys.add(payload.attendeeId);
+    if (payload.userId) keys.add(payload.userId);
+    return Array.from(keys);
+  }
+
+  isUserOnline(id: string | null | undefined): boolean {
+    if (!id) return false;
+    return (this.onlineCounts.get(id) ?? 0) > 0;
   }
 
   verifyAccessToken(rawToken: string): SocketUserPayload | null {
@@ -76,25 +96,79 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       }
 
       client.data.user = payload;
-      await client.join(`user:${payload.sub}`);
+      const keys = this.getIdentityKeys(payload);
+      for (const k of keys) {
+        await client.join(`user:${k}`);
+        const prev = this.onlineCounts.get(k) ?? 0;
+        this.onlineCounts.set(k, prev + 1);
+      }
+
       if (payload.eventId) {
         await client.join(`event:${payload.eventId}`);
+        this.emitToEvent(payload.eventId, 'presence:update', {
+          attendeeId: payload.attendeeId ?? payload.sub,
+          userId: payload.userId,
+          online: true,
+        });
       }
       if (payload.organiserId) {
         await client.join(`organiser:${payload.organiserId}`);
       }
-      if (payload.isSuperAdmin || payload.role === 'super-admin' || payload.role === 'SUPER_ADMIN') {
+      if (
+        payload.isSuperAdmin ||
+        payload.isAdmin ||
+        payload.role === 'super-admin' ||
+        payload.role === 'SUPER_ADMIN'
+      ) {
         await client.join('admins');
       }
 
-      this.logger.debug(`Socket connected: ${client.id} (user=${payload.sub}, role=${payload.role})`);
+      this.logger.debug(
+        `Socket connected: ${client.id} (keys=${keys.join(',')}, role=${payload.role})`,
+      );
     } catch {
       client.disconnect(true);
     }
   }
 
   handleDisconnect(client: Socket) {
+    const payload = client.data?.user as SocketUserPayload | undefined;
+    if (payload) {
+      const keys = this.getIdentityKeys(payload);
+      let stillOnline = false;
+      for (const k of keys) {
+        const next = Math.max(0, (this.onlineCounts.get(k) ?? 1) - 1);
+        if (next === 0) {
+          this.onlineCounts.delete(k);
+        } else {
+          this.onlineCounts.set(k, next);
+          stillOnline = true;
+        }
+      }
+      if (!stillOnline && payload.eventId) {
+        this.emitToEvent(payload.eventId, 'presence:update', {
+          attendeeId: payload.attendeeId ?? payload.sub,
+          userId: payload.userId,
+          online: false,
+        });
+      }
+    }
     this.logger.debug(`Socket disconnected: ${client.id}`);
+  }
+
+  @SubscribeMessage('chat:typing')
+  handleChatTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { peerId?: string; eventId?: string; isTyping?: boolean },
+  ) {
+    const payload = client.data?.user as SocketUserPayload | undefined;
+    if (!payload || !data?.peerId) return;
+    const fromId = payload.attendeeId ?? payload.sub;
+    this.emitToUser(data.peerId, 'chat:typing', {
+      eventId: data.eventId ?? payload.eventId,
+      peerId: fromId,
+      isTyping: Boolean(data.isTyping),
+    });
   }
 
   private dispatch(channel: string, event: string, payload: unknown) {
@@ -106,14 +180,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   emitToUser(userId: string, event: string, payload: unknown) {
+    if (!userId) return;
     this.dispatch(`user:${userId}`, event, payload);
   }
 
   emitToEvent(eventId: string, event: string, payload: unknown) {
+    if (!eventId) return;
     this.dispatch(`event:${eventId}`, event, payload);
   }
 
   emitToOrganiser(organiserId: string, event: string, payload: unknown) {
+    if (!organiserId) return;
     this.dispatch(`organiser:${organiserId}`, event, payload);
   }
 

@@ -96,7 +96,7 @@ export default function OrganiserProfilePage() {
   }, [user?.id]);
 
   const publicOrigin = usePublicAppOrigin();
-  const profileUrl = `${publicOrigin}/auth/organiser/login`;
+  const profileUrl = `${publicOrigin}/login`;
 
   function handleSelectFinish(next: CardFinish) {
     setFinish(next);
@@ -162,7 +162,7 @@ export default function OrganiserProfilePage() {
     }
     logout();
     clearStoredTokens();
-    router.push("/auth/organiser/login");
+    router.push("/login");
   }
 
   return (
@@ -338,28 +338,30 @@ export default function OrganiserProfilePage() {
 
         <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] p-4 shadow-sm space-y-2.5">
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
-            Connected Portals
+            Switch Mode &amp; Portals
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href="/home"
+              className="rounded-xl bg-[#0D9488]/12 border border-[#0D9488]/30 py-2.5 text-center text-xs font-extrabold text-[#0D9488] dark:text-[#5EEAD4]"
+            >
+              Attendee Mode →
+            </Link>
             <Link
               href="/"
-              className="rounded-xl border border-border bg-[#FBF9F5] dark:bg-white/5 py-2 text-center text-[11px] font-bold text-foreground"
+              className="rounded-xl border border-border bg-[#FBF9F5] dark:bg-white/5 py-2.5 text-center text-xs font-bold text-foreground"
             >
               Website ↗
             </Link>
-            <Link
-              href="/auth/attendee/login"
-              className="rounded-xl border border-border bg-[#FBF9F5] dark:bg-white/5 py-2 text-center text-[11px] font-bold text-foreground"
-            >
-              Attendee ↗
-            </Link>
-            <Link
-              href="/auth/super-admin/login"
-              className="rounded-xl border border-border bg-[#FBF9F5] dark:bg-white/5 py-2 text-center text-[11px] font-bold text-foreground"
-            >
-              Admin ↗
-            </Link>
           </div>
+          {(user?.capabilities?.admin || user?.role === "super-admin") && (
+            <Link
+              href="/admin/overview"
+              className="block w-full rounded-xl border border-[#BE123C]/30 bg-[#BE123C]/10 py-2 text-center text-xs font-extrabold text-[#BE123C] dark:text-rose-300"
+            >
+              Open Admin Dashboard →
+            </Link>
+          )}
         </div>
 
         <button

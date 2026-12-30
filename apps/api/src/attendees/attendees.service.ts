@@ -268,13 +268,53 @@ export class AttendeesService {
   // Get Own Profile (Attendee)
   // ──────────────────────────────────────────────
 
-  async getProfile(attendeeId: string) {
+  async getProfile(attendeeId: string, userId?: string, email?: string) {
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
       include: { event: { select: { id: true, name: true } } },
     });
 
     if (!attendee) {
+      // Eventless unified user fallback — lets newly registered attendees use Home & Profile before joining any event
+      const userRows = await this.prisma.$queryRawUnsafe<
+        Array<{ id: string; full_name: string; email: string; mobile: string | null; created_at: Date }>
+      >(
+        `SELECT id, full_name, email, mobile, created_at FROM users WHERE id = $1 OR LOWER(email) = LOWER($2) LIMIT 1`,
+        userId ?? attendeeId,
+        email ?? '',
+      );
+      if (userRows[0]) {
+        const parts = userRows[0].full_name.trim().split(/\s+/);
+        return {
+          id: userRows[0].id,
+          eventId: null,
+          firstName: parts[0] || userRows[0].email.split('@')[0] || 'Member',
+          lastName: parts.slice(1).join(' '),
+          email: userRows[0].email,
+          phone: userRows[0].mobile ?? '',
+          designation: '',
+          company: '',
+          businessType: '',
+          industry: '',
+          services: [],
+          city: '',
+          address: null,
+          companySize: null,
+          tags: [],
+          networkingGoals: [],
+          interestedIn: [],
+          linkedinUrl: null,
+          websiteUrl: null,
+          twitterHandle: null,
+          profilePhotoUrl: null,
+          companyLogoUrl: null,
+          registeredAt: userRows[0].created_at,
+          lastActiveAt: new Date(),
+          isPaused: false,
+          profileCompleted: true,
+          event: null,
+        };
+      }
       throw new NotFoundException('Attendee not found');
     }
 
@@ -335,12 +375,58 @@ export class AttendeesService {
       companyLogoUrl?: string;
       isPaused?: boolean;
     },
+    userId?: string,
+    email?: string,
   ) {
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
     });
 
     if (!attendee) {
+      // Eventless unified user fallback — update full_name / mobile on users table
+      const userRows = await this.prisma.$queryRawUnsafe<
+        Array<{ id: string; full_name: string; email: string; mobile: string | null }>
+      >(
+        `SELECT id, full_name, email, mobile FROM users WHERE id = $1 OR LOWER(email) = LOWER($2) LIMIT 1`,
+        userId ?? attendeeId,
+        email ?? '',
+      );
+      if (userRows[0]) {
+        const current = userRows[0];
+        const existingParts = current.full_name.trim().split(/\s+/);
+        const nextFirst = dto.firstName !== undefined ? dto.firstName.trim() : (existingParts[0] || '');
+        const nextLast = dto.lastName !== undefined ? dto.lastName.trim() : existingParts.slice(1).join(' ');
+        const nextFullName = `${nextFirst} ${nextLast}`.trim() || current.full_name;
+        const nextMobile = dto.phone !== undefined ? dto.phone.trim() : (current.mobile ?? '');
+
+        await this.prisma.$executeRawUnsafe(
+          `UPDATE users SET full_name = $1, mobile = COALESCE(NULLIF($2, ''), mobile), updated_at = NOW() WHERE id = $3`,
+          nextFullName,
+          nextMobile,
+          current.id,
+        );
+
+        return {
+          id: current.id,
+          eventId: null,
+          firstName: nextFirst,
+          lastName: nextLast,
+          email: current.email,
+          phone: nextMobile,
+          designation: dto.designation ?? '',
+          company: dto.company ?? '',
+          businessType: dto.businessType ?? '',
+          industry: dto.industry ?? '',
+          services: dto.services ?? [],
+          city: dto.city ?? '',
+          address: dto.address ?? null,
+          companySize: dto.companySize ?? null,
+          tags: dto.tags ?? [],
+          profilePhotoUrl: dto.profilePhotoUrl ?? null,
+          companyLogoUrl: dto.companyLogoUrl ?? null,
+          isPaused: dto.isPaused ?? false,
+        };
+      }
       throw new NotFoundException('Attendee not found');
     }
 
@@ -395,12 +481,36 @@ export class AttendeesService {
   // Get Business Card (Attendee)
   // ──────────────────────────────────────────────
 
-  async getBusinessCard(attendeeId: string) {
+  async getBusinessCard(attendeeId: string, userId?: string, email?: string) {
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
     });
 
     if (!attendee) {
+      const userRows = await this.prisma.$queryRawUnsafe<
+        Array<{ full_name: string; email: string; mobile: string | null }>
+      >(
+        `SELECT full_name, email, mobile FROM users WHERE id = $1 OR LOWER(email) = LOWER($2) LIMIT 1`,
+        userId ?? attendeeId,
+        email ?? '',
+      );
+      if (userRows[0]) {
+        const parts = userRows[0].full_name.trim().split(/\s+/);
+        return {
+          firstName: parts[0] || userRows[0].email.split('@')[0] || 'Member',
+          lastName: parts.slice(1).join(' '),
+          designation: '',
+          company: '',
+          businessType: '',
+          industry: '',
+          services: [],
+          city: '',
+          phone: userRows[0].mobile ?? '',
+          email: userRows[0].email,
+          profilePhotoUrl: null,
+          companyLogoUrl: null,
+        };
+      }
       throw new NotFoundException('Attendee not found');
     }
 
@@ -535,12 +645,22 @@ export class AttendeesService {
   // Get Profile Status (Attendee)
   // ──────────────────────────────────────────────
 
-  async getProfileStatus(attendeeId: string) {
+  async getProfileStatus(attendeeId: string, userId?: string) {
     const attendee = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
     });
 
     if (!attendee) {
+      if (userId || attendeeId) {
+        return {
+          profileCompleted: true,
+          completionPercentage: 40,
+          missingFields: ['company', 'designation', 'industry', 'city'],
+          profileViewCount: 0,
+          cardShareCount: 0,
+          qrScanCount: 0,
+        };
+      }
       throw new NotFoundException('Attendee not found');
     }
 
@@ -753,19 +873,33 @@ export class AttendeesService {
   // Get Attendee Multi-Event History, Previous Events & Cross-Event Connections
   // ──────────────────────────────────────────────
 
-  async getMyHistory(attendeeId: string) {
+  async getMyHistory(attendeeId: string, fallbackEmail?: string) {
     const current = await this.prisma.attendee.findUnique({
       where: { id: attendeeId },
       select: { id: true, email: true, eventId: true },
     });
 
-    if (!current) {
-      throw new NotFoundException('Attendee not found');
+    const lookupEmail = current?.email ?? fallbackEmail;
+    if (!lookupEmail) {
+      return {
+        isReturningUser: false,
+        totals: {
+          totalEvents: 0,
+          liveEvents: 0,
+          pastEvents: 0,
+          totalConnections: 0,
+          totalProfileViews: 0,
+          totalCardShares: 0,
+          totalQrScans: 0,
+        },
+        events: [],
+        allConnections: [],
+      };
     }
 
     const memberships = await this.prisma.attendee.findMany({
       where: {
-        email: { equals: current.email, mode: 'insensitive' },
+        email: { equals: lookupEmail, mode: 'insensitive' },
         event: { status: { not: EventStatus.DELETED } },
       },
       include: {
@@ -838,7 +972,7 @@ export class AttendeesService {
     const allConnections = rawConnections.map((c) => {
       connCountByEvent.set(c.eventId, (connCountByEvent.get(c.eventId) ?? 0) + 1);
       const peer = myIdSet.has(c.senderId) ? c.receiver : c.sender;
-      const isCurrentEvent = c.eventId === current.eventId;
+      const isCurrentEvent = Boolean(current?.eventId && c.eventId === current.eventId);
       return {
         connectionId: c.id,
         eventId: c.eventId,
@@ -864,7 +998,7 @@ export class AttendeesService {
           startAt: m.event.startAt.toISOString(),
           endAt: m.event.endAt.toISOString(),
           bucket,
-          isCurrentEvent: m.event.id === current.eventId,
+          isCurrentEvent: Boolean(current?.eventId && m.event.id === current.eventId),
           memberCount: m.event._count.attendees,
           connectedCount: connCountByEvent.get(m.event.id) ?? 0,
         };
@@ -884,7 +1018,7 @@ export class AttendeesService {
 
     return {
       isReturningUser: events.length > 1,
-      currentEventId: current.eventId,
+      currentEventId: current?.eventId ?? events[0]?.id ?? null,
       totals: {
         totalEvents: events.length,
         liveEvents: liveEventsCount,

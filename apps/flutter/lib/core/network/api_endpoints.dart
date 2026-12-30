@@ -10,7 +10,19 @@ class ApiEndpoints {
   static String qrImage(String shortHash) => '/qr/$shortHash/image';
   static String qrDownload(String shortHash) => '/qr/$shortHash/download';
 
-  // Auth
+  // Unified Auth
+  static const String login = '/auth/login';
+  static const String register = '/auth/register';
+  static const String verifyEmail = '/auth/verify-email';
+  static const String resendOtp = '/auth/resend-otp';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String resetPassword = '/auth/reset-password';
+  static const String authMe = '/auth/me';
+  static const String organiserApplication = '/auth/organiser-application';
+  static const String organiserApplicationMe = '/auth/organiser-application/me';
+  static String joinEvent(String eventId) => '/auth/events/$eventId/join';
+
+  // Legacy Auth (kept for backward compatibility)
   static const String attendeeRequestOtp = '/auth/attendee/request-otp';
   static const String attendeeVerifyOtp = '/auth/attendee/verify-otp';
   static const String attendeeQuickOnboard = '/auth/attendee/quick-onboard';
@@ -86,6 +98,16 @@ class ApiEndpoints {
 
   // Super Admin
   static const String adminAnalytics = '/admin/analytics';
+  static const String adminUsers = '/admin/users';
+  static String adminBlockUser(String id) => '/admin/users/$id/block';
+  static String adminUnblockUser(String id) => '/admin/users/$id/unblock';
+  static const String adminOrganiserApplications =
+      '/admin/organiser-applications';
+  static String adminApproveOrganiserApp(String id) =>
+      '/admin/organiser-applications/$id/approve';
+  static String adminRejectOrganiserApp(String id) =>
+      '/admin/organiser-applications/$id/reject';
+  static const String adminAdmins = '/admin/admins';
   static const String adminOrganisers = '/admin/organisers';
   static String adminSuspendOrganiser(String id) =>
       '/admin/organisers/$id/suspend';

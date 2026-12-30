@@ -24,14 +24,26 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('User not authenticated');
     }
 
-    if (user.isSuperAdmin) {
+    if (user.isSuperAdmin || user.isAdmin) {
       return true;
     }
 
-    const hasRole = requiredRoles.some(
-      (role) => user.role.toLowerCase() === role.toLowerCase(),
-    );
-    if (!hasRole) {
+    const hasCapability = requiredRoles.some((rawRole) => {
+      const required = rawRole.toLowerCase();
+      if (required === 'super_admin' || required === 'super-admin' || required === 'admin') {
+        return Boolean(user.isSuperAdmin || user.isAdmin);
+      }
+      if (required === 'organiser' || required === 'organizer') {
+        return Boolean(user.canOrganise || user.role.toLowerCase() === 'organiser');
+      }
+      if (required === 'attendee') {
+        // Dual capability: approved Organisers retain full Attendee capabilities
+        return user.canAttend !== false;
+      }
+      return user.role.toLowerCase() === required;
+    });
+
+    if (!hasCapability) {
       throw new ForbiddenException(
         `Insufficient permissions. Required: ${requiredRoles.join(', ')}`,
       );

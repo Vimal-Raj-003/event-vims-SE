@@ -127,7 +127,7 @@ export default function PublicEventInvitePage() {
 
   const origin = usePublicAppOrigin();
   const pageUrl = `${origin}/invite/${event?.slug || slugOrId}`;
-  const organiserUrl = event ? `${origin}/events/${event.id}` : `${origin}/auth/organiser/login`;
+  const organiserUrl = event ? `${origin}/events/${event.id}` : `${origin}/login`;
 
   function copyLink(url: string, key: "invite" | "organiser") {
     navigator.clipboard?.writeText(url).catch(() => {});
@@ -220,10 +220,10 @@ export default function PublicEventInvitePage() {
             This event invitation link may have expired or been removed.
           </p>
           <Link
-            href="/auth/attendee/login"
+            href="/login"
             className="inline-flex rounded-2xl bg-[#0E1F3D] px-5 py-2.5 text-xs font-bold text-[#F7F4EE]"
           >
-            Browse Events
+            Login to VIMS
           </Link>
         </div>
       </div>
@@ -291,6 +291,27 @@ export default function PublicEventInvitePage() {
             <p className="text-xs text-slate-300">
               {event.venue} · Hosted by <span className="font-bold text-white">{event.organiserName}</span>
             </p>
+          </div>
+
+          {/* Quick Unified VIMS Account Banner */}
+          <div className="rounded-3xl border border-[#0D9488]/30 bg-white dark:bg-[#0D1829] p-4 shadow-sm space-y-2.5">
+            <p className="text-xs font-extrabold text-foreground">
+              Have a VIMS account? Join directly after signing in
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Link
+                href={`/login?redirect=${encodeURIComponent(`/e/${event.slug || event.id}`)}`}
+                className="rounded-xl bg-[#0E1F3D] py-2.5 text-center text-xs font-extrabold text-[#F7F4EE]"
+              >
+                Login to Join
+              </Link>
+              <Link
+                href={`/register?redirect=${encodeURIComponent(`/e/${event.slug || event.id}`)}`}
+                className="rounded-xl border border-[#DFD7C4] dark:border-white/15 py-2.5 text-center text-xs font-bold text-foreground"
+              >
+                Create Account
+              </Link>
+            </div>
           </div>
 
           {/* ── Quick Event Pre-Registration Card ── */}

@@ -151,7 +151,7 @@ export class AttendeesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ATTENDEE')
   async getHistory(@CurrentUser() user: CurrentUserData) {
-    return this.attendeesService.getMyHistory(user.sub);
+    return this.attendeesService.getMyHistory(user.attendeeId ?? user.sub, user.email);
   }
 
   // ──────────────────────────────────────────────
@@ -162,7 +162,7 @@ export class AttendeesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ATTENDEE')
   async getProfile(@CurrentUser() user: CurrentUserData) {
-    return this.attendeesService.getProfile(user.sub);
+    return this.attendeesService.getProfile(user.attendeeId ?? user.sub, user.userId, user.email);
   }
 
   // ──────────────────────────────────────────────
@@ -176,7 +176,12 @@ export class AttendeesController {
     @CurrentUser() user: CurrentUserData,
     @Body() dto: UpdateAttendeeProfileDto,
   ) {
-    return this.attendeesService.updateProfile(user.sub, dto);
+    return this.attendeesService.updateProfile(
+      user.attendeeId ?? user.sub,
+      dto,
+      user.userId,
+      user.email,
+    );
   }
 
   // ──────────────────────────────────────────────
@@ -187,7 +192,7 @@ export class AttendeesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ATTENDEE')
   async getProfileStatus(@CurrentUser() user: CurrentUserData) {
-    return this.attendeesService.getProfileStatus(user.sub);
+    return this.attendeesService.getProfileStatus(user.attendeeId ?? user.sub, user.userId);
   }
 
   // ──────────────────────────────────────────────
@@ -257,7 +262,7 @@ export class AttendeesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ATTENDEE')
   async getBusinessCard(@CurrentUser() user: CurrentUserData) {
-    return this.attendeesService.getBusinessCard(user.sub);
+    return this.attendeesService.getBusinessCard(user.attendeeId ?? user.sub, user.userId, user.email);
   }
 
   // ──────────────────────────────────────────────

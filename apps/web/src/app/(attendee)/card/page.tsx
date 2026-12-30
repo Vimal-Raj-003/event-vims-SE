@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, clearStoredTokens } from "@/lib/api-client";
 import { usePublicAppOrigin } from "@/lib/public-origin";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useAttendeeProfile, useBusinessCard, useProfileStatus } from "@/lib/hooks/use-attendee";
@@ -66,6 +67,24 @@ export default function ProfilePage() {
   const [deletionReason, setDeletionReason] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deletionRequested, setDeletionRequested] = useState(false);
+  const [orgApp, setOrgApp] = useState<{
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    organisationName: string;
+    rejectionReason?: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    apiClient
+      .get<{
+        application: {
+          status: "PENDING" | "APPROVED" | "REJECTED";
+          organisationName: string;
+          rejectionReason?: string | null;
+        } | null;
+      }>("/auth/organiser-application/me")
+      .then(({ data }) => setOrgApp(data?.application ?? null))
+      .catch(() => setOrgApp(null));
+  }, [user?.id]);
 
   // Only persist finish preference — never bleed another account's details from localStorage!
   useEffect(() => {
@@ -251,15 +270,21 @@ export default function ProfilePage() {
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await apiClient.post("/auth/logout");
+    } catch {
+      // ignore
+    }
     try {
       localStorage.removeItem("vims:local_card_profile");
       if (user?.id) localStorage.removeItem(`vims:card_profile:${user.id}`);
     } catch {
       // ignore
     }
+    clearStoredTokens();
     logout();
-    router.push("/");
+    router.push("/login");
   }
 
   return (
@@ -458,6 +483,88 @@ export default function ProfilePage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
           </svg>
         </button>
+
+        {/* Organiser Registration / Dual-Capability Portal Card */}
+        <div className="rounded-2xl border border-[#D4B483]/50 bg-white dark:bg-[#0D1829] p-4 shadow-sm space-y-2.5">
+          {user?.capabilities?.organiser || orgApp?.status === "APPROVED" ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
+                  Organiser Approved
+                </span>
+                <p className="mt-1 text-sm font-bold text-foreground">Organiser Dashboard</p>
+                <p className="text-xs text-muted-foreground">
+                  Create and manage events while keeping your Attendee access.
+                </p>
+              </div>
+              <Link
+                href="/dashboard"
+                className="shrink-0 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs font-extrabold text-white hover:brightness-110 transition-all"
+              >
+                Open →
+              </Link>
+            </div>
+          ) : orgApp?.status === "PENDING" ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
+                  Pending Approval
+                </span>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  Organiser Application Submitted
+                </p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {orgApp.organisationName} · Waiting for Admin review
+                </p>
+              </div>
+              <Link
+                href="/organiser/apply"
+                className="shrink-0 rounded-xl border border-[#DFD7C4] dark:border-white/15 px-3 py-2 text-xs font-bold text-foreground"
+              >
+                Status
+              </Link>
+            </div>
+          ) : orgApp?.status === "REJECTED" ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-bold">
+                  Application Rejected
+                </span>
+                <Link
+                  href="/organiser/apply"
+                  className="text-xs font-bold text-[#0D9488] hover:underline"
+                >
+                  Re-Apply →
+                </Link>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {orgApp.rejectionReason || "Your previous organiser application was declined."}
+              </p>
+            </div>
+          ) : (
+            <Link
+              href="/organiser/apply"
+              className="flex items-center justify-between gap-3 group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D4B483]/20 text-[#9A6B3F] dark:text-[#D4B483]">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground">Register as an Organiser</p>
+                  <p className="text-xs text-muted-foreground">
+                    Host events on VIMS (requires Admin approval)
+                  </p>
+                </div>
+              </div>
+              <svg className="h-4 w-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </Link>
+          )}
+        </div>
 
         {/* Big Visible Appearance Toggle (Original Oval Dark/Light Toggle) */}
         <div className="flex items-center justify-between rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-white dark:bg-[#0D1829] px-4 py-4 shadow-sm">
