@@ -629,7 +629,11 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         onGoProfile: () => _selectAttendeeTab(4),
         onOpenNotifications: _openNotificationsPage,
       ),
-      AttendeeConnectView(events: _history?.events ?? const []),
+      AttendeeConnectView(
+        events: _history?.events ?? const [],
+        connections: _history?.connections ?? const [],
+        onGoScan: () => _selectAttendeeTab(2),
+      ),
       AttendeeScanView(
         onOpenEventSlug: (slug) async {
           await _logout();
@@ -698,7 +702,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
             onTap: _selectAttendeeTab,
             items: const [
               LiquidNavItem(label: 'Home', icon: Icons.home_rounded),
-              LiquidNavItem(label: 'Connect', icon: Icons.person_add_alt_1_rounded),
+              LiquidNavItem(label: 'Events', icon: Icons.groups_rounded),
               LiquidNavItem(label: 'Scan QR', icon: Icons.qr_code_2_rounded, isAnimatedScan: true),
               LiquidNavItem(label: 'Connected', icon: Icons.people_alt_rounded),
               LiquidNavItem(label: 'Profile', icon: Icons.person_rounded),

@@ -317,7 +317,7 @@ class AttendeeHomeView extends StatelessWidget {
                       GestureDetector(
                         onTap: onGoConnect,
                         child: Text(
-                          'People to Connect →',
+                          'All Events →',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
