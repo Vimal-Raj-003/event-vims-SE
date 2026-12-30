@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+﻿import 'package:flutter/material.dart';
 import '../../../data/models/vims_models.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_pages.dart';
 import '../../core/vims_theme.dart';
 
-/// "Events" — Event Communities / Groups (Live & Previous) -> Tap any event to browse all members & connected profiles
+/// "Events" â€” Event Communities / Groups (Live & Previous) -> Tap any event to browse all members & connected profiles
 class AttendeeConnectView extends StatefulWidget {
   final List<HistoryEventItem> events;
   final List<ConnectionSummary> connections;
@@ -112,41 +112,22 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
 
   void _openProfileSheet(DirectoryMember m) {
     final eventName = _activeEvent?.name ?? '';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _MemberProfileSheet(
-        member: m,
+    pushVimsPage(
+      context,
+      VimsMemberProfilePage(
+        fullName: m.fullName,
+        initials: m.initials,
+        designation: m.designation,
+        company: m.company,
+        industry: m.industry,
+        city: m.city,
+        phone: m.phone,
+        email: m.email,
         eventName: eventName,
-        onConnect: m.connectionStatus == 'NONE'
-            ? () {
-                Navigator.pop(context);
-                _connect(m);
-              }
-            : null,
-        onOpenChat: m.isConnected
-            ? () {
-                Navigator.pop(context);
-                _openChat(m);
-              }
-            : null,
+        connectionStatus: m.connectionStatus,
+        peerId: m.id,
+        onConnect: m.connectionStatus == 'NONE' ? () => _connect(m) : null,
       ),
-    );
-  }
-
-  void _openChat(DirectoryMember peer) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _QuickChatSheet(peerId: peer.id, peerName: peer.fullName),
     );
   }
 
@@ -159,7 +140,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
     return _buildEventCommunitiesHub(isDark);
   }
 
-  // ── VIEW 1: EVENT COMMUNITIES / GROUPS HUB (LIVE + PREVIOUS) ──
+  // â”€â”€ VIEW 1: EVENT COMMUNITIES / GROUPS HUB (LIVE + PREVIOUS) â”€â”€
   Widget _buildEventCommunitiesHub(bool isDark) {
     final liveEvents = widget.events.where((e) => e.isLive).toList();
     final pastEvents = widget.events.where((e) => !e.isLive).toList();
@@ -410,7 +391,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                 ),
                 const Spacer(),
                 Text(
-                  'Open →',
+                  'Open â†’',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
@@ -446,7 +427,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
     );
   }
 
-  // ── VIEW 2: INSIDE AN EVENT COMMUNITY (MEMBERS + CONNECTED PROFILES) ──
+  // â”€â”€ VIEW 2: INSIDE AN EVENT COMMUNITY (MEMBERS + CONNECTED PROFILES) â”€â”€
   Widget _buildEventCommunityDetail(HistoryEventItem event, bool isDark) {
     final connectedCount = _members.where((m) => m.isConnected).length;
     final discoverCount = _members.length - connectedCount;
@@ -616,7 +597,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   controller: _searchCtrl,
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search_rounded, size: 20),
-                    hintText: 'Search members by name, company, or industry…',
+                    hintText: 'Search members by name, company, or industryâ€¦',
                   ),
                   onChanged: (_) => _loadMembers(event.eventId),
                 ),
@@ -809,7 +790,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   ),
                   if (m.designation.isNotEmpty || m.company.isNotEmpty)
                     Text(
-                      [m.designation, m.company].where((s) => s.isNotEmpty).join(' · '),
+                      [m.designation, m.company].where((s) => s.isNotEmpty).join(' Â· '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
@@ -817,7 +798,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   // Privacy rule: Industry, City, Phone & Email unlock ONLY after request is ACCEPTED
                   if (isConnected && (m.industry.isNotEmpty || m.city.isNotEmpty))
                     Text(
-                      [m.industry, m.city].where((s) => s.isNotEmpty).join(' · '),
+                      [m.industry, m.city].where((s) => s.isNotEmpty).join(' Â· '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: VimsColors.mutedDark),
@@ -826,7 +807,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
                       child: Text(
-                        [m.phone, m.email].where((s) => s.isNotEmpty).join(' · '),
+                        [m.phone, m.email].where((s) => s.isNotEmpty).join(' Â· '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -895,388 +876,3 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
   }
 }
 
-class _MemberProfileSheet extends StatelessWidget {
-  final DirectoryMember member;
-  final String eventName;
-  final VoidCallback? onConnect;
-  final VoidCallback? onOpenChat;
-
-  const _MemberProfileSheet({
-    required this.member,
-    required this.eventName,
-    this.onConnect,
-    this.onOpenChat,
-  });
-
-  void _copy(BuildContext context, String label, String value) {
-    Clipboard.setData(ClipboardData(text: value));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label copied: $value')),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isConnected = member.isConnected;
-
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 16,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: VimsColors.mutedDark.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: isConnected ? VimsColors.teal : VimsColors.navy,
-                child: Text(
-                  member.initials,
-                  style: const TextStyle(
-                    color: VimsColors.sand,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      member.fullName,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                    ),
-                    if (member.designation.isNotEmpty || member.company.isNotEmpty)
-                      Text(
-                        [member.designation, member.company].where((s) => s.isNotEmpty).join(' · '),
-                        style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                      ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        color: isConnected
-                            ? VimsColors.emerald.withValues(alpha: 0.16)
-                            : member.connectionStatus == 'PENDING'
-                                ? VimsColors.amber.withValues(alpha: 0.16)
-                                : VimsColors.gold.withValues(alpha: 0.16),
-                      ),
-                      child: Text(
-                        isConnected
-                            ? 'Connected Member'
-                            : member.connectionStatus == 'PENDING'
-                                ? 'Request Pending'
-                                : 'Event Member',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: isConnected
-                              ? VimsColors.emerald
-                              : member.connectionStatus == 'PENDING'
-                                  ? VimsColors.amber
-                                  : VimsColors.gold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              color: isDark ? Colors.white.withValues(alpha: 0.04) : VimsColors.cream,
-              border: Border.all(
-                color: isDark ? VimsColors.gold.withValues(alpha: 0.18) : VimsColors.sandBorder,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (member.company.isNotEmpty)
-                  _infoRow(context, Icons.business_rounded, 'Company', member.company),
-                if (member.designation.isNotEmpty)
-                  _infoRow(context, Icons.badge_outlined, 'Profession', member.designation),
-                // Full details unlock ONLY once connection request is ACCEPTED
-                if (isConnected && member.industry.isNotEmpty)
-                  _infoRow(context, Icons.category_outlined, 'Industry', member.industry),
-                if (isConnected && member.city.isNotEmpty)
-                  _infoRow(context, Icons.location_on_outlined, 'City', member.city),
-                if (isConnected && eventName.isNotEmpty)
-                  _infoRow(context, Icons.event_rounded, 'Event', eventName),
-                if (isConnected && member.phone.isNotEmpty)
-                  _infoRow(
-                    context,
-                    Icons.phone_outlined,
-                    'Phone',
-                    member.phone,
-                    copyable: true,
-                  ),
-                if (isConnected && member.email.isNotEmpty)
-                  _infoRow(
-                    context,
-                    Icons.email_outlined,
-                    'Email',
-                    member.email,
-                    copyable: true,
-                  ),
-                if (!isConnected)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.lock_outline_rounded, size: 14, color: VimsColors.gold),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Full details, contact info & private chat unlock once they accept your connection request.',
-                            style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              if (onOpenChat != null)
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: onOpenChat,
-                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
-                    label: const Text(
-                      'Message',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
-                ),
-              if (onConnect != null)
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: onConnect,
-                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                    label: const Text(
-                      'Send Connection Request',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _infoRow(
-    BuildContext context,
-    IconData icon,
-    String label,
-    String value, {
-    bool copyable = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: VimsColors.gold),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 68,
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-            ),
-          ),
-          if (copyable)
-            InkWell(
-              onTap: () => _copy(context, label, value),
-              borderRadius: BorderRadius.circular(8),
-              child: const Padding(
-                padding: EdgeInsets.all(4),
-                child: Icon(Icons.copy_rounded, size: 15, color: VimsColors.tealLight),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickChatSheet extends StatefulWidget {
-  final String peerId;
-  final String peerName;
-  const _QuickChatSheet({required this.peerId, required this.peerName});
-
-  @override
-  State<_QuickChatSheet> createState() => _QuickChatSheetState();
-}
-
-class _QuickChatSheetState extends State<_QuickChatSheet> {
-  final _msgCtrl = TextEditingController();
-  List<Map<String, dynamic>> _msgs = [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _msgCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final list = await VimsApiService.getChatMessages(widget.peerId);
-      if (mounted) setState(() => _msgs = list);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _send() async {
-    final body = _msgCtrl.text.trim();
-    if (body.isEmpty) return;
-    _msgCtrl.clear();
-    await VimsApiService.sendChatMessage(widget.peerId, body);
-    _load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 16,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
-      ),
-      child: SizedBox(
-        height: 420,
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Chat · ${widget.peerName}',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const Divider(),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator(color: VimsColors.gold))
-                  : _msgs.isEmpty
-                      ? const Center(
-                          child: Text('Say hello!', style: TextStyle(color: VimsColors.mutedDark)))
-                      : ListView.builder(
-                          itemCount: _msgs.length,
-                          itemBuilder: (_, i) {
-                            final m = _msgs[i];
-                            final isMe = m['isMe'] == true;
-                            return Align(
-                              alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.symmetric(vertical: 4),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(14),
-                                  color: isMe ? VimsColors.teal : VimsColors.navy,
-                                ),
-                                child: Text(
-                                  (m['body'] ?? '').toString(),
-                                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _msgCtrl,
-                    decoration: const InputDecoration(hintText: 'Type a message…'),
-                    onSubmitted: (_) => _send(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: _send,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Send', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

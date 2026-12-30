@@ -9,6 +9,7 @@ import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/liquid_nav_bar.dart';
+import '../../core/vims_pages.dart';
 import '../../core/vims_theme.dart';
 
 /// Full-featured Organiser Portal backed by Rust Axum (:3002) + PostgreSQL (:5434)
@@ -20,6 +21,7 @@ class OrganiserPortalView extends StatefulWidget {
   final ValueChanged<VimsUserSession> onLoggedIn;
   final VoidCallback onLogout;
   final VoidCallback onSwitchPortal;
+  final ValueChanged<String>? onSelectPortal;
 
   const OrganiserPortalView({
     super.key,
@@ -27,6 +29,7 @@ class OrganiserPortalView extends StatefulWidget {
     required this.onLoggedIn,
     required this.onLogout,
     required this.onSwitchPortal,
+    this.onSelectPortal,
   });
 
   @override
@@ -424,154 +427,42 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
   void _showQrModal(Map<String, dynamic> ev) {
     final slug = (ev['slug'] ?? '').toString();
     final url = '${detectWebOrigin()}/?portal=attendee&event=$slug';
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    (ev['name'] ?? 'Event QR').toString(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: QrImageView(data: url, size: 190),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              (ev['venue'] ?? '').toString(),
-              style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: url));
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Event Check-In link copied!')),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copy Link', style: TextStyle(fontWeight: FontWeight.w800)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      setState(() {
-                        _selectedInviteEventId = ev['id'].toString();
-                        _tab = 4;
-                      });
-                    },
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                    label: const Text('Customise Invite',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+    final org = (_overview?['organiser'] as Map?) ?? const {};
+    pushVimsPage(
+      context,
+      VimsEventQrPage(
+        eventName: (ev['name'] ?? 'Event QR').toString(),
+        venue: (ev['venue'] ?? '').toString(),
+        organiserName: (org['organisation'] ?? org['name'] ?? '').toString(),
+        qrUrl: url,
+        onCustomiseInvite: () {
+          setState(() {
+            _selectedInviteEventId = ev['id'].toString();
+            _tab = 4;
+          });
+        },
       ),
     );
   }
 
   void _openOrganiserProfileSheet(Map org) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: VimsColors.navy,
-                  child: Text(
-                    _initials((org['name'] ?? 'OR').toString()),
-                    style: const TextStyle(color: VimsColors.sand, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text((org['name'] ?? 'Organiser').toString(),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text((org['organisation'] ?? '').toString(),
-                          style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
-                      Text((org['email'] ?? '').toString(),
-                          style: const TextStyle(fontSize: 11.5, color: VimsColors.tealLight)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onSwitchPortal();
-              },
-              icon: const Icon(Icons.swap_horiz_rounded),
-              label: const Text('Switch Portal', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onLogout();
-              },
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text('Sign Out', style: TextStyle(fontWeight: FontWeight.w800)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: VimsColors.rose,
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ],
-        ),
+    pushVimsPage(
+      context,
+      VimsAccountPage(
+        name: (org['name'] ?? 'Organiser').toString(),
+        email: (org['email'] ?? widget.session?.email ?? '').toString(),
+        subtitle: (org['organisation'] ?? '').toString(),
+        roleLabel: 'Organiser Studio',
+        badgeColor: VimsColors.gold,
+        currentPortal: 'organiser',
+        onSelectPortal: (next) {
+          if (widget.onSelectPortal != null) {
+            widget.onSelectPortal!(next);
+          } else {
+            widget.onSwitchPortal();
+          }
+        },
+        onLogout: widget.onLogout,
       ),
     );
   }

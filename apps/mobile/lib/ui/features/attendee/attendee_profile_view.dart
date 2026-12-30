@@ -7,6 +7,7 @@ import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/flip_business_card.dart';
+import '../../core/vims_pages.dart';
 import '../../core/vims_theme.dart';
 
 /// Clean Executive Business Card View — Front (Info, NO QR) · Flip (QR) · Download & Share (No Settings Clutter)
@@ -259,156 +260,11 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
   }
 
   void _openEditCardSheet(AttendeeProfile p) {
-    final fnameCtrl = TextEditingController(text: p.firstName);
-    final lnameCtrl = TextEditingController(text: p.lastName);
-    final companyCtrl = TextEditingController(text: p.company);
-    final desigCtrl = TextEditingController(text: p.designation);
-    final phoneCtrl = TextEditingController(text: p.phone);
-    final cityCtrl = TextEditingController(text: p.city);
-    final industryCtrl = TextEditingController(text: p.industry);
-    bool saving = false;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 16,
-            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Edit Card Details',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(sheetCtx),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: fnameCtrl,
-                        decoration: const InputDecoration(labelText: 'First Name'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: lnameCtrl,
-                        decoration: const InputDecoration(labelText: 'Last Name'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: desigCtrl,
-                        decoration: const InputDecoration(labelText: 'Profession / Role'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: companyCtrl,
-                        decoration: const InputDecoration(labelText: 'Company'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: phoneCtrl,
-                        decoration: const InputDecoration(labelText: 'Phone'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: cityCtrl,
-                        decoration: const InputDecoration(labelText: 'City'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: industryCtrl,
-                  decoration: const InputDecoration(labelText: 'Industry'),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setModalState(() => saving = true);
-                          try {
-                            await VimsApiService.updateMe({
-                              'firstName': fnameCtrl.text.trim(),
-                              'lastName': lnameCtrl.text.trim(),
-                              'company': companyCtrl.text.trim(),
-                              'designation': desigCtrl.text.trim(),
-                              'phone': phoneCtrl.text.trim(),
-                              'city': cityCtrl.text.trim(),
-                              'industry': industryCtrl.text.trim(),
-                            });
-                            widget.onProfileUpdated();
-                            if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Business card updated!')),
-                              );
-                            }
-                          } catch (e) {
-                            setModalState(() => saving = false);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(e.toString().replaceFirst('Exception: ', '')),
-                                ),
-                              );
-                            }
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text(
-                    saving ? 'Saving…' : 'Save Business Card',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    pushVimsPage(
+      context,
+      VimsEditBusinessCardPage(
+        profile: p,
+        onSaved: widget.onProfileUpdated,
       ),
     );
   }

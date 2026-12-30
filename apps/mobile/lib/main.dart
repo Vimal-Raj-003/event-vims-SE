@@ -5,6 +5,7 @@ import 'data/models/vims_models.dart';
 import 'data/services/browser_helper.dart';
 import 'data/services/vims_api_service.dart';
 import 'ui/core/liquid_nav_bar.dart';
+import 'ui/core/vims_pages.dart';
 import 'ui/core/vims_theme.dart';
 import 'ui/features/admin/admin_portal_view.dart';
 import 'ui/features/attendee/attendee_connect_view.dart';
@@ -284,56 +285,29 @@ class _VimsRootShellState extends State<_VimsRootShell> {
   }
 
   void _openPortalSwitcher() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Switch Portal',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.qr_code_2_rounded, color: VimsColors.teal),
-              title: const Text('Attendee Portal', style: TextStyle(fontWeight: FontWeight.w700)),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() {
-                  _portal = 'attendee';
-                  _showNotificationsPage = false;
-                });
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.event_available_rounded, color: VimsColors.gold),
-              title: const Text('Organiser Portal', style: TextStyle(fontWeight: FontWeight.w700)),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() {
-                  _portal = 'organiser';
-                  _showNotificationsPage = false;
-                });
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.shield_rounded, color: VimsColors.gold),
-              title: const Text('Super Admin Portal', style: TextStyle(fontWeight: FontWeight.w700)),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() {
-                  _portal = 'super_admin';
-                  _showNotificationsPage = false;
-                });
-              },
-            ),
-          ],
-        ),
+    pushVimsPage(
+      context,
+      VimsAccountPage(
+        name: _session?.name ?? '',
+        email: _session?.email ?? '',
+        roleLabel: _portal == 'organiser'
+            ? 'Organiser Studio'
+            : _portal == 'super_admin'
+                ? 'Super Admin'
+                : 'Attendee App',
+        badgeColor: _portal == 'super_admin'
+            ? VimsColors.rose
+            : _portal == 'organiser'
+                ? VimsColors.gold
+                : VimsColors.teal,
+        currentPortal: _portal,
+        onSelectPortal: (next) {
+          setState(() {
+            _portal = next;
+            _showNotificationsPage = false;
+          });
+        },
+        onLogout: _session != null ? _logout : null,
       ),
     );
   }
@@ -358,6 +332,10 @@ class _VimsRootShellState extends State<_VimsRootShell> {
           onLoggedIn: (s) => setState(() => _session = s),
           onLogout: _logout,
           onSwitchPortal: _openPortalSwitcher,
+          onSelectPortal: (next) => setState(() {
+            _portal = next;
+            _showNotificationsPage = false;
+          }),
         ),
       );
     }
@@ -368,6 +346,10 @@ class _VimsRootShellState extends State<_VimsRootShell> {
           onLoggedIn: (s) => setState(() => _session = s),
           onLogout: _logout,
           onSwitchPortal: _openPortalSwitcher,
+          onSelectPortal: (next) => setState(() {
+            _portal = next;
+            _showNotificationsPage = false;
+          }),
         ),
       );
     }

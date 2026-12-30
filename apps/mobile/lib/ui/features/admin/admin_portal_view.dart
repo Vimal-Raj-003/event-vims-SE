@@ -6,6 +6,7 @@ import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/liquid_nav_bar.dart';
+import '../../core/vims_pages.dart';
 import '../../core/vims_theme.dart';
 
 /// Full-featured Super Admin Portal matching the original VIMS Admin SUPER UI:
@@ -16,6 +17,7 @@ class AdminPortalView extends StatefulWidget {
   final ValueChanged<VimsUserSession> onLoggedIn;
   final VoidCallback onLogout;
   final VoidCallback onSwitchPortal;
+  final ValueChanged<String>? onSelectPortal;
 
   const AdminPortalView({
     super.key,
@@ -23,6 +25,7 @@ class AdminPortalView extends StatefulWidget {
     required this.onLoggedIn,
     required this.onLogout,
     required this.onSwitchPortal,
+    this.onSelectPortal,
   });
 
   @override
@@ -141,35 +144,63 @@ class _AdminPortalViewState extends State<AdminPortalView> {
 
   Future<void> _rejectEvent(Map<String, dynamic> ev) async {
     final reasonCtrl = TextEditingController();
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Decline Event Request'),
-        content: TextField(
-          controller: reasonCtrl,
-          decoration: const InputDecoration(hintText: 'Reason (optional)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: VimsColors.rose, foregroundColor: Colors.white),
-            child: const Text('Reject'),
+    final submitted = await pushVimsPage<String>(
+      context,
+      VimsFullPageScaffold(
+        title: 'Decline Event Request',
+        subtitle: (ev['name'] ?? '').toString(),
+        body: Builder(
+          builder: (pageCtx) => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 36),
+            children: [
+              VimsGlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text((ev['name'] ?? '').toString(),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 3),
+                    Text('${ev['organiserName'] ?? ''} · ${ev['venue'] ?? ''}',
+                        style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: reasonCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Rejection Reason (optional)',
+                        hintText: 'Share brief feedback for the organiser…',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => Navigator.of(pageCtx).pop(reasonCtrl.text.trim()),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: VimsColors.rose,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('Confirm Decline', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
-    if (confirm != true) return;
+    if (submitted == null) return;
     try {
       await VimsApiService.reviewAdminEvent(
         ev['id'].toString(),
         'reject',
-        reason: reasonCtrl.text.trim(),
+        reason: submitted,
       );
       await _loadAll(silent: true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rejected "${ev['name']}".')),
+          SnackBar(content: Text('Declined "${ev['name']}".')),
         );
       }
     } catch (_) {}
@@ -178,117 +209,35 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   void _showEventQrSheet(Map<String, dynamic> ev) {
     final slug = (ev['slug'] ?? '').toString();
     final url = '${detectWebOrigin()}/?portal=attendee&event=$slug';
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text((ev['name'] ?? 'Event QR').toString(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                ),
-                IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close_rounded)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-              child: QrImageView(data: url, size: 190),
-            ),
-            const SizedBox(height: 12),
-            Text('${ev['organiserName'] ?? ''} · ${ev['venue'] ?? ''}',
-                style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: url));
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Live Event QR link copied!')),
-                  );
-                },
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy Event Check-In Link', style: TextStyle(fontWeight: FontWeight.w800)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: VimsColors.teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-            ),
-          ],
-        ),
+    pushVimsPage(
+      context,
+      VimsEventQrPage(
+        eventName: (ev['name'] ?? 'Event QR').toString(),
+        venue: (ev['venue'] ?? '').toString(),
+        organiserName: (ev['organiserName'] ?? '').toString(),
+        qrUrl: url,
       ),
     );
   }
 
   void _openAdminProfileSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const CircleAvatar(
-                  radius: 24,
-                  backgroundColor: VimsColors.rose,
-                  child: Text('VS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('VIMS Super Admin', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                    Text(widget.session?.email ?? 'admin@vims.events',
-                        style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onSwitchPortal();
-              },
-              icon: const Icon(Icons.swap_horiz_rounded),
-              label: const Text('Switch Portal', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onLogout();
-              },
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text('Sign Out', style: TextStyle(fontWeight: FontWeight.w800)),
-              style: ElevatedButton.styleFrom(backgroundColor: VimsColors.rose, foregroundColor: Colors.white),
-            ),
-          ],
-        ),
+    pushVimsPage(
+      context,
+      VimsAccountPage(
+        name: 'VIMS Super Admin',
+        email: widget.session?.email ?? 'admin@vims.events',
+        subtitle: 'Platform Governance',
+        roleLabel: 'Super Admin Console',
+        badgeColor: VimsColors.rose,
+        currentPortal: 'super_admin',
+        onSelectPortal: (next) {
+          if (widget.onSelectPortal != null) {
+            widget.onSelectPortal!(next);
+          } else {
+            widget.onSwitchPortal();
+          }
+        },
+        onLogout: widget.onLogout,
       ),
     );
   }
