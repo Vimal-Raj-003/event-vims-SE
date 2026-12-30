@@ -456,9 +456,9 @@ def detect_visual_card_regions(img: np.ndarray) -> dict[str, Any]:
 
         is_single_card_shape = (
             0.0055 <= area_frac <= 0.34
-            and 1.10 <= rot_aspect <= 2.40
-            and rot_extent >= 0.74
-            and solidity >= 0.84
+            and 1.08 <= rot_aspect <= 2.40
+            and rot_extent >= 0.62
+            and solidity >= 0.78
         )
         if is_single_card_shape:
             clean_cards.append((ox1, oy1, ox2, oy2))
@@ -563,6 +563,151 @@ def detect_visual_card_regions(img: np.ndarray) -> dict[str, Any]:
     # Sort clean cards in natural reading order (cluster rows cleanly by card vertical midpoint!)
     verified_clean = sort_card_rects_reading_order(verified_clean)
     return {"clean_cards": verified_clean, "merged_blobs": merged_blobs}
+
+
+def recover_uncovered_cards_via_text_det(
+    ocr: Any,
+    img: np.ndarray,
+    existing_rects: list[tuple[int, int, int, int]],
+) -> list[tuple[int, int, int, int]]:
+    """
+    Finds dark/camouflaged visiting cards (e.g. black/navy cards on a dark table, or white cards
+    on a white table) that color-distance segmentation missed, by masking already-found cards
+    and running ONE ultra-fast DET-only text-box pass (~0.4s) + spatial box clustering!
+    """
+    text_det = getattr(ocr, "text_det", None)
+    if text_det is None:
+        return []
+
+    oh, ow = img.shape[:2]
+    scale = 1.0
+    work = img.copy()
+    if max(oh, ow) > 1000:
+        scale = 1000.0 / float(max(oh, ow))
+        work = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+    wh, ww = work.shape[:2]
+    # Paint already-detected cards with the desk median color so DET focuses 100% on missed dark/camouflaged cards!
+    med_bgr = np.median(work.reshape(-1, 3), axis=0).astype(np.uint8)
+    for (ex1, ey1, ex2, ey2) in existing_rects:
+        cx1 = max(0, int(ex1 * scale))
+        cy1 = max(0, int(ey1 * scale))
+        cx2 = min(ww, int(ex2 * scale))
+        cy2 = min(wh, int(ey2 * scale))
+        work[cy1:cy2, cx1:cx2] = med_bgr
+
+    # Enhance dark-card white text contrast slightly before DET
+    lab = cv2.cvtColor(work, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    l_ch = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(l_ch)
+    work_enh = cv2.cvtColor(cv2.merge((l_ch, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+
+    try:
+        dt_boxes, _ = text_det(work_enh)
+    except Exception:
+        return []
+    if dt_boxes is None or len(dt_boxes) < 2:
+        return []
+
+    # Build normalized bounding rects for every detected text line on uncovered cards
+    trects: list[tuple[int, int, int, int]] = []
+    margin_x = int(ww * 0.02)
+    margin_y = int(wh * 0.02)
+    for pts in dt_boxes:
+        xs = [float(p[0]) for p in pts]
+        ys = [float(p[1]) for p in pts]
+        x1, y1, x2, y2 = int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))
+        if (x2 - x1) < 6 or (y2 - y1) < 5:
+            continue
+        # Skip extreme border noise (laptop keys at very top corner)
+        if y2 < margin_y or y1 > wh - margin_y or x2 < margin_x or x1 > ww - margin_x:
+            continue
+        trects.append((x1, y1, x2, y2))
+
+    if len(trects) < 2:
+        return []
+
+    # Cluster nearby text boxes belonging to the same physical visiting card using Union-Find
+    # Estimate typical card dimension from already-found cards if available!
+    if existing_rects:
+        ws = sorted((r[2] - r[0]) * scale for r in existing_rects)
+        hs = sorted((r[3] - r[1]) * scale for r in existing_rects)
+        ref_short = min(ws[len(ws) // 2], hs[len(hs) // 2])
+        ref_long = max(ws[len(ws) // 2], hs[len(hs) // 2])
+    else:
+        ref_short = min(ww, wh) * 0.16
+        ref_long = min(ww, wh) * 0.28
+
+    link_gap = max(24.0, min(58.0, ref_short * 0.34))
+    n = len(trects)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(n):
+        ax1, ay1, ax2, ay2 = trects[i]
+        for j in range(i + 1, n):
+            bx1, by1, bx2, by2 = trects[j]
+            gx = max(0, max(ax1, bx1) - min(ax2, bx2))
+            gy = max(0, max(ay1, by1) - min(ay2, by2))
+            if gx <= link_gap and gy <= link_gap:
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    parent[ri] = rj
+
+    clusters: dict[int, list[tuple[int, int, int, int]]] = {}
+    for i, r in enumerate(trects):
+        clusters.setdefault(find(i), []).append(r)
+
+    recovered: list[tuple[int, int, int, int]] = []
+    total_area = float(ww * wh)
+    for cl in clusters.values():
+        if len(cl) < 2:
+            continue
+        cx1 = min(r[0] for r in cl)
+        cy1 = min(r[1] for r in cl)
+        cx2 = max(r[2] for r in cl)
+        cy2 = max(r[3] for r in cl)
+        cw = cx2 - cx1
+        ch = cy2 - cy1
+        # Expand tightly around text cluster to include card margins / logos / QR codes
+        pad_x = int(max(18.0, min(42.0, ref_short * 0.22)))
+        pad_y = int(max(18.0, min(42.0, ref_short * 0.22)))
+        px1 = max(0, cx1 - pad_x)
+        py1 = max(0, cy1 - pad_y)
+        px2 = min(ww, cx2 + pad_x)
+        py2 = min(wh, cy2 + pad_y)
+        pw_c = px2 - px1
+        ph_c = py2 - py1
+        if pw_c < ref_short * 0.45 or ph_c < ref_short * 0.45:
+            continue
+        if (pw_c * ph_c) / total_area > 0.26:
+            continue
+        # Map back to original image coordinates
+        ox1 = max(0, int(round(px1 / scale)))
+        oy1 = max(0, int(round(py1 / scale)))
+        ox2 = min(ow, int(round(px2 / scale)))
+        oy2 = min(oh, int(round(py2 / scale)))
+
+        # Avoid duplicating an already-found card
+        cand_area = float(max(1, (ox2 - ox1) * (oy2 - oy1)))
+        dup = False
+        for (ex1, ey1, ex2, ey2) in existing_rects + recovered:
+            ix1, iy1 = max(ox1, ex1), max(oy1, ey1)
+            ix2, iy2 = min(ox2, ex2), min(oy2, ey2)
+            if ix2 > ix1 and iy2 > iy1:
+                inter = float((ix2 - ix1) * (iy2 - iy1))
+                if inter / cand_area > 0.30:
+                    dup = True
+                    break
+        if not dup:
+            recovered.append((ox1, oy1, ox2, oy2))
+
+    return recovered
 
 
 def sort_card_rects_reading_order(

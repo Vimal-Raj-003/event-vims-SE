@@ -399,7 +399,6 @@ class _EventCheckInViewState extends State<EventCheckInView> {
             controller: _identCtrl,
             decoration: const InputDecoration(
               labelText: 'Email or Mobile',
-              hintText: 'e.g. attendee@test.com or 9876500001',
             ),
             onSubmitted: (_) => _checkRegistration(),
           ),
@@ -422,7 +421,7 @@ class _EventCheckInViewState extends State<EventCheckInView> {
           TextField(
             controller: _otpCtrl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '6-Digit OTP', hintText: 'Enter OTP'),
+            decoration: const InputDecoration(labelText: '6-Digit OTP'),
           ),
           const SizedBox(height: 14),
           ElevatedButton(
@@ -509,14 +508,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
               Expanded(
                 child: TextField(
                   controller: _companyCtrl,
-                  decoration: const InputDecoration(labelText: 'Company', hintText: 'e.g. Acme Tech'),
+                  decoration: const InputDecoration(labelText: 'Company'),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _desigCtrl,
-                  decoration: const InputDecoration(labelText: 'Designation', hintText: 'e.g. Founder'),
+                  decoration: const InputDecoration(labelText: 'Designation'),
                 ),
               ),
             ],
@@ -527,14 +526,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
               Expanded(
                 child: TextField(
                   controller: _industryCtrl,
-                  decoration: const InputDecoration(labelText: 'Industry', hintText: 'e.g. Software'),
+                  decoration: const InputDecoration(labelText: 'Industry'),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _cityCtrl,
-                  decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Chennai'),
+                  decoration: const InputDecoration(labelText: 'City'),
                 ),
               ),
             ],
@@ -581,14 +580,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
               Expanded(
                 child: TextField(
                   controller: _fnameCtrl,
-                  decoration: const InputDecoration(labelText: 'First Name', hintText: 'e.g. Priya'),
+                  decoration: const InputDecoration(labelText: 'First Name'),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _lnameCtrl,
-                  decoration: const InputDecoration(labelText: 'Last Name', hintText: 'e.g. Sharma'),
+                  decoration: const InputDecoration(labelText: 'Last Name'),
                 ),
               ),
             ],
@@ -600,7 +599,7 @@ class _EventCheckInViewState extends State<EventCheckInView> {
                 child: TextField(
                   controller: _emailCtrl,
                   keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email', hintText: 'e.g. priya@acme.com'),
+                  decoration: const InputDecoration(labelText: 'Email'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -608,7 +607,7 @@ class _EventCheckInViewState extends State<EventCheckInView> {
                 child: TextField(
                   controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Phone', hintText: 'e.g. 9876543210'),
+                  decoration: const InputDecoration(labelText: 'Phone'),
                 ),
               ),
             ],
@@ -619,14 +618,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
               Expanded(
                 child: TextField(
                   controller: _companyCtrl,
-                  decoration: const InputDecoration(labelText: 'Company', hintText: 'e.g. Acme Tech'),
+                  decoration: const InputDecoration(labelText: 'Company'),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _desigCtrl,
-                  decoration: const InputDecoration(labelText: 'Designation', hintText: 'e.g. Founder'),
+                  decoration: const InputDecoration(labelText: 'Designation'),
                 ),
               ),
             ],
@@ -637,14 +636,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
               Expanded(
                 child: TextField(
                   controller: _industryCtrl,
-                  decoration: const InputDecoration(labelText: 'Industry', hintText: 'e.g. Software'),
+                  decoration: const InputDecoration(labelText: 'Industry'),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _cityCtrl,
-                  decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Chennai'),
+                  decoration: const InputDecoration(labelText: 'City'),
                 ),
               ),
             ],

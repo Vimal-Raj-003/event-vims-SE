@@ -12,9 +12,9 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Self {
-        // Load local .env or fallback to existing apps/api/.env seamlessly
+        // Load local .env and also pull any missing keys (like GEMINI_API_KEY) from apps/api/.env
         let _ = dotenvy::dotenv();
-        if env::var("DATABASE_URL").is_err() {
+        if env::var("DATABASE_URL").is_err() || env::var("GEMINI_API_KEY").is_err() {
             let _ = dotenvy::from_path("../apps/api/.env");
             let _ = dotenvy::from_path("apps/api/.env");
         }

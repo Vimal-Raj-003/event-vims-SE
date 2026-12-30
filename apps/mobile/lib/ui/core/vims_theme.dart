@@ -57,6 +57,7 @@ ThemeData buildVimsLightTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: VimsColors.cream,
+      hintStyle: TextStyle(color: VimsColors.mutedLight.withValues(alpha: 0.65), fontSize: 13.5),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
@@ -90,6 +91,7 @@ ThemeData buildVimsDarkTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: const Color(0xFF0B1526),
+      hintStyle: TextStyle(color: VimsColors.mutedDark.withValues(alpha: 0.55), fontSize: 13.5),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),

@@ -41,6 +41,7 @@ from card_detector import (  # noqa: E402
     measure_blur_variance,
     partition_cards_xy_cut as _partition_cards_xy_cut,
     preprocess_card,
+    recover_uncovered_cards_via_text_det,
     run_ocr_with_orientation,
     sort_card_rects_reading_order,
     split_residual_region_by_anchors as _split_residual_region_by_anchors,
@@ -232,11 +233,19 @@ def scan_cards_from_image(ocr: RapidOCR | OcrEngineBundle, img: np.ndarray) -> d
 
     # Stage 1: Hybrid Visual Multi-Card Detection (fast <35ms OpenCV check)
     t_scan_start = time.perf_counter()
-    MAX_BATCH_BUDGET_SEC = 55.0  # Strict safety ceiling so Cloudflare 100s / Axios 120s NEVER times out!
+    MAX_BATCH_BUDGET_SEC = 90.0  # Safe ceiling under 110s Rust/Axios timeout so 11-20 cards all finish!
 
     visual = detect_visual_card_regions(img)
-    clean_rects: list[tuple[int, int, int, int]] = visual["clean_cards"]
-    merged_blobs: list[tuple[int, int, int, int]] = visual["merged_blobs"]
+    clean_rects: list[tuple[int, int, int, int]] = list(visual["clean_cards"])
+    merged_blobs: list[tuple[int, int, int, int]] = list(visual["merged_blobs"])
+
+    # Stage 1B: Recover dark/camouflaged cards (e.g. black/navy cards on dark desk) via 1 fast text_det pass!
+    if len(clean_rects) >= 1:
+        extra_dark = recover_uncovered_cards_via_text_det(
+            bundle.primary, img, clean_rects + merged_blobs
+        )
+        if extra_dark:
+            clean_rects.extend(extra_dark)
 
     if len(clean_rects) >= 2:
         # Combine all visual items (individual rectangles + any residual touching blobs) in natural reading order

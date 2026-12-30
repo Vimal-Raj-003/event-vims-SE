@@ -344,11 +344,23 @@ class VimsApiService {
     await http.delete(Uri.parse('$base/attendees/me/contacts/$id'), headers: await _headers());
   }
 
-  static Future<void> downloadContactsExcel() async {
+  static Future<void> downloadContactsExcel(List<ScannedCardDraft> cards) async {
     final base = await getApiBase();
-    final res = await http.get(
+    final payload = {
+      'cards': cards
+          .map((c) => {
+                'name': c.name.trim().isNotEmpty ? c.name.trim() : c.company.trim(),
+                'company': c.company.trim(),
+                'phone': c.phone.trim(),
+                'email': c.email.trim(),
+                'address': c.address.trim(),
+              })
+          .toList(),
+    };
+    final res = await http.post(
       Uri.parse('$base/attendees/me/contacts/export'),
-      headers: await _headers(json: false),
+      headers: await _headers(),
+      body: jsonEncode(payload),
     );
     if (res.statusCode != 200) throw Exception('Excel export failed (${res.statusCode})');
     downloadBytesInBrowser(

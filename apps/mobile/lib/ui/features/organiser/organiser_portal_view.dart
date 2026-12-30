@@ -277,8 +277,7 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: _alertTitleCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Alert Title', hintText: 'e.g. Keynote starting in Hall A'),
+                        decoration: const InputDecoration(labelText: 'Alert Title'),
                       ),
                       const SizedBox(height: 10),
                       TextField(
@@ -312,14 +311,12 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: _evNameCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Event Name', hintText: 'e.g. Chennai Founders Meet 2027'),
+                        decoration: const InputDecoration(labelText: 'Event Name'),
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: _evVenueCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Venue', hintText: 'e.g. ITC Grand Chola, Chennai'),
+                        decoration: const InputDecoration(labelText: 'Venue'),
                       ),
                       const SizedBox(height: 10),
                       TextField(

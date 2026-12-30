@@ -70,30 +70,37 @@ SLOGAN_RE = re.compile(
     r"of your success|your success|we build|making|empowering|transforming|committed to|"
     r"one stop|all your|passion for|beyond|greener planet|plant trees|around you|in your hand|"
     r"rotary|club of|chamber of|member of|fellowship|association|associations|"
-    r"business network|we connect|public school|opp\.?\s*to|"
+    r"business network|we connect|"
     r"scale your business|to next level|comes handy|marketplace|agro transit|transit refined|"
     r"our innovation|contact us|available on|google play|app store|get it on|download on|"
     r"sales\s*&\s*marketing|training and placement|reg\.?\s*no\.?|govt\.?\s*of|"
-    r"international\s*[-–—]\s*india|registered office|corporate office|head office|branch office|"
+    r"international\s*[-–—]\s*india|"
     r"together we|future|your partner|solution for)\b",
     re.IGNORECASE,
 )
 
 ADDRESS_RE = re.compile(
-    r"\b(road|rd\.?|street|st\.?|salai|avenue|ave\.?|lane|floor|flr|nagar|colony|layout|cross|"
-    r"main|phase|sector|block|tower|plaza|complex|park|building|bldg|pin|tamil\s*nadu|taminadu|"
-    r"karnataka|maharashtra|telangana|kerala|andhra|gujarat|delhi|india|\b\d{3}\s?\d{3}\b|"
-    r"#\s*\d+|no\.?\s*\d+|sf\.?\s*no\.?|plot\s*no\.?|opp\.?\s*to|terminus|p\.o\.?|house|"
+    r"(?:\b(road|rd\.?|main\s*road|mainroad|street|st\.?|salai|avenue|ave\.?|lane|floor|flr|"
+    r"nagar|colony|layout|cross|main|phase|sector|block|tower|plaza|complex|park|square|"
+    r"building|bldg|pin|sipcot|industrial|mount|taluk|tk\.?|dist\.?|tamil\s*n[a-z]{0,5}|"
+    r"taminadu|karnataka|maharashtra|telangana|kerala|andhra|gujarat|delhi|india|\btn\b|"
+    r"no\.?\s*\d+|sf\.?\s*no\.?|plot\s*no\.?|opp\.?\s*to|near\s+[a-z]|terminus|p\.o\.?|house|"
     r"happy home|veerapandi|guindy|velachery|adyar|koramangala|indiranagar|avinashi|"
     r"tirupur|tiruppur|purasawalkam|saibaba|kadavanthra|thillai|bodinayakanur|theni|"
-    r"pudukkottai|karaikudi|kalaiyakudi|trichy|coimbatore|kochi|puducherry|pondicherry)\b",
+    r"pudukkottai|karaikudi|kalaiyakudi|trichy|coimbatore|kochi|puducherry|pondicherry|"
+    r"namakkal|namakka|salem|cuddalore|bhuvanagiri|oragadam|alandur|ashok\s*nagar|"
+    r"adambakkam|thiruvalluvar|palladam|kuzhupalayam|ramapuram|tiruchengode|chennai|chann[a-z]*|"
+    r"eden\s*square|thomas\s*mount|public\s*school)\b"
+    r"|(?:^|\s|[-,])\d{3}\s?\d{3}(?:\b|$)"
+    r"|#\s*\d+"
+    r"|^\s*(?:[a-z]-?\d{1,4}|\d{1,4}/\d{1,4})\s*[,.])",
     re.IGNORECASE,
 )
 
 KNOWN_CITIES = [
     "Chennai", "Bengaluru", "Bangalore", "Mumbai", "New Delhi", "Delhi",
     "Hyderabad", "Pune", "Kolkata", "Coimbatore", "Madurai", "Trichy",
-    "Tiruchirappalli", "Salem", "Erode", "Tiruppur", "Tirupur", "Avinashi",
+    "Tiruchirappalli", "Salem", "Namakkal", "Cuddalore", "Erode", "Tiruppur", "Tirupur", "Avinashi",
     "Vellore", "Kochi", "Thiruvananthapuram", "Ahmedabad", "Surat", "Jaipur",
     "Noida", "Gurugram", "Gurgaon", "Chandigarh", "Indore", "Nagpur",
     "Visakhapatnam", "Theni", "Pudukkottai", "Puducherry", "Singapore", "Dubai", "London",
@@ -630,7 +637,7 @@ def parse_boxes(raw_results: list[Any], img_w: int, img_h: int) -> dict[str, Any
         if below:
             company = f"{company} {below[0]['text'].title()}"
 
-    # 7. City & Address
+    # 7. City & Multi-Line Spatial Address Block Assembly
     city = ""
     for c in KNOWN_CITIES:
         if re.search(rf"\b{re.escape(c)}(?:\b|\d)", all_text, re.IGNORECASE):
@@ -638,7 +645,7 @@ def parse_boxes(raw_results: list[Any], img_w: int, img_h: int) -> dict[str, Any
             break
 
     address_boxes: set[int] = set()
-    address_parts: list[str] = []
+    addr_anchor_objs: list[dict[str, Any]] = []
     for b in boxes:
         if (
             b in (email_box, website_box, phone_box, designation_box, company_box)
@@ -650,7 +657,51 @@ def parse_boxes(raw_results: list[Any], img_w: int, img_h: int) -> dict[str, Any
             continue
         if ADDRESS_RE.search(b["text"]) or (city and city.lower() in b["text"].lower()):
             address_boxes.add(id(b))
-            address_parts.append(b["text"].rstrip(","))
+            addr_anchor_objs.append(b)
+
+    # Pull in immediately adjacent sibling lines in the same address column (e.g. "C-19, KEC", "2nd Floor")
+    if addr_anchor_objs:
+        changed = True
+        while changed:
+            changed = False
+            for b in boxes:
+                if (
+                    id(b) in address_boxes
+                    or b in (email_box, website_box, phone_box, designation_box, company_box)
+                    or id(b) in service_boxes
+                    or id(b) in designation_boxes
+                ):
+                    continue
+                txt_b = b["text"].strip()
+                if len(txt_b) < 4 or SLOGAN_RE.search(txt_b) or "@" in txt_b:
+                    continue
+                # Skip websites, phone numbers, or lines containing 8+ continuous phone digits
+                if re.search(r"(?:www\.|https?://|\.(?:com|in|co|org|net|ai|io)\b)", txt_b, re.IGNORECASE):
+                    continue
+                if re.fullmatch(r"[\+\d\s\-()/.,]{9,}", txt_b) or re.search(r"\d{8,}", re.sub(r"[\s\-()]", "", txt_b)):
+                    continue
+                for anc in list(addr_anchor_objs):
+                    # Must be close vertically (within 2.3x line height) and aligned in the same column
+                    v_gap = min(abs(b["y1"] - anc["y2"]), abs(anc["y1"] - b["y2"]))
+                    max_h = max(anc["h"], b["h"])
+                    horiz_overlap = min(b["x2"], anc["x2"]) - max(b["x1"], anc["x1"])
+                    same_col = horiz_overlap > -img_w * 0.05 or abs(b["x1"] - anc["x1"]) < img_w * 0.12
+                    similar_size = b["h"] <= anc["h"] * 1.45
+                    if v_gap <= max_h * 2.3 and same_col and similar_size:
+                        # Avoid pulling in a clean 2-word person name above the address
+                        if (
+                            b["y2"] <= anc["y1"]
+                            and not re.search(r"[\d,./\-]", txt_b)
+                            and len(txt_b.split()) <= 2
+                        ):
+                            continue
+                        address_boxes.add(id(b))
+                        addr_anchor_objs.append(b)
+                        changed = True
+                        break
+
+    addr_anchor_objs.sort(key=lambda b: (b["y1"], b["x1"]))
+    address_parts = [b["text"].rstrip(",") for b in addr_anchor_objs]
     address = ", ".join(dict.fromkeys(address_parts))
 
     # 8. Person Name (strictly skip company, slogan, services, addresses, fuzzy designations, & garbled noise)

@@ -25,7 +25,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ocr/scan-card", post(scan_visiting_card))
         .route("/attendees/me/contacts", get(list_contacts).post(create_contact))
-        .route("/attendees/me/contacts/export", get(export_contacts_excel))
+        .route(
+            "/attendees/me/contacts/export",
+            get(export_contacts_excel).post(export_session_cards_excel),
+        )
         .route("/attendees/me/contacts/vcard", get(export_contacts_vcard))
         .route("/attendees/me/contacts/{id}", patch(update_contact).delete(delete_contact))
         .route("/vcard-bundle", post(serve_vcard_bundle))
@@ -65,13 +68,18 @@ async fn scan_visiting_card(
     let mime = detect_image_mime(&bytes)
         .ok_or_else(|| AppError::BadRequest("Only genuine JPEG, PNG, or WebP images are supported".into()))?;
 
-    // Primary Method 1: Gemini 2.5 Flash Multi-Card Structured JSON (4-7s, 0% local RAM) if GEMINI_API_KEY is configured
+    // Primary Method 1: Gemini Vision Multi-Card Structured JSON (4-7s, 0% local RAM) if GEMINI_API_KEY is configured
     if let Some(api_key) = state.config.gemini_api_key.as_deref() {
-        if let Ok(gemini_res) = call_gemini_multi_card(&state.http, api_key, &bytes, mime).await {
-            if !gemini_res.cards.is_empty() {
+        match call_gemini_multi_card(&state.http, api_key, &bytes, mime).await {
+            Ok(gemini_res) if !gemini_res.cards.is_empty() => {
+                tracing::info!("Gemini extracted {} cards", gemini_res.cards.len());
                 return Ok(Json(serde_json::to_value(gemini_res).unwrap_or_default()));
             }
+            Ok(_) => tracing::warn!("Gemini returned 0 cards — falling back to local OCR"),
+            Err(err) => tracing::warn!("Gemini Vision failed ({err}) — falling back to local OCR"),
         }
+    } else {
+        tracing::info!("GEMINI_API_KEY not configured — using local OCR sidecar");
     }
 
     // Automatic Free Offline Backup: FastAPI RapidOCR sidecar on :8001
@@ -107,21 +115,21 @@ async fn scan_visiting_card(
 #[serde(rename_all = "camelCase")]
 struct GeminiRawCard {
     #[serde(default)]
-    person_name: String,
+    person_name: Option<String>,
     #[serde(default)]
-    business_name: String,
+    business_name: Option<String>,
     #[serde(default)]
-    phones: Vec<String>,
+    phones: Option<Vec<String>>,
     #[serde(default)]
-    emails: Vec<String>,
+    emails: Option<Vec<String>>,
     #[serde(default)]
-    address: String,
+    address: Option<String>,
     #[serde(default)]
-    designation: String,
+    designation: Option<String>,
     #[serde(default)]
-    website: String,
+    website: Option<String>,
     #[serde(default)]
-    verification_note: String,
+    verification_note: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -137,13 +145,11 @@ async fn call_gemini_multi_card(
     mime: &str,
 ) -> Result<ScanCardResponse, String> {
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let endpoint = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-    );
-    let prompt = "Extract EVERY visible visiting/business card from this photo into JSON: \
+    let prompt = "Extract EVERY visible visiting/business card from this photo (including dark/black cards, sideways/rotated cards, and stylized logo cards) into strict JSON: \
         {\"cards\":[{\"personName\":\"\",\"businessName\":\"\",\"phones\":[],\"emails\":[],\"address\":\"\",\"designation\":\"\",\"website\":\"\",\"verificationNote\":\"\"}]}. \
         Rules: Never invent missing data (use empty string). Read stylized/logo company names (join brand and legal name with ' / ' if both appear). \
-        Never put job titles (CEO, Founder, Director, Manager) in personName. Preserve ALL phone numbers and emails. \
+        Never put job titles (CEO, Founder, Director, Manager) in personName. Preserve ALL phone numbers (with +91/country code if shown) and ALL emails. \
+        Join multi-line addresses cleanly with commas into address. \
         If no person name is printed, leave personName empty and put company in businessName.";
 
     let body = serde_json::json!({
@@ -159,49 +165,100 @@ async fn call_gemini_multi_card(
         }
     });
 
-    let res = http
-        .post(&endpoint)
-        .json(&body)
-        .timeout(std::time::Duration::from_secs(45))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let candidate_models = ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"];
+    let mut text_out: Option<(String, String)> = None;
+    let mut last_err = "No Gemini model succeeded".to_string();
 
-    if !res.status().is_success() {
-        return Err(format!("Gemini HTTP {}", res.status()));
+    for model_id in candidate_models {
+        let endpoint = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
+        );
+        match http
+            .post(&endpoint)
+            .json(&body)
+            .timeout(std::time::Duration::from_secs(45))
+            .send()
+            .await
+        {
+            Ok(res) if res.status().is_success() => {
+                if let Ok(root) = res.json::<serde_json::Value>().await {
+                    if let Some(txt) = root
+                        .pointer("/candidates/0/content/parts/0/text")
+                        .and_then(|v| v.as_str())
+                    {
+                        text_out = Some((model_id.to_string(), txt.to_string()));
+                        break;
+                    }
+                }
+            }
+            Ok(res) => {
+                last_err = format!("{model_id} HTTP {}", res.status());
+            }
+            Err(e) => {
+                last_err = format!("{model_id} err: {e}");
+            }
+        }
     }
 
-    let root: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
-    let text = root
-        .pointer("/candidates/0/content/parts/0/text")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Empty Gemini response".to_string())?;
+    let (used_model, text) = text_out.ok_or(last_err)?;
 
-    let parsed: GeminiBatchPayload = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    // Gemini 3.x may return {"cards":[...]}, [{"cards":[...]}], or directly [card1, card2, ...]
+    let parsed_val: serde_json::Value =
+        serde_json::from_str(text.trim()).map_err(|e| format!("Invalid Gemini JSON: {e}"))?;
+    let raw_cards_val: Vec<serde_json::Value> = if let Some(arr) = parsed_val.get("cards").and_then(|v| v.as_array()) {
+        arr.clone()
+    } else if let Some(top_arr) = parsed_val.as_array() {
+        let mut flat = Vec::new();
+        for el in top_arr {
+            if let Some(inner) = el.get("cards").and_then(|v| v.as_array()) {
+                flat.extend(inner.iter().cloned());
+            } else if el.is_object() {
+                flat.push(el.clone());
+            }
+        }
+        flat
+    } else {
+        vec![]
+    };
+    let parsed = GeminiBatchPayload {
+        cards: raw_cards_val
+            .into_iter()
+            .filter_map(|v| serde_json::from_value::<GeminiRawCard>(v).ok())
+            .collect(),
+    };
     let mut items = Vec::new();
     for raw in parsed.cards {
-        let joined_phones = format_display_phones(&raw.phones.join(" / "));
+        let raw_phones = raw.phones.unwrap_or_default();
+        let raw_emails = raw.emails.unwrap_or_default();
+        let raw_person = raw.person_name.unwrap_or_default();
+        let raw_biz = raw.business_name.unwrap_or_default();
+        let raw_addr = raw.address.unwrap_or_default();
+        let raw_desig = raw.designation.unwrap_or_default();
+        let raw_web = raw.website.unwrap_or_default();
+        let raw_note = raw.verification_note.unwrap_or_default();
+
+        let joined_phones = format_display_phones(&raw_phones.join(" / "));
         let phone_str = if joined_phones == "-" { String::new() } else { joined_phones };
         let phone_vec: Vec<String> = if phone_str.is_empty() {
             vec![]
         } else {
             phone_str.split(" / ").map(|s| s.to_string()).collect()
         };
-        let joined_emails = validate_emails(&raw.emails.join(" / "));
+        let joined_emails = validate_emails(&raw_emails.join(" / "));
         let email_str = if joined_emails == "-" { String::new() } else { joined_emails };
 
-        let mut parts = raw.person_name.trim().splitn(2, ' ');
+        let mut parts = raw_person.trim().splitn(2, ' ');
         let first_name = parts.next().unwrap_or("").trim().to_string();
         let last_name = parts.next().unwrap_or("").trim().to_string();
-        let company = raw.business_name.trim().to_string();
-        let address = raw.address.trim().to_string();
+        let company = raw_biz.trim().to_string();
+        let address = raw_addr.trim().to_string();
 
         if first_name.is_empty() && company.is_empty() && phone_str.is_empty() && email_str.is_empty() {
             continue;
         }
 
         items.push(ScannedCardItem {
-            source: "gemini-2.5-flash".into(),
+            source: used_model.clone(),
             confidence: 97,
             quality_score: 97,
             crop_preview: String::new(),
@@ -211,13 +268,13 @@ async fn call_gemini_multi_card(
                 email: email_str,
                 phone: phone_str,
                 phones: phone_vec,
-                designation: raw.designation.trim().to_string(),
+                designation: raw_desig.trim().to_string(),
                 company,
                 industry: "Other".into(),
                 city: address.split(',').next_back().unwrap_or("").trim().to_string(),
                 address,
-                website_url: raw.website.trim().to_string(),
-                verification_note: raw.verification_note.trim().to_string(),
+                website_url: raw_web.trim().to_string(),
+                verification_note: raw_note.trim().to_string(),
             },
             raw_text: String::new(),
         });
@@ -462,6 +519,84 @@ async fn export_contacts_excel(
     ))
 }
 
+#[derive(Deserialize)]
+struct ExportSessionCardInput {
+    #[serde(alias = "fullName", default)]
+    name: String,
+    #[serde(default)]
+    company: String,
+    #[serde(default)]
+    phone: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    city: String,
+    #[serde(default)]
+    designation: String,
+    #[serde(alias = "websiteUrl", default)]
+    website_url: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ExportSessionCardsPayload {
+    cards: Vec<ExportSessionCardInput>,
+}
+
+/// Export ONLY the current session's scanned cards to a clean 2-sheet `.xlsx`
+async fn export_session_cards_excel(
+    user: AuthUser,
+    Json(payload): Json<ExportSessionCardsPayload>,
+) -> AppResult<impl IntoResponse> {
+    user.require_role("attendee")?;
+    let records: Vec<ExportContactRow> = payload
+        .cards
+        .into_iter()
+        .map(|c| {
+            let addr = c.address.trim().to_string();
+            let notes = if !addr.is_empty() {
+                Some(addr)
+            } else {
+                c.notes
+            };
+            ExportContactRow {
+                full_name: c.name,
+                company: c.company,
+                phone: c.phone,
+                email: c.email,
+                city: c.city,
+                designation: c.designation,
+                website_url: c.website_url,
+                notes,
+            }
+        })
+        .collect();
+
+    let buf = tokio::task::spawn_blocking(move || build_two_sheet_excel(&records))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+        .map_err(|e| AppError::Internal(format!("Excel generation failed: {e}")))?;
+
+    let filename = format!("vims-visiting-cards-{}.xlsx", Utc::now().format("%Y-%m-%d"));
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        buf,
+    ))
+}
+
 fn build_two_sheet_excel(records: &[ExportContactRow]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
     let mut wb = Workbook::new();
     let header_fmt = Format::new()
@@ -560,7 +695,7 @@ fn build_two_sheet_excel(records: &[ExportContactRow]) -> Result<Vec<u8>, rust_x
     readme.write_string(
         2,
         0,
-        &format!("{} business cards exported from VIMS Events (Rust Engine).", records.len()),
+        &format!("{} business cards exported from VIMS Events.", records.len()),
     )?;
     readme.write_string(
         3,

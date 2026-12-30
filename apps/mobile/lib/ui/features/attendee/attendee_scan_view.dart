@@ -130,11 +130,12 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
   }
 
   Future<void> _exportExcel() async {
+    if (_activeCards.isEmpty) return;
     try {
-      await VimsApiService.downloadContactsExcel();
+      await VimsApiService.downloadContactsExcel(_activeCards);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Excel downloaded!')),
+        SnackBar(content: Text('Excel downloaded (${_activeCards.length} cards)!')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -213,7 +214,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
                     Expanded(
                       child: TextField(
                         controller: _slugCtrl,
-                        decoration: const InputDecoration(hintText: 'e.g. techsummit-2026-demo'),
+                        decoration: const InputDecoration(labelText: 'Event Code'),
                         onSubmitted: (v) {
                           if (v.trim().isNotEmpty) widget.onOpenEventSlug(v.trim());
                         },
@@ -254,20 +255,42 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                   if (_activeCards.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: VimsColors.gold.withValues(alpha: 0.20),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '${_activeCards.length} cards',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: VimsColors.gold,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: VimsColors.gold.withValues(alpha: 0.20),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${_activeCards.length} cards',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: VimsColors.gold,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: () => setState(() => _activeCards.clear()),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'Clear',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFF43F5E),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -413,7 +436,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
               Expanded(
                 child: TextFormField(
                   initialValue: c.name,
-                  decoration: const InputDecoration(labelText: 'Name', hintText: 'e.g. Priya Sharma'),
+                  decoration: const InputDecoration(labelText: 'Name'),
                   onChanged: (v) {
                     c.name = v;
                     VimsApiService.updateContactInDb(c).catchError((_) {});
@@ -424,7 +447,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
               Expanded(
                 child: TextFormField(
                   initialValue: c.company,
-                  decoration: const InputDecoration(labelText: 'Company Name', hintText: 'e.g. Acme Tech'),
+                  decoration: const InputDecoration(labelText: 'Company Name'),
                   onChanged: (v) {
                     c.company = v;
                     VimsApiService.updateContactInDb(c).catchError((_) {});
@@ -436,7 +459,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
           const SizedBox(height: 8),
           TextFormField(
             initialValue: c.phone,
-            decoration: const InputDecoration(labelText: 'Contact', hintText: 'e.g. +91 98765 43210'),
+            decoration: const InputDecoration(labelText: 'Contact'),
             onChanged: (v) {
               c.phone = v;
               VimsApiService.updateContactInDb(c).catchError((_) {});
@@ -445,7 +468,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
           const SizedBox(height: 8),
           TextFormField(
             initialValue: c.email,
-            decoration: const InputDecoration(labelText: 'Email', hintText: 'e.g. priya@acmetech.com'),
+            decoration: const InputDecoration(labelText: 'Email'),
             onChanged: (v) {
               c.email = v;
               VimsApiService.updateContactInDb(c).catchError((_) {});
@@ -454,7 +477,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
           const SizedBox(height: 8),
           TextFormField(
             initialValue: c.address,
-            decoration: const InputDecoration(labelText: 'Address', hintText: 'e.g. 12 Anna Salai, Chennai'),
+            decoration: const InputDecoration(labelText: 'Address'),
             onChanged: (v) {
               c.address = v;
               VimsApiService.updateContactInDb(c).catchError((_) {});
