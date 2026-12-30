@@ -6,11 +6,11 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
 String detectDefaultApiBase() {
-  final host = web.window.location.hostname;
-  if (host.isEmpty || host == 'localhost' || host == '127.0.0.1') {
-    return 'http://127.0.0.1:3002/api/v1';
+  final origin = web.window.location.origin;
+  if (origin.isNotEmpty && origin != 'null') {
+    return '$origin/api/v1';
   }
-  return 'http://$host:3002/api/v1';
+  return 'http://127.0.0.1:3003/api/v1';
 }
 
 String detectWebOrigin() => web.window.location.origin;
@@ -23,6 +23,23 @@ String? detectInitialEventSlug() {
   final segs = uri.pathSegments;
   if (segs.length >= 2 && segs[0] == 'e') return segs[1];
   return null;
+}
+
+String? detectInitialPortal() {
+  final uri = Uri.tryParse(web.window.location.href);
+  if (uri == null) return null;
+  final p = (uri.queryParameters['portal'] ?? '').trim().toLowerCase();
+  if (p == 'organiser' || p == 'organizer') return 'organiser';
+  if (p == 'super_admin' || p == 'admin' || p == 'super-admin') return 'super_admin';
+  if (p == 'attendee') return 'attendee';
+  return null;
+}
+
+String? detectInitialOpenTarget() {
+  final uri = Uri.tryParse(web.window.location.href);
+  if (uri == null) return null;
+  final open = (uri.queryParameters['open'] ?? '').trim().toLowerCase();
+  return open.isEmpty ? null : open;
 }
 
 void openExternalUrl(String url) {
@@ -212,26 +229,153 @@ Future<String?> decodeQrFromImageBytes(Uint8List bytes) async {
   }
 }
 
+web.WebSocket? _activeAlertWs;
+Timer? _wsReconnectTimer;
+
 void connectLiveAlertsSocket(
   String apiBase,
-  void Function(String title, String body) onAlert,
+  void Function(String title, String body, String type) onAlert,
 ) {
+  _wsReconnectTimer?.cancel();
   try {
-    final uri = Uri.parse(apiBase);
-    final wsProto = uri.scheme == 'https' ? 'wss' : 'ws';
-    final wsUrl = '$wsProto://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}/ws';
-    final ws = web.WebSocket(wsUrl);
-    ws.onmessage = ((web.MessageEvent ev) {
-      try {
-        final raw = ev.data.dartify()?.toString() ?? '';
-        final parsed = jsonDecode(raw);
-        if (parsed is Map && parsed['type'] == 'announcement') {
-          onAlert(
-            (parsed['title'] ?? 'Live Update').toString(),
-            (parsed['body'] ?? '').toString(),
-          );
-        }
-      } catch (_) {}
-    }).toJS;
+    _activeAlertWs?.close();
+  } catch (_) {}
+
+  void openSocket() {
+    try {
+      final uri = Uri.parse(apiBase);
+      final wsProto = uri.scheme == 'https' ? 'wss' : 'ws';
+      final wsUrl = '$wsProto://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}/ws';
+      final ws = web.WebSocket(wsUrl);
+      _activeAlertWs = ws;
+
+      ws.onmessage = ((web.MessageEvent ev) {
+        try {
+          final raw = ev.data.dartify()?.toString() ?? '';
+          final parsed = jsonDecode(raw);
+          if (parsed is Map) {
+            final type = (parsed['type'] ?? '').toString();
+            if (type == 'announcement') {
+              final t = (parsed['title'] ?? 'Live Event Update').toString();
+              final b = (parsed['body'] ?? '').toString();
+              onAlert(t, b, 'announcement');
+              if (web.document.visibilityState == 'hidden') {
+                showLocalMobileNotification(t, b);
+              }
+            } else if (type == 'chat_message') {
+              final b = (parsed['body'] ?? 'New message').toString();
+              onAlert('New Message', b, 'chat_message');
+              if (web.document.visibilityState == 'hidden') {
+                showLocalMobileNotification('New Message · VIMS Events', b);
+              }
+            }
+          }
+        } catch (_) {}
+      }).toJS;
+
+      ws.onclose = ((web.CloseEvent _) {
+        _wsReconnectTimer?.cancel();
+        _wsReconnectTimer = Timer(const Duration(seconds: 4), openSocket);
+      }).toJS;
+
+      ws.onerror = ((web.Event _) {
+        try {
+          ws.close();
+        } catch (_) {}
+      }).toJS;
+    } catch (_) {
+      _wsReconnectTimer?.cancel();
+      _wsReconnectTimer = Timer(const Duration(seconds: 5), openSocket);
+    }
+  }
+
+  openSocket();
+}
+
+void listenServiceWorkerOpenNotifications(void Function() onOpen) {
+  try {
+    final sw = web.window.navigator.serviceWorker;
+    sw.addEventListener(
+      'message',
+      ((web.MessageEvent ev) {
+        try {
+          final data = ev.data.dartify();
+          if (data is Map && data['type'] == 'vims_open_notifications') {
+            onOpen();
+          }
+        } catch (_) {}
+      }).toJS,
+    );
+  } catch (_) {}
+}
+
+JSObject? _vimsPushObj() {
+  if (!web.window.hasProperty('VimsPush'.toJS).toDart) return null;
+  final prop = web.window.getProperty('VimsPush'.toJS);
+  return prop as JSObject?;
+}
+
+Future<String> getMobilePushStatus() async {
+  try {
+    final obj = _vimsPushObj();
+    if (obj == null) return 'unsupported';
+    final prom = obj.callMethod<JSPromise<JSString>>('getStatus'.toJS);
+    return (await prom.toDart).toDart;
+  } catch (_) {
+    return 'unsupported';
+  }
+}
+
+Future<Map<String, dynamic>> enableMobilePush({
+  String userId = '',
+  String email = '',
+  String eventId = '',
+  String role = 'attendee',
+}) async {
+  try {
+    final obj = _vimsPushObj();
+    if (obj == null) {
+      return {'ok': false, 'status': 'unsupported', 'message': 'Push helper not loaded.'};
+    }
+    final meta = jsonEncode({
+      'userId': userId,
+      'email': email,
+      'eventId': eventId,
+      'role': role,
+    });
+    final prom = obj.callMethod<JSPromise<JSString>>('enable'.toJS, meta.toJS);
+    final raw = (await prom.toDart).toDart;
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  } catch (e) {
+    return {'ok': false, 'status': 'error', 'message': e.toString()};
+  }
+}
+
+Future<Map<String, dynamic>> sendTestMobilePush({
+  int delaySeconds = 0,
+  String email = '',
+}) async {
+  try {
+    final obj = _vimsPushObj();
+    if (obj == null) {
+      return {'ok': false, 'message': 'Push helper not loaded.'};
+    }
+    final prom = obj.callMethod<JSPromise<JSString>>(
+      'sendTest'.toJS,
+      delaySeconds.toJS,
+      email.toJS,
+    );
+    final raw = (await prom.toDart).toDart;
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  } catch (e) {
+    return {'ok': false, 'message': e.toString()};
+  }
+}
+
+void showLocalMobileNotification(String title, String body) {
+  try {
+    final obj = _vimsPushObj();
+    if (obj == null) return;
+    obj.callMethod<JSAny?>('showLocal'.toJS, title.toJS, body.toJS);
   } catch (_) {}
 }
