@@ -249,40 +249,122 @@ async function submitWalkIn() {{
 
 async fn attendee_home_page() -> Markup {
     let body = html! {
-        div id="home-hero" class="hero-card" {
-            div class="space-between" {
-                span class="pill pill-live" { "● LIVE EVENT" }
-                span id="badge-events" class="pill pill-gold" { "1 Event" }
+        // Signature Live Event Hero with Networking Score Ring
+        div id="home-hero" class="vims-hero" {
+            div class="space-between" style="align-items:center;" {
+                div style="min-width:0;" {
+                    div class="row" style="flex-wrap:wrap;gap:6px;" {
+                        span class="pill" style="background:rgba(255,255,255,.10);color:#E6DEC8;" {
+                            span style="width:6px;height:6px;border-radius:999px;background:#34D399;display:inline-block;" {}
+                            "LIVE EVENT"
+                        }
+                        span id="badge-events" class="pill hidden" style="background:rgba(212,180,131,.20);border:1px solid rgba(212,180,131,.38);color:#E6DEC8;" {
+                            "1 Event Attended"
+                        }
+                    }
+                    h1 id="live-event-name" style="margin:10px 0 4px;font-size:20px;font-weight:800;line-height:1.25;letter-spacing:-0.02em;color:#FFFFFF;" {
+                        "VIMS TechSummit 2026"
+                    }
+                    p id="welcome-line" style="margin:0;font-size:12px;color:#CBD5E1;" {
+                        "Hi · Profile 100%"
+                    }
+                }
+
+                // Circular SVG Networking Score Ring
+                div style="position:relative;width:64px;height:64px;flex-shrink:0;display:flex;align-items:center;justify-content:center;" {
+                    (maud::PreEscaped(r##"<svg width="64" height="64" viewBox="0 0 36 36" style="transform:rotate(-90deg)"><circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(230,222,200,0.20)" stroke-width="2.8"/><circle id="score-ring" cx="18" cy="18" r="15.5" fill="none" stroke="#D4B483" stroke-width="2.8" stroke-dasharray="78 100" stroke-linecap="round"/></svg>"##))
+                    span id="score-num" style="position:absolute;font-size:14px;font-weight:800;color:#FFFFFF;font-variant-numeric:tabular-nums;" { "78" }
+                }
             }
-            h2 id="welcome-title" style="margin-top:10px;font-size:20px;" { "Welcome" }
-            p id="live-event-line" class="muted" style="color:#CBD5E1;margin:4px 0 0;" { "Loading live event…" }
         }
 
-        div class="grid-3" {
-            div class="stat-box" { div id="st-events" class="num" { "0" } div class="lbl" { "Events" } }
-            div class="stat-box" { div id="st-conns" class="num" { "0" } div class="lbl" { "People" } }
-            div class="stat-box" { div id="st-views" class="num" { "0" } div class="lbl" { "Views" } }
-        }
-
-        div class="card" {
+        // Live Updates Card
+        div id="live-updates-card" class="card stack" style="gap:10px;" {
             div class="space-between" {
-                h3 style="margin:0;" { "Live Event Updates" }
-                span class="pill pill-live" { "WS LIVE" }
+                span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--teal);" {
+                    span style="width:6px;height:6px;border-radius:999px;background:#0D9488;display:inline-block;" {}
+                    "Live Updates"
+                }
+                button type="button" onclick="vimsToggleNotifications(true)" style="background:none;border:none;font-size:11px;font-weight:700;color:var(--muted);cursor:pointer;padding:0;" { "All →" }
             }
-            div id="alerts-list" class="muted" style="margin-top:8px;" { "No announcements yet." }
+            div id="alerts-list" class="stack" style="gap:8px;" {
+                p class="muted" style="margin:0;" { "No announcements yet." }
+            }
         }
 
-        div id="past-events-card" class="card hidden" {
-            h3 { "Previous Events" }
-            div id="past-events-list" {}
+        // Exact 2x2 Signature Tall Metric Cards (118px height)
+        div class="grid-2" {
+            a href="/connections" class="metric-card ios-glass" {
+                div class="metric-top" {
+                    span class="metric-lbl" { "Connections" }
+                    span class="metric-ico teal" {
+                        (maud::PreEscaped(r#"<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>"#))
+                    }
+                }
+                div class="metric-bot" {
+                    span id="st-conns" class="metric-num" { "0" }
+                    span id="st-conns-cta" class="metric-cta" { "All Events →" }
+                }
+            }
+
+            a href="/profile" class="metric-card ios-glass" {
+                div class="metric-top" {
+                    span class="metric-lbl" { "Card Shares" }
+                    span class="metric-ico gold" {
+                        (maud::PreEscaped(r#"<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>"#))
+                    }
+                }
+                div class="metric-bot" {
+                    span id="st-shares" class="metric-num" { "0" }
+                    span class="metric-cta" { "Share →" }
+                }
+            }
+
+            a href="/profile" class="metric-card ios-glass" {
+                div class="metric-top" {
+                    span class="metric-lbl" { "Profile Views" }
+                    span class="metric-ico navy" {
+                        (maud::PreEscaped(r#"<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>"#))
+                    }
+                }
+                div class="metric-bot" {
+                    span id="st-views" class="metric-num" { "0" }
+                    span id="st-pct" class="muted" style="font-weight:700;" { "100%" }
+                }
+            }
+
+            a href="/scan" class="metric-card ios-glass" {
+                div class="metric-top" {
+                    span class="metric-lbl" { "QR Scans" }
+                    span class="metric-ico teal" {
+                        (maud::PreEscaped(r#"<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>"#))
+                    }
+                }
+                div class="metric-bot" {
+                    span id="st-scans" class="metric-num" { "0" }
+                    span class="metric-cta" { "Scan →" }
+                }
+            }
         }
 
-        div class="card" {
+        // Previous Events History Card (Returning Users)
+        div id="past-events-card" class="card stack hidden" {
             div class="space-between" {
-                h3 style="margin:0;" { "Recent Connections" }
-                a href="/connections" class="muted" style="text-decoration:none;font-weight:700;" { "View All →" }
+                h2 id="past-events-title" style="margin:0;font-size:14px;" { "Previous Events" }
+                a href="/directory" style="font-size:12px;font-weight:700;color:var(--teal);text-decoration:none;" { "People to Connect →" }
             }
-            div id="recent-conns" class="muted" style="margin-top:8px;" { "No connections yet." }
+            div id="past-events-list" class="stack" style="gap:8px;" {}
+        }
+
+        // Your Connections Preview with Initials Avatars
+        div class="card stack" {
+            div class="space-between" {
+                h2 id="conns-preview-title" style="margin:0;font-size:14px;" { "Your Connections" }
+                a href="/connections" style="font-size:12px;font-weight:700;color:var(--teal);text-decoration:none;" { "See All →" }
+            }
+            div id="recent-conns" class="stack" style="gap:8px;" {
+                p class="muted" style="text-align:center;margin:8px 0;" { "No connections yet." }
+            }
         }
     };
 
@@ -294,41 +376,65 @@ async fn attendee_home_page() -> Markup {
       vimsApi('/attendees/me'),
       vimsApi('/attendees/me/history'),
     ]);
-    document.getElementById('welcome-title').textContent = 'Welcome, ' + (me.firstName || 'Attendee');
-    document.getElementById('live-event-line').textContent = me.event.name + ' · ' + me.event.venue;
-    document.getElementById('st-events').textContent = hist.lifetimeStats.totalEvents;
-    document.getElementById('st-conns').textContent = hist.lifetimeStats.totalConnections;
-    document.getElementById('st-views').textContent = hist.lifetimeStats.totalProfileViews;
-    document.getElementById('badge-events').textContent = hist.lifetimeStats.totalEvents + ' Events Attended';
+    const fields = [me.firstName, me.lastName, me.email, me.phone, me.designation, me.company, me.industry, me.city];
+    const pct = Math.round((fields.filter(Boolean).length / fields.length) * 100);
+    document.getElementById('live-event-name').textContent = me.event.name;
+    document.getElementById('welcome-line').textContent = 'Hi, ' + (me.firstName || 'Attendee') + ' · Profile ' + pct + '%';
+    document.getElementById('st-pct').textContent = pct + '%';
+
+    const stats = hist.lifetimeStats || {};
+    const totalConns = stats.totalConnections || 0;
+    const totalViews = stats.totalProfileViews || 0;
+    const totalShares = stats.totalCardShares || 0;
+    const totalScans = stats.totalQrScans || 0;
+    const score = Math.min(100, Math.max(25, Math.round(pct * 0.4 + Math.min(60, totalConns * 4 + totalShares * 1.5))));
+
+    document.getElementById('score-num').textContent = score;
+    document.getElementById('score-ring').setAttribute('stroke-dasharray', score + ' 100');
+    document.getElementById('st-conns').textContent = totalConns;
+    document.getElementById('st-shares').textContent = totalShares;
+    document.getElementById('st-views').textContent = totalViews;
+    document.getElementById('st-scans').textContent = totalScans;
+
+    if (hist.isReturningUser) {
+      const b = document.getElementById('badge-events');
+      b.textContent = (stats.totalEvents || 1) + ' Events Attended';
+      b.classList.remove('hidden');
+    } else {
+      document.getElementById('st-conns-cta').textContent = 'View →';
+    }
 
     const alerts = hist.liveAnnouncements || [];
     const alertsEl = document.getElementById('alerts-list');
     if (alerts.length) {
-      alertsEl.innerHTML = alerts.map(a =>
-        '<div class="list-row"><div><b>' + a.title + '</b><div class="muted">' + a.body + '</div></div></div>'
+      alertsEl.innerHTML = alerts.slice(0, 2).map(a =>
+        '<div class="list-row" style="display:block;"><b>' + a.title + '</b><div class="muted" style="margin-top:2px;">' + a.body + '</div></div>'
       ).join('');
     }
 
     const past = (hist.events || []).filter(e => !e.isLive);
     if (past.length) {
       document.getElementById('past-events-card').classList.remove('hidden');
-      document.getElementById('past-events-list').innerHTML = past.map(e =>
-        '<div class="list-row"><div><b>' + e.name + '</b><div class="muted">' + e.venue + ' · ' + e.memberCount + ' members</div></div><a class="pill pill-gold" style="text-decoration:none;" href="/directory">Open</a></div>'
+      document.getElementById('past-events-title').textContent = 'Previous Events (' + past.length + ')';
+      document.getElementById('past-events-list').innerHTML = past.slice(0, 3).map(e =>
+        '<a href="/directory" class="list-row" style="text-decoration:none;color:var(--text);"><div style="min-width:0;"><b>' + e.name + '</b><div class="muted">' + e.venue + '</div></div><span class="pill pill-gold">' + e.memberCount + ' members</span></a>'
       ).join('');
     }
 
-    const conns = (hist.connections || []).slice(0, 5);
+    const conns = hist.connections || [];
+    document.getElementById('conns-preview-title').textContent = 'Your Connections (' + conns.length + ')';
     if (conns.length) {
-      document.getElementById('recent-conns').innerHTML = conns.map(c =>
-        '<div class="list-row"><div><b>' + c.fullName + '</b><div class="muted">' + c.company + ' · ' + c.eventName + '</div></div><a href="/connections" class="pill pill-live" style="text-decoration:none;">Chat</a></div>'
-      ).join('');
+      document.getElementById('recent-conns').innerHTML = conns.slice(0, 4).map(c => {
+        const initials = (c.fullName || 'M').split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase();
+        return '<a href="/connections" class="list-row" style="text-decoration:none;color:var(--text);"><div class="row" style="min-width:0;"><div class="avatar-circle">' + initials + '</div><div style="min-width:0;"><b>' + c.fullName + '</b><div class="muted">' + [c.designation, c.company].filter(Boolean).join(' · ') + '</div></div></div><span class="pill ' + (c.isLiveEvent ? 'pill-live' : 'pill-gold') + '">' + (c.isLiveEvent ? 'Live' : 'Past') + '</span></a>';
+      }).join('');
     }
 
     vimsConnectWs((msg) => {
       if (msg.type === 'announcement') {
         vimsToast('🔔 ' + msg.title + ': ' + msg.body);
         alertsEl.insertAdjacentHTML('afterbegin',
-          '<div class="list-row"><div><b>' + msg.title + '</b><div class="muted">' + msg.body + '</div></div></div>'
+          '<div class="list-row" style="display:block;"><b>' + msg.title + '</b><div class="muted" style="margin-top:2px;">' + msg.body + '</div></div>'
         );
       }
     });
@@ -880,21 +986,27 @@ async function loadMembers(eventId) {
   if (!eventId) return;
   const q = document.getElementById('member-search').value.trim();
   const res = await vimsApi('/events/' + eventId + '/attendees?q=' + encodeURIComponent(q));
-  const list = (res.data || []).filter(m => m.connectionStatus !== 'ACCEPTED');
+  const rank = s => s === 'NONE' ? 0 : s === 'PENDING' ? 1 : 2;
+  const list = (res.data || []).slice().sort((a, b) => rank(a.connectionStatus) - rank(b.connectionStatus));
   document.getElementById('members-list').innerHTML = list.map(m => `
     <div class="list-row">
       <div>
         <b>${m.fullName}</b>
         <div class="muted">${m.designation} · ${m.company}</div>
         <div class="muted">${m.industry} · ${m.city}</div>
+        ${m.connectionStatus === 'ACCEPTED' && (m.phone || m.email)
+          ? `<div class="muted" style="color:var(--teal);">${[m.phone, m.email].filter(Boolean).join(' · ')}</div>`
+          : ''}
       </div>
       <div>
         ${m.connectionStatus === 'NONE'
           ? `<button class="btn btn-teal" style="width:auto;padding:7px 12px;font-size:11px;" onclick="connectMember('${m.id}')">Connect</button>`
-          : `<span class="pill pill-warn">${m.connectionStatus}</span>`}
+          : m.connectionStatus === 'ACCEPTED'
+            ? `<span class="pill" style="background:rgba(16,185,129,0.16);color:#10B981;">Connected</span>`
+            : `<span class="pill pill-warn">${m.connectionStatus}</span>`}
       </div>
     </div>
-  `).join('') || '<p class="muted">You have already connected with everyone in this event!</p>';
+  `).join('') || '<p class="muted">No members found in this event yet.</p>';
 }
 
 async function connectMember(receiverId) {
@@ -911,45 +1023,64 @@ async fn attendee_profile_page() -> Markup {
     let body = html! {
         div class="stack" {
             div class="space-between" style="padding:0 2px;" {
-                h2 style="margin:0;font-size:17px;" { "My Business Card" }
+                h2 style="margin:0;font-size:18px;" { "My Business Card" }
                 span class="flip-hint" { "Tap card to flip ↻" }
+            }
+
+            // Original Signature 3 Card Finishes (Navy, Ivory, Obsidian)
+            div class="row" style="flex-wrap:wrap;" {
+                button type="button" class="finish-swatch active" data-finish="navy" onclick="setCardFinish('navy')" {
+                    span class="swatch-dot" style="background:#0E1F3D;" {}
+                    "Navy"
+                }
+                button type="button" class="finish-swatch" data-finish="ivory" onclick="setCardFinish('ivory')" {
+                    span class="swatch-dot" style="background:#F4EFE4;border-color:#9A6B3F;" {}
+                    "Ivory"
+                }
+                button type="button" class="finish-swatch" data-finish="obsidian" onclick="setCardFinish('obsidian')" {
+                    span class="swatch-dot" style="background:#090D16;" {}
+                    "Obsidian"
+                }
             }
 
             div class="flip-scene" onclick="toggleCardFlip()" role="button" tabindex="0" aria-label="Flip business card" {
                 div id="business-flip-card" class="flip-card" {
-                    // FRONT SIDE: Clean Business Card (NO QR)
-                    div class="flip-face flip-front" {
+                    // FRONT SIDE: Clean Luxury GlassCard (NO QR)
+                    div id="card-front-face" class="flip-face flip-front finish-navy" {
                         div class="space-between" {
                             div class="row" {
                                 img src="/assets/logo.png" alt="VIMS Events" style="width:28px;height:28px;border-radius:8px;object-fit:contain;";
-                                span style="font-size:11px;font-weight:800;letter-spacing:.08em;color:#D4B483;" { "VIMS BUSINESS CARD" }
+                                span class="card-sub" style="font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#E6DEC8;" { "VIMS EVENTS" }
                             }
-                            span id="card-industry" class="pill pill-live" { "" }
+                            span id="card-industry" class="pill pill-gold" { "" }
                         }
 
-                        div style="margin:14px 0 10px;" {
-                            h2 id="card-name" style="font-size:22px;margin:0;color:#FFFFFF;" { "Loading…" }
-                            div id="card-role" style="font-size:13px;color:#E2E8F0;margin-top:3px;font-weight:600;" {}
+                        div class="row" style="margin:14px 0 10px;gap:12px;" {
+                            div id="card-initials" class="avatar-circle" style="width:46px;height:46px;font-size:15px;background:#E6DEC8;color:#0A1628;" { "M" }
+                            div style="min-width:0;" {
+                                h2 id="card-name" style="font-size:21px;margin:0;" { "Loading…" }
+                                div id="card-role" class="card-sub" style="font-size:12.5px;color:#E6DEC8;margin-top:2px;font-weight:600;" {}
+                            }
                         }
 
-                        div style="border-top:1px solid rgba(212,180,131,.24);padding-top:10px;display:flex;flex-direction:column;gap:4px;" {
-                            div id="card-phone" style="font-size:12px;color:#CBD5E1;" {}
-                            div id="card-email" style="font-size:12px;color:#CBD5E1;" {}
+                        div class="card-div" style="border-top:1px solid rgba(212,180,131,.24);padding-top:10px;display:flex;flex-direction:column;gap:4px;" {
+                            div id="card-phone" class="card-meta" style="font-size:12px;color:#CBD5E1;" {}
+                            div id="card-email" class="card-meta" style="font-size:12px;color:#CBD5E1;" {}
                             div class="space-between" style="margin-top:2px;" {
-                                span id="card-city" style="font-size:11.5px;color:#9FB0C9;" {}
+                                span id="card-city" class="card-meta" style="font-size:11.5px;color:#94A3B8;" {}
                                 span class="flip-hint" { "Flip for QR ↻" }
                             }
                         }
                     }
 
                     // BACK SIDE: Scannable QR Code Only
-                    div class="flip-face flip-back" {
+                    div id="card-back-face" class="flip-face flip-back finish-navy" {
                         div class="qr-box" style="padding:10px;border-radius:16px;" {
-                            img id="card-qr" alt="Attendee QR" src="/api/v1/qr/svg?data=https://vims.events" style="width:144px;height:144px;";
+                            img id="card-qr" alt="Attendee QR" src="/api/v1/qr/svg?data=https://vims.events" style="width:146px;height:146px;";
                         }
                         div {
-                            b id="card-back-name" style="font-size:14px;color:#FFFFFF;" { "" }
-                            div style="font-size:11px;color:#D4B483;font-weight:700;margin-top:2px;" { "Scan to Connect · Tap to flip back ↻" }
+                            b id="card-back-name" style="font-size:14px;" { "" }
+                            div class="flip-hint" style="justify-content:center;margin-top:3px;" { "Scan to Connect · Tap to flip back ↻" }
                         }
                     }
                 }
@@ -1006,6 +1137,19 @@ function toggleCardFlip() {
   document.getElementById('business-flip-card').classList.toggle('flipped');
 }
 
+function setCardFinish(fin) {
+  localStorage.setItem('vims:card_finish', fin);
+  ['card-front-face', 'card-back-face'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('finish-navy', 'finish-ivory', 'finish-obsidian');
+    el.classList.add('finish-' + fin);
+  });
+  document.querySelectorAll('.finish-swatch').forEach(b => {
+    b.classList.toggle('active', b.dataset.finish === fin);
+  });
+}
+
 function toggleSettingsPanel() {
   const p = document.getElementById('settings-panel');
   const open = p.classList.toggle('hidden');
@@ -1014,6 +1158,8 @@ function toggleSettingsPanel() {
 
 function renderCardFromMe(me) {
   const full = ((me.firstName || '') + ' ' + (me.lastName || '')).trim() || 'Attendee';
+  const initials = full.split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase() || 'M';
+  document.getElementById('card-initials').textContent = initials;
   document.getElementById('card-name').textContent = full;
   document.getElementById('card-back-name').textContent = full + (me.company ? ' · ' + me.company : '');
   document.getElementById('card-role').textContent = [me.designation, me.company].filter(Boolean).join(' · ');
@@ -1078,6 +1224,8 @@ function logoutAttendee() {
 
 (async function loadProfile() {
   if (!vimsToken()) { location.href = '/e/techsummit-2026-demo'; return; }
+  const savedFin = localStorage.getItem('vims:card_finish');
+  if (savedFin && ['navy','ivory','obsidian'].includes(savedFin)) setCardFinish(savedFin);
   const lbl = document.getElementById('theme-mode-label');
   if (lbl) lbl.textContent = document.documentElement.classList.contains('dark') ? 'Dark Mode' : 'Light Mode';
   try {

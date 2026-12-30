@@ -29,7 +29,7 @@ export default function EventSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({
-    name: "", description: "", venue: "", venueMapUrl: "",
+    name: "", description: "", venue: "",
     brandPrimary: "#4F46E5", brandSecondary: "#818CF8",
   });
 
@@ -41,7 +41,6 @@ export default function EventSettingsPage() {
         name: data.name,
         description: data.description,
         venue: data.venue,
-        venueMapUrl: data.venueMapUrl ?? "",
         brandPrimary: data.brandPrimary,
         brandSecondary: data.brandSecondary,
       });
@@ -96,10 +95,6 @@ export default function EventSettingsPage() {
         <div>
           <label className="block text-sm font-medium text-foreground">Venue</label>
           <input value={form.venue} onChange={(e) => setForm((f) => ({ ...f, venue: e.target.value }))} required className="mt-1 w-full rounded-xl border border-border px-4 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-foreground">Venue Map URL (optional)</label>
-          <input type="url" value={form.venueMapUrl} onChange={(e) => setForm((f) => ({ ...f, venueMapUrl: e.target.value }))} placeholder="https://maps.google.com/…" className="mt-1 w-full rounded-xl border border-border px-4 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>

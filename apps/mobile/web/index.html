@@ -1,58 +1,59 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
-
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
-
-  <!-- iOS meta tags & icons -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="VIMS Events — Smart Event Networking & Visiting Card Scanner">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="vims_events_mobile">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>vims_events_mobile</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VIMS Events">
+  <link rel="icon" type="image/png" href="assets/assets/logo.png"/>
+  <title>VIMS Events</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    #vims-preloader {
+      position: fixed; inset: 0; z-index: 9999;
+      background: radial-gradient(circle at 20% 10%, rgba(27,59,122,0.28), transparent 45%), #050911;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: opacity 0.28s ease;
+    }
+    #vims-preloader.hide { opacity: 0; pointer-events: none; }
+    .vp-ring {
+      width: 68px; height: 68px; border-radius: 20px; padding: 10px;
+      background: linear-gradient(135deg, #0E1F3D, #152D57);
+      border: 1.5px solid rgba(212,180,131,0.45);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+      display: flex; align-items: center; justify-content: center;
+      animation: vpPulse 1.4s ease-in-out infinite;
+    }
+    .vp-ring img { width: 44px; height: 44px; object-fit: contain; border-radius: 10px; }
+    .vp-title { color: #F5F0E6; font-weight: 800; font-size: 16px; letter-spacing: -0.02em; }
+    .vp-title b { color: #5EEAD4; }
+    .vp-bar { width: 120px; height: 3px; border-radius: 99px; background: rgba(212,180,131,0.2); overflow: hidden; }
+    .vp-bar::after {
+      content: ""; display: block; width: 45%; height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, #D4B483, #5EEAD4);
+      animation: vpSlide 1.1s ease-in-out infinite;
+    }
+    @keyframes vpPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    @keyframes vpSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+  </style>
 </head>
-<body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+<body style="margin:0;background:#050911;">
+  <div id="vims-preloader">
+    <div class="vp-ring"><img src="assets/assets/logo.png" alt="VIMS Events"></div>
+    <div class="vp-title">VIMS <b>Events</b></div>
+    <div class="vp-bar"></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('vims-preloader');
+      if (el) { el.classList.add('hide'); setTimeout(function(){ el.remove(); }, 300); }
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

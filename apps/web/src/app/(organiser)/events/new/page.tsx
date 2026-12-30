@@ -19,7 +19,6 @@ interface CreateEventFormState {
   minute: string; // "00".."55"
   meridiem: "AM" | "PM";
   venue: string;
-  venueMapUrl: string;
   registrationUrl: string;
   expectedCount: number | undefined;
   brandPrimary: string;
@@ -38,16 +37,6 @@ interface RequestedEvent {
   rejectionReason?: string | null;
 }
 
-interface PlaceSuggestion {
-  id: string;
-  name: string;
-  address: string;
-  lat: string | null;
-  lon: string | null;
-  mapsUrl: string;
-  embedQuery?: string;
-}
-
 const INITIAL_FORM: CreateEventFormState = {
   name: "",
   description: "",
@@ -56,7 +45,6 @@ const INITIAL_FORM: CreateEventFormState = {
   minute: "00",
   meridiem: "AM",
   venue: "",
-  venueMapUrl: "",
   registrationUrl: "",
   expectedCount: undefined,
   brandPrimary: "#0E1F3D",
@@ -238,18 +226,8 @@ function NoScrollCalendarPicker({
 
 export default function NewEventPage() {
   const qrCardRef = useRef<HTMLDivElement | null>(null);
-  const suppressMapSearchRef = useRef(false);
-  const mapBoxRef = useRef<HTMLDivElement | null>(null);
   const [form, setForm] = useState<CreateEventFormState>(INITIAL_FORM);
   const [calendarOpen, setCalendarOpen] = useState(false);
-
-  // Google Maps location search state
-  const [mapQuery, setMapQuery] = useState("");
-  const [mapEmbedQuery, setMapEmbedQuery] = useState("");
-  const [placeResults, setPlaceResults] = useState<PlaceSuggestion[]>([]);
-  const [searchingPlaces, setSearchingPlaces] = useState(false);
-  const [locatingGps, setLocatingGps] = useState(false);
-  const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
@@ -265,126 +243,6 @@ export default function NewEventPage() {
 
   const set = <K extends keyof CreateEventFormState>(key: K, value: CreateEventFormState[K]) =>
     setForm((p) => ({ ...p, [key]: value }));
-
-  // Close Maps dropdown on outside click
-  useEffect(() => {
-    function handleOutsideClick(e: MouseEvent) {
-      if (mapBoxRef.current && !mapBoxRef.current.contains(e.target as Node)) {
-        setShowPlaceDropdown(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  // Live Google Maps location search (debounced)
-  useEffect(() => {
-    if (suppressMapSearchRef.current) {
-      suppressMapSearchRef.current = false;
-      return;
-    }
-    const q = mapQuery.trim();
-    if (q.length < 2) {
-      setPlaceResults([]);
-      setShowPlaceDropdown(false);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setSearchingPlaces(true);
-      try {
-        const res = await fetch(`/api/v1/places/search?q=${encodeURIComponent(q)}`);
-        const data = (await res.json()) as { results?: PlaceSuggestion[] };
-        if (!cancelled) {
-          setPlaceResults(data.results ?? []);
-          setShowPlaceDropdown(true);
-        }
-      } catch {
-        if (!cancelled) setPlaceResults([]);
-      } finally {
-        if (!cancelled) setSearchingPlaces(false);
-      }
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [mapQuery]);
-
-  function handleSelectPlace(place: PlaceSuggestion) {
-    const cleanName = place.name.replace(/^Use\s+"|" on Google Maps$/g, "").trim();
-    suppressMapSearchRef.current = true;
-    setForm((prev) => ({
-      ...prev,
-      venue: prev.venue.trim() ? prev.venue : cleanName,
-      venueMapUrl: place.mapsUrl,
-    }));
-    setMapQuery(cleanName);
-    setMapEmbedQuery(place.embedQuery || place.address || cleanName);
-    setPlaceResults([]);
-    setShowPlaceDropdown(false);
-    showToast("Google Maps location selected!");
-  }
-
-  function handleUseDirectGoogleMapsLink() {
-    const q = mapQuery.trim() || form.venue.trim();
-    if (!q) {
-      showToast("Enter a location or paste a Google Maps link first");
-      return;
-    }
-    suppressMapSearchRef.current = true;
-    const isUrl = /^https?:\/\//i.test(q);
-    const gmapsUrl = isUrl
-      ? q
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-    setForm((prev) => ({
-      ...prev,
-      venue: prev.venue.trim() || isUrl ? prev.venue : q,
-      venueMapUrl: gmapsUrl,
-    }));
-    if (!isUrl) setMapEmbedQuery(q);
-    setPlaceResults([]);
-    setShowPlaceDropdown(false);
-    showToast("Google Maps link attached!");
-  }
-
-  function handleUseMyGps() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      showToast("GPS not supported in this browser");
-      return;
-    }
-    setLocatingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const lat = pos.coords.latitude.toFixed(6);
-          const lon = pos.coords.longitude.toFixed(6);
-          const res = await fetch(`/api/v1/places/search?lat=${lat}&lon=${lon}`);
-          const data = (await res.json()) as { results?: PlaceSuggestion[] };
-          const first = data.results?.[0];
-          if (first) {
-            handleSelectPlace(first);
-          } else {
-            const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
-            setForm((p) => ({ ...p, venueMapUrl: gmapsUrl }));
-            setMapEmbedQuery(`${lat},${lon}`);
-            showToast("Current GPS pin set on Google Maps!");
-          }
-        } catch {
-          showToast("Could not resolve GPS address");
-        } finally {
-          setLocatingGps(false);
-        }
-      },
-      () => {
-        setLocatingGps(false);
-        showToast("Allow location permission to pin current spot");
-      },
-      { enableHighAccuracy: true, timeout: 8000 },
-    );
-  }
 
   const refreshEventStatus = useCallback(
     async (eventId: string, silent = true) => {
@@ -460,12 +318,6 @@ export default function NewEventPage() {
     // Derive endAt automatically (+4 hours) so user only enters one clean Date and Time
     const endDate = new Date(startDate.getTime() + 4 * 60 * 60 * 1000);
 
-    const resolvedMapUrl =
-      form.venueMapUrl.trim() ||
-      (mapQuery.trim()
-        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery.trim())}`
-        : "");
-
     setSubmitting(true);
     try {
       const payload = {
@@ -474,7 +326,6 @@ export default function NewEventPage() {
         startAt: startDate.toISOString(),
         endAt: endDate.toISOString(),
         venue: form.venue.trim(),
-        ...(resolvedMapUrl && { venueMapUrl: resolvedMapUrl }),
         ...(form.registrationUrl.trim() && { registrationUrl: form.registrationUrl.trim() }),
         ...(form.expectedCount && { expectedCount: form.expectedCount }),
         brandPrimary: form.brandPrimary,
@@ -798,7 +649,6 @@ export default function NewEventPage() {
             setRequestedEvent(null);
             setQrGenerated(false);
             setForm(INITIAL_FORM);
-            setMapQuery("");
           }}
           className="w-full rounded-2xl border border-[#DFD7C4] dark:border-white/10 py-3 text-xs font-bold text-muted-foreground"
         >
@@ -936,133 +786,6 @@ export default function NewEventPage() {
               placeholder="Chennai Trade Centre, Nandambakkam"
               className={inputCls}
             />
-          </div>
-
-          {/* Google Maps Connected Location Search (Any Street, Corner, Shop or Pin Link) */}
-          <div ref={mapBoxRef} className="space-y-2.5 relative">
-            <div className="flex items-center justify-between gap-2">
-              <label className="block text-xs font-bold text-foreground">
-                Google Maps Location Search
-              </label>
-              <a
-                href={
-                  form.venueMapUrl ||
-                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery.trim() || form.venue.trim() || "India")}`
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] font-bold text-[#0D9488] hover:underline"
-              >
-                Open Google Maps ↗
-              </a>
-            </div>
-
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={mapQuery}
-                  onChange={(e) => {
-                    setMapQuery(e.target.value);
-                    setShowPlaceDropdown(true);
-                  }}
-                  onFocus={() => {
-                    if (placeResults.length > 0) setShowPlaceDropdown(true);
-                  }}
-                  placeholder="Search any street, corner, shop or paste Maps link…"
-                  className={inputCls + " pr-9"}
-                />
-                {searchingPlaces && (
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-[#0D9488] border-t-transparent animate-spin" />
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleUseDirectGoogleMapsLink}
-                className="shrink-0 rounded-2xl bg-[#0E1F3D] px-3.5 py-2.5 text-xs font-bold text-[#F7F4EE] hover:bg-[#1B3B7A]"
-              >
-                Set Map
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleUseMyGps}
-                disabled={locatingGps}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD7C4] dark:border-white/15 bg-[#FBF9F5] dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-[#EFE9DC] disabled:opacity-50"
-              >
-                <svg className="h-3.5 w-3.5 text-[#0D9488]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8.25a3.75 3.75 0 100 7.5 3.75 3.75 0 000-7.5zM12 2.25v2.25m0 15v2.25M2.25 12h2.25m15 0h2.25" />
-                </svg>
-                {locatingGps ? "Getting GPS Pin…" : "Pin My Current Spot"}
-              </button>
-              <span className="text-[10px] text-muted-foreground">
-                Or drop a pin in Google Maps &amp; paste its link above
-              </span>
-            </div>
-
-            {/* Live Search Suggestions Dropdown */}
-            {showPlaceDropdown && placeResults.length > 0 && (
-              <div className="rounded-2xl border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-[#0A1526] shadow-xl divide-y divide-border/60 overflow-hidden max-h-64 overflow-y-auto">
-                {placeResults.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    onClick={() => handleSelectPlace(place)}
-                    className="w-full px-3.5 py-2.5 text-left hover:bg-[#F7F4EE] dark:hover:bg-white/10 transition-colors flex items-start gap-2.5"
-                  >
-                    <svg className="h-4 w-4 mt-0.5 shrink-0 text-[#0D9488]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                    </svg>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold text-foreground truncate">{place.name}</p>
-                      <p className="text-[11px] text-muted-foreground line-clamp-2">{place.address}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Selected Google Maps Link + Live Interactive Google Maps Preview */}
-            {form.venueMapUrl && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px]">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-emerald-800 dark:text-emerald-300">
-                      Google Maps Connected ✓
-                    </p>
-                    <p className="truncate text-muted-foreground font-mono text-[10px]">
-                      {form.venueMapUrl}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      set("venueMapUrl", "");
-                      setMapQuery("");
-                      setMapEmbedQuery("");
-                    }}
-                    className="shrink-0 rounded-lg bg-white/80 dark:bg-white/10 px-2 py-1 text-[10px] font-bold text-foreground"
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                {mapEmbedQuery && (
-                  <div className="overflow-hidden rounded-2xl border border-[#DFD7C4] dark:border-white/15 bg-muted/20">
-                    <iframe
-                      title="Google Maps Location Preview"
-                      src={`https://maps.google.com/maps?q=${encodeURIComponent(mapEmbedQuery)}&t=&z=16&ie=UTF8&iwloc=&output=embed`}
-                      className="h-44 w-full border-0"
-                      loading="lazy"
-                      referrerPolicy="no-referrer-when-downgrade"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Organiser's Own Registration Form Link (Google Form / Payment URL) */}

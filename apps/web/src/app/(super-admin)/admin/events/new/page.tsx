@@ -36,7 +36,6 @@ function AdminCreateEventForm() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [venue, setVenue] = useState("");
-  const [venueMapUrl, setVenueMapUrl] = useState("");
   const [registrationUrl, setRegistrationUrl] = useState("");
   const [eventDate, setEventDate] = useState(defaultDateIso);
   const [startTime, setStartTime] = useState<Time12Value>({
@@ -113,7 +112,6 @@ function AdminCreateEventForm() {
         name: name.trim(),
         description: description.trim(),
         venue: venue.trim(),
-        venueMapUrl: venueMapUrl.trim() || undefined,
         registrationUrl: registrationUrl.trim() || undefined,
         startAt: startDt.toISOString(),
         endAt: endDt.toISOString(),
@@ -320,13 +318,6 @@ function AdminCreateEventForm() {
             </div>
           </div>
 
-          <input
-            type="url"
-            value={venueMapUrl}
-            onChange={(e) => setVenueMapUrl(e.target.value)}
-            placeholder="Google Maps URL (optional)"
-            className={inputCls}
-          />
           <input
             type="url"
             value={registrationUrl}
