@@ -61,6 +61,58 @@ void downloadBytesInBrowser(Uint8List bytes, String filename, String mimeType) {
   web.URL.revokeObjectURL(url);
 }
 
+/// Triggers the native OS mobile Share Sheet (WhatsApp, AirDrop, Mail, Messages, etc.)
+/// Includes the rendered PNG Business Card when the browser supports file sharing.
+Future<bool> shareBusinessCardInBrowser({
+  required Uint8List pngBytes,
+  required String filename,
+  required String title,
+  required String text,
+  required String url,
+}) async {
+  try {
+    final nav = web.window.navigator as JSObject;
+    if (!nav.hasProperty('share'.toJS).toDart) return false;
+
+    // 1. Try sharing PNG image file + text via native OS share sheet
+    try {
+      final file = web.File(
+        <JSAny>[pngBytes.toJS].toJS,
+        filename,
+        web.FilePropertyBag(type: 'image/png'),
+      );
+      final filesArray = <JSAny>[file].toJS;
+      final canShare = nav.hasProperty('canShare'.toJS).toDart &&
+          (nav.callMethod<JSBoolean>(
+            'canShare'.toJS,
+            <String, Object>{'files': filesArray}.jsify()!,
+          )).toDart;
+      if (canShare) {
+        final shareData = <String, Object>{
+          'title': title,
+          'text': text,
+          'files': filesArray,
+        }.jsify()!;
+        await nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData).toDart;
+        return true;
+      }
+    } catch (_) {
+      // Fall through to text + url share
+    }
+
+    // 2. Fallback to native text + link share sheet
+    final shareData = <String, Object>{
+      'title': title,
+      'text': text,
+      'url': url,
+    }.jsify()!;
+    await nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData).toDart;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 void postVCardBundleInBrowser(String apiBase, String vcf, String filename) {
   final ua = web.window.navigator.userAgent;
   final isIos = RegExp(r'iPad|iPhone|iPod').hasMatch(ua);

@@ -12,6 +12,15 @@ String? detectInitialOpenTarget() => null;
 
 void downloadBytesInBrowser(Uint8List bytes, String filename, String mimeType) {}
 
+Future<bool> shareBusinessCardInBrowser({
+  required Uint8List pngBytes,
+  required String filename,
+  required String title,
+  required String text,
+  required String url,
+}) async =>
+    false;
+
 void postVCardBundleInBrowser(String apiBase, String vcf, String filename) {}
 
 void openExternalUrl(String url) {}

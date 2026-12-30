@@ -814,7 +814,8 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
                     ),
-                  if (m.industry.isNotEmpty || m.city.isNotEmpty)
+                  // Privacy rule: Industry, City, Phone & Email unlock ONLY after request is ACCEPTED
+                  if (isConnected && (m.industry.isNotEmpty || m.city.isNotEmpty))
                     Text(
                       [m.industry, m.city].where((s) => s.isNotEmpty).join(' · '),
                       maxLines: 1,
@@ -1023,12 +1024,13 @@ class _MemberProfileSheet extends StatelessWidget {
                 if (member.company.isNotEmpty)
                   _infoRow(context, Icons.business_rounded, 'Company', member.company),
                 if (member.designation.isNotEmpty)
-                  _infoRow(context, Icons.badge_outlined, 'Role', member.designation),
-                if (member.industry.isNotEmpty)
+                  _infoRow(context, Icons.badge_outlined, 'Profession', member.designation),
+                // Full details unlock ONLY once connection request is ACCEPTED
+                if (isConnected && member.industry.isNotEmpty)
                   _infoRow(context, Icons.category_outlined, 'Industry', member.industry),
-                if (member.city.isNotEmpty)
+                if (isConnected && member.city.isNotEmpty)
                   _infoRow(context, Icons.location_on_outlined, 'City', member.city),
-                if (eventName.isNotEmpty)
+                if (isConnected && eventName.isNotEmpty)
                   _infoRow(context, Icons.event_rounded, 'Event', eventName),
                 if (isConnected && member.phone.isNotEmpty)
                   _infoRow(
@@ -1049,9 +1051,17 @@ class _MemberProfileSheet extends StatelessWidget {
                 if (!isConnected)
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Connect with this member to unlock their phone and email.',
-                      style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lock_outline_rounded, size: 14, color: VimsColors.gold),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Full details, contact info & private chat unlock once they accept your connection request.',
+                            style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
