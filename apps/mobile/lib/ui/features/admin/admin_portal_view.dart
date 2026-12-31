@@ -5,6 +5,7 @@ import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../../data/services/vims_excel_export.dart';
 import '../../core/liquid_nav_bar.dart';
+import '../../core/vims_glass_auth.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
 import '../../core/vims_sonner.dart';
@@ -47,8 +48,8 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   Timer? _autoRefreshTimer;
   final _mainScrollCtrl = ScrollController();
 
-  final _emailCtrl = TextEditingController(text: 'admin@vims.events');
-  final _passCtrl = TextEditingController(text: 'Admin@2026');
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
   final _orgSearchCtrl = TextEditingController();
   final _userSearchCtrl = TextEditingController();
   final _eventSearchCtrl = TextEditingController();
@@ -761,50 +762,132 @@ class _AdminPortalViewState extends State<AdminPortalView> {
       return Scaffold(
         backgroundColor: Colors.transparent,
         appBar: _buildAdminHeader(isDark, signedIn: false, pendingCount: 0),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
-          child: VimsGlassCard(
+        body: VimsGlassAuthShell(
+          topOrbColor: VimsColors.rose,
+          bottomOrbColor: VimsColors.gold,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Super Admin Access',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                const Text('Platform Governance · Approvals · Organisers · Audit Log',
-                    style: TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
-                const SizedBox(height: 14),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(_error!,
-                        style: const TextStyle(color: Color(0xFFF43F5E), fontWeight: FontWeight.w700)),
-                  ),
-                TextField(controller: _emailCtrl, decoration: const InputDecoration(labelText: 'Admin Email')),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _passCtrl,
-                  obscureText: _obscurePass,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscurePass = !_obscurePass),
-                      icon: Icon(_obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
+                VimsPopIn(
+                  delayMs: 0,
+                  child: VimsCurvyGlassBanner(
+                    accentColor: VimsColors.rose,
+                    gradientColors: [
+                      VimsColors.midnight.withValues(alpha: 0.94),
+                      const Color(0xFF1F1633).withValues(alpha: 0.90),
+                      const Color(0xFF3A1228).withValues(alpha: 0.86),
+                    ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: VimsColors.rose.withValues(alpha: 0.22),
+                            border: Border.all(color: VimsColors.rose.withValues(alpha: 0.50)),
+                          ),
+                          child: const Text(
+                            'SUPER ADMIN',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: Color(0xFFFDA4AF),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Super Admin Access',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: _busy ? null : _login,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.gold,
-                    foregroundColor: VimsColors.midnight,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                VimsPopIn(
+                  delayMs: 50,
+                  child: VimsCurvyGlassCard(
+                    radius: 30,
+                    borderTint: VimsColors.rose,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_error != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: VimsColors.rose.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: VimsColors.rose.withValues(alpha: 0.35)),
+                            ),
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: Color(0xFFF43F5E),
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        TextField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Admin Email',
+                            prefixIcon: Icon(Icons.admin_panel_settings_outlined, size: 19),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passCtrl,
+                          obscureText: _obscurePass,
+                          onSubmitted: (_) => _busy ? null : _login(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                              icon: Icon(
+                                _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        VimsCurvyGlassButton.gold(
+                          label: _busy ? 'Signing in…' : 'Access Platform Console →',
+                          onPressed: _busy ? null : _login,
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () {
+                            if (widget.onSelectPortal != null) {
+                              widget.onSelectPortal!('attendee');
+                            } else {
+                              widget.onSwitchPortal();
+                            }
+                          },
+                          child: const Text(
+                            '← Back to Login',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Text(_busy ? 'Signing in…' : 'Access Platform Console →',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
-                TextButton(onPressed: widget.onSwitchPortal, child: const Text('Switch Portal →')),
               ],
             ),
           ),
@@ -1108,11 +1191,6 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                       ),
                     ),
                   ],
-                )
-              else
-                TextButton(
-                  onPressed: widget.onSwitchPortal,
-                  child: const Text('Portals', style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
             ],
           ),

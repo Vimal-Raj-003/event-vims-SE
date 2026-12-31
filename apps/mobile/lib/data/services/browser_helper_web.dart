@@ -280,24 +280,61 @@ Future<String?> openLiveQrScannerOverlay() async {
     ..style.fontWeight = '700'
     ..style.cursor = 'pointer';
 
+  final videoWrap = web.HTMLDivElement()
+    ..style.position = 'relative'
+    ..style.width = '100%'
+    ..style.borderRadius = '16px'
+    ..style.overflow = 'hidden'
+    ..style.background = '#000';
+
   final video = web.HTMLVideoElement()
     ..autoplay = true
     ..muted = true
     ..playsInline = true
     ..style.width = '100%'
-    ..style.maxHeight = '320px'
-    ..style.borderRadius = '16px'
+    ..style.height = '320px'
+    ..style.display = 'block'
     ..style.background = '#000'
     ..style.objectFit = 'cover';
   video.setAttribute('playsinline', 'true');
   video.setAttribute('webkit-playsinline', 'true');
+  video.setAttribute('autoplay', 'true');
+  video.setAttribute('muted', 'true');
+
+  final guide = web.HTMLDivElement()
+    ..style.position = 'absolute'
+    ..style.top = '50%'
+    ..style.left = '50%'
+    ..style.width = '210px'
+    ..style.height = '210px'
+    ..style.transform = 'translate(-50%, -50%)'
+    ..style.border = '2.5px solid #2DD4BF'
+    ..style.borderRadius = '18px'
+    ..style.boxShadow = '0 0 0 9999px rgba(5,9,17,0.38)'
+    ..style.pointerEvents = 'none';
+
+  videoWrap.append(video);
+  videoWrap.append(guide);
 
   final status = web.HTMLDivElement()
-    ..textContent = 'Point your camera at a VIMS Event QR code…'
+    ..textContent = 'Starting rear camera… align QR inside the box'
     ..style.color = '#CBD5E1'
     ..style.fontSize = '12px'
     ..style.marginTop = '10px'
     ..style.textAlign = 'center';
+
+  final snapBtn = web.HTMLButtonElement()
+    ..textContent = 'Scan Current Frame'
+    ..style.width = '100%'
+    ..style.marginTop = '10px'
+    ..style.padding = '10px 14px'
+    ..style.borderRadius = '12px'
+    ..style.border = '1px solid rgba(45,212,191,0.45)'
+    ..style.background = 'rgba(13,148,136,0.22)'
+    ..style.color = '#F5F0E6'
+    ..style.fontWeight = '700'
+    ..style.fontSize = '12.5px'
+    ..style.cursor = 'pointer';
 
   final canvas = web.HTMLCanvasElement();
 
@@ -317,24 +354,62 @@ Future<String?> openLiveQrScannerOverlay() async {
   header.append(title);
   header.append(closeBtn);
   card.append(header);
-  card.append(video);
+  card.append(videoWrap);
   card.append(status);
+  card.append(snapBtn);
   overlay.append(card);
   web.document.body?.append(overlay);
 
   try {
     final md = web.window.navigator.mediaDevices;
-    final constraints = <String, Object>{
-      'video': <String, Object>{
-        'facingMode': <String, Object>{'ideal': 'environment'},
-        'width': <String, Object>{'ideal': 1280},
-        'height': <String, Object>{'ideal': 720},
+    final constraintCandidates = <Map<String, Object>>[
+      {
+        'video': <String, Object>{
+          'facingMode': <String, Object>{'ideal': 'environment'},
+          'width': <String, Object>{'ideal': 1280},
+          'height': <String, Object>{'ideal': 720},
+        },
+        'audio': false,
       },
-      'audio': false,
-    }.jsify()! as web.MediaStreamConstraints;
-    stream = await md.getUserMedia(constraints).toDart;
+      {
+        'video': <String, Object>{
+          'facingMode': 'environment',
+        },
+        'audio': false,
+      },
+      {
+        'video': true,
+        'audio': false,
+      },
+    ];
+
+    for (final c in constraintCandidates) {
+      try {
+        stream = await md.getUserMedia(c.jsify()! as web.MediaStreamConstraints).toDart;
+        break;
+      } catch (_) {}
+    }
+    if (stream == null) {
+      throw Exception('Camera stream unavailable');
+    }
+
+    // Request continuous autofocus on Android cameras when supported
+    try {
+      final tracks = stream!.getVideoTracks().toDart;
+      if (tracks.isNotEmpty) {
+        final trackObj = tracks.first as JSObject;
+        final focusConstraints = <String, Object>{
+          'advanced': [
+            <String, Object>{'focusMode': 'continuous'}
+          ]
+        }.jsify()!;
+        trackObj.callMethod<JSAny?>('applyConstraints'.toJS, focusConstraints);
+      }
+    } catch (_) {}
+
     video.srcObject = stream;
     await video.play().toDart;
+    status.textContent = 'Camera active — hold QR steady inside the green box';
 
     final hasJsQr = web.window.hasProperty('jsQR'.toJS).toDart;
     final hasDetector = web.window.hasProperty('BarcodeDetector'.toJS).toDart;
@@ -348,48 +423,106 @@ Future<String?> openLiveQrScannerOverlay() async {
       } catch (_) {}
     }
 
+    Future<String?> scanSingleFrame({bool highRes = false}) async {
+      final vw = video.videoWidth;
+      final vh = video.videoHeight;
+      if (vw <= 0 || vh <= 0 || video.readyState < 2) return null;
+
+      // 1. Android Chrome hardware ML Kit BarcodeDetector FIRST (ultra-fast <15ms!)
+      if (detector != null) {
+        try {
+          final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, video);
+          final list = (await prom.toDart).toDart;
+          if (list.isNotEmpty) {
+            final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
+            if (raw.trim().isNotEmpty) return raw.trim();
+          }
+        } catch (_) {}
+      }
+
+      // 2. Draw frame & decode with jsQR + BarcodeDetector(canvas)
+      final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+      if (ctx == null) return null;
+
+      // 2a. Full frame (800px live / 1200px manual snap)
+      final maxSide = highRes ? 1200.0 : 800.0;
+      final scale = math.min(1.0, maxSide / math.max(vw, vh));
+      final cw = math.max(1, (vw * scale).round());
+      final ch = math.max(1, (vh * scale).round());
+      canvas.width = cw;
+      canvas.height = ch;
+      (ctx as JSObject).callMethodVarArgs<JSAny?>(
+        'drawImage'.toJS,
+        <JSAny?>[video, 0.toJS, 0.toJS, cw.toJS, ch.toJS],
+      );
+      if (hasJsQr) {
+        final decoded = _decodeCanvasWithJsQr(canvas);
+        if (decoded != null && decoded.isNotEmpty) return decoded;
+      }
+      if (detector != null) {
+        try {
+          final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, canvas);
+          final list = (await prom.toDart).toDart;
+          if (list.isNotEmpty) {
+            final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
+            if (raw.trim().isNotEmpty) return raw.trim();
+          }
+        } catch (_) {}
+      }
+
+      // 2b. Center 60% zoomed crop (matches viewfinder box — critical for Android wide cameras!)
+      if (hasJsQr) {
+        final cropSide = (math.min(vw, vh) * 0.68).round();
+        final sx = math.max(0, ((vw - cropSide) / 2).round());
+        final sy = math.max(0, ((vh - cropSide) / 2).round());
+        final targetCrop = highRes ? 800 : 600;
+        final outSide = math.min(cropSide, targetCrop);
+        if (outSide > 64) {
+          canvas.width = outSide;
+          canvas.height = outSide;
+          (ctx as JSObject).callMethodVarArgs<JSAny?>(
+            'drawImage'.toJS,
+            <JSAny?>[
+              video,
+              sx.toJS,
+              sy.toJS,
+              cropSide.toJS,
+              cropSide.toJS,
+              0.toJS,
+              0.toJS,
+              outSide.toJS,
+              outSide.toJS,
+            ],
+          );
+          final cropped = _decodeCanvasWithJsQr(canvas);
+          if (cropped != null && cropped.isNotEmpty) return cropped;
+        }
+      }
+      return null;
+    }
+
+    snapBtn.onclick = ((web.Event _) async {
+      status.textContent = 'Analyzing high-res frame…';
+      final decoded = await scanSingleFrame(highRes: true);
+      if (decoded != null && decoded.isNotEmpty) {
+        finish(decoded);
+      } else {
+        status.textContent = 'No QR found yet — move slightly closer & steady inside box';
+      }
+    }).toJS;
+
     if (!hasJsQr && detector == null) {
       status.textContent = 'QR decoder unavailable in this browser — use Enter Event Code.';
     } else {
       bool busyFrame = false;
-      scanTimer = Timer.periodic(const Duration(milliseconds: 260), (_) async {
+      scanTimer = Timer.periodic(const Duration(milliseconds: 220), (_) async {
         if (busyFrame || completer.isCompleted) return;
-        final vw = video.videoWidth;
-        final vh = video.videoHeight;
-        if (vw <= 0 || vh <= 0) return;
         busyFrame = true;
         try {
-          // 1. Primary: jsQR on downscaled frame (works on iOS Safari, Chrome, Edge, Firefox)
-          if (hasJsQr) {
-            final scale = math.min(1.0, 640.0 / math.max(vw, vh));
-            final cw = math.max(1, (vw * scale).round());
-            final ch = math.max(1, (vh * scale).round());
-            canvas.width = cw;
-            canvas.height = ch;
-            final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
-            if (ctx != null) {
-              (ctx as JSObject).callMethodVarArgs<JSAny?>(
-                'drawImage'.toJS,
-                <JSAny?>[video, 0.toJS, 0.toJS, cw.toJS, ch.toJS],
-              );
-              final decoded = _decodeCanvasWithJsQr(canvas);
-              if (decoded != null && decoded.isNotEmpty) {
-                finish(decoded);
-                return;
-              }
-            }
-          }
-          // 2. Fallback: native BarcodeDetector if available
-          if (detector != null) {
-            final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, video);
-            final list = (await prom.toDart).toDart;
-            if (list.isNotEmpty) {
-              final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
-              if (raw.trim().isNotEmpty) {
-                finish(raw.trim());
-                return;
-              }
-            }
+          final decoded = await scanSingleFrame(highRes: false);
+          if (decoded != null && decoded.isNotEmpty) {
+            finish(decoded);
+            return;
           }
         } catch (_) {
         } finally {

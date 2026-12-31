@@ -742,13 +742,56 @@ async function handleExcelMembersImport(req, res, eventId) {
     }
 
     const members = [];
+    const utf8Text = buf.toString('utf8').replace(/^\uFEFF/, '');
     if (filename.endsWith('.csv')) {
-      const grid = parseCsvLines(buf.toString('utf8').replace(/^\uFEFF/, ''));
+      const grid = parseCsvLines(utf8Text);
       if (grid.length < 2) {
         return sendJson(res, 400, { message: 'CSV has no participant rows' });
       }
-      const colMap = grid[0].map(matchImportCol);
-      for (let r = 1; r < grid.length; r++) {
+      let headerIdx = 0;
+      let colMap = grid[0].map(matchImportCol);
+      for (let r = 0; r < Math.min(5, grid.length); r++) {
+        const candidate = grid[r].map(matchImportCol);
+        if (candidate.includes('email')) {
+          headerIdx = r;
+          colMap = candidate;
+          break;
+        }
+      }
+      for (let r = headerIdx + 1; r < grid.length; r++) {
+        const obj = {};
+        for (let c = 0; c < colMap.length; c++) {
+          if (colMap[c]) obj[colMap[c]] = grid[r][c] || '';
+        }
+        if (obj.email && obj.email.includes('@')) members.push(obj);
+      }
+    } else if (/<table[\s>]/i.test(utf8Text)) {
+      // Handle HTML-based .xls workbooks cleanly
+      const trMatches = utf8Text.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+      const grid = trMatches.map((tr) =>
+        (tr.match(/<t[hd][\s\S]*?<\/t[hd]>/gi) || []).map((cell) =>
+          cell
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim(),
+        ),
+      );
+      let headerIdx = 0;
+      let colMap = [];
+      for (let r = 0; r < Math.min(5, grid.length); r++) {
+        const candidate = grid[r].map(matchImportCol);
+        if (candidate.includes('email')) {
+          headerIdx = r;
+          colMap = candidate;
+          break;
+        }
+      }
+      for (let r = headerIdx + 1; r < grid.length; r++) {
         const obj = {};
         for (let c = 0; c < colMap.length; c++) {
           if (colMap[c]) obj[colMap[c]] = grid[r][c] || '';
@@ -768,14 +811,22 @@ async function handleExcelMembersImport(req, res, eventId) {
       if (!sheet) {
         return sendJson(res, 400, { message: 'No worksheet found in Excel file' });
       }
-      const colMap = {};
-      const headerRow = sheet.getRow(1);
-      headerRow.eachCell((cell, colNum) => {
-        const key = matchImportCol(cellToString(cell.value));
-        if (key) colMap[colNum] = key;
-      });
+      let headerRowNum = 1;
+      let colMap = {};
+      for (let r = 1; r <= Math.min(5, sheet.rowCount || 5); r++) {
+        const candidate = {};
+        sheet.getRow(r).eachCell((cell, colNum) => {
+          const key = matchImportCol(cellToString(cell.value));
+          if (key) candidate[colNum] = key;
+        });
+        if (Object.values(candidate).includes('email')) {
+          headerRowNum = r;
+          colMap = candidate;
+          break;
+        }
+      }
       sheet.eachRow((row, rowNum) => {
-        if (rowNum === 1) return;
+        if (rowNum <= headerRowNum) return;
         const obj = {};
         for (const [colNumStr, key] of Object.entries(colMap)) {
           obj[key] = cellToString(row.getCell(Number(colNumStr)).value);

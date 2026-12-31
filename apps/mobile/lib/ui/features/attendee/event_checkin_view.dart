@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_glass_auth.dart';
 import '../../core/vims_popups.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
@@ -416,135 +417,138 @@ class _EventCheckInViewState extends State<EventCheckInView> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Live Event Hero
-          VimsPopIn(
-            delayMs: 0,
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(26),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [VimsColors.midnight, Color(0xFF102446), Color(0xFF0C3542)],
-                ),
-                border: Border.all(color: VimsColors.sand.withValues(alpha: 0.25)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.circle, size: 7, color: Color(0xFF34D399)),
-                        SizedBox(width: 6),
-                        Text(
-                          'LIVE EVENT CHECK-IN',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.8,
-                            color: VimsColors.sand,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _eventName,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _eventMeta,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          if (_error != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: VimsColors.rose.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: VimsColors.rose.withValues(alpha: 0.35)),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  color: Color(0xFFF43F5E),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            switchInCurve: const Cubic(0.22, 1, 0.36, 1),
-            switchOutCurve: Curves.easeOut,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
-                child: child,
-              ),
-            ),
-            child: KeyedSubtree(
-              key: ValueKey<int>(_step),
-              child: _step == 0
-                  ? _buildStepIdentify()
-                  : _step == 1
-                      ? _buildStepOtp()
-                      : _step == 4
-                          ? _buildStepVerifiedStatus()
-                          : _step == 2
-                              ? _buildStepBusinessConnect()
-                              : _buildStepEventRegistration(),
-            ),
-          ),
-
-          if (kIsWeb) ...[
-            const SizedBox(height: 14),
+    return VimsGlassAuthShell(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Live Event Curvy Frosted Glass Hero
             VimsPopIn(
-              delayMs: 80,
-              child: VimsPressScale(
-                onTap: () => openExternalUrl(kPlayStoreAppUrl),
-                child: const VimsGlassCard(
-                  radius: 18,
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              delayMs: 0,
+              child: VimsCurvyGlassBanner(
+                accentColor: VimsColors.tealLight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4.5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.circle, size: 7, color: Color(0xFF34D399)),
+                          SizedBox(width: 6),
+                          Text(
+                            'LIVE EVENT CHECK-IN',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: VimsColors.sand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 11),
+                    Text(
+                      _eventName,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _eventMeta,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            if (_error != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: VimsColors.rose.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: VimsColors.rose.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFF43F5E),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              switchInCurve: const Cubic(0.22, 1, 0.36, 1),
+              switchOutCurve: Curves.easeOut,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(
+                key: ValueKey<int>(_step),
+                child: _step == 0
+                    ? _buildStepIdentify()
+                    : _step == 1
+                        ? _buildStepOtp()
+                        : _step == 4
+                            ? _buildStepVerifiedStatus()
+                            : _step == 2
+                                ? _buildStepBusinessConnect()
+                                : _buildStepEventRegistration(),
+              ),
+            ),
+
+            if (kIsWeb) ...[
+              const SizedBox(height: 14),
+              VimsPopIn(
+                delayMs: 80,
+                child: VimsCurvyGlassCard(
+                  onTap: () => openExternalUrl(kPlayStoreAppUrl),
+                  radius: 26,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  borderTint: VimsColors.tealLight,
                   child: Row(
                     children: [
-                      Icon(Icons.shop_rounded, color: VimsColors.tealLight, size: 22),
-                      SizedBox(width: 10),
-                      Expanded(
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          color: VimsColors.teal.withValues(alpha: 0.16),
+                          border: Border.all(color: VimsColors.tealLight.withValues(alpha: 0.35)),
+                        ),
+                        child: const Icon(Icons.shop_rounded, color: VimsColors.tealLight, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Install VIMS App',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                             ),
                             Text(
                               'Get the app for instant check-ins & alerts',
@@ -553,14 +557,14 @@ class _EventCheckInViewState extends State<EventCheckInView> {
                           ],
                         ),
                       ),
-                      Icon(Icons.open_in_new_rounded, size: 17, color: VimsColors.gold),
+                      const Icon(Icons.open_in_new_rounded, size: 17, color: VimsColors.gold),
                     ],
                   ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -696,25 +700,27 @@ class _EventCheckInViewState extends State<EventCheckInView> {
   }
 
   Widget _buildStepIdentify() {
-    return VimsGlassCard(
+    return VimsCurvyGlassCard(
+      radius: 30,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
             'Enter Email',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           TextField(
             controller: _identEmailCtrl,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(
               labelText: 'Email',
               hintText: 'name@company.com',
+              prefixIcon: Icon(Icons.mail_outline_rounded, size: 19),
             ),
             onSubmitted: (_) => _busy ? null : _sendOtp(),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _goldButton(
             _busy ? 'Sending…' : 'Send OTP',
             _busy ? null : _sendOtp,
@@ -725,39 +731,33 @@ class _EventCheckInViewState extends State<EventCheckInView> {
   }
 
   Widget _buildStepOtp() {
-    return VimsGlassCard(
+    return VimsCurvyGlassCard(
+      radius: 30,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Enter OTP', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const Text('Enter OTP', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
           if (_otpHint.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(_otpHint, style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           TextField(
             controller: _otpCtrl,
             keyboardType: TextInputType.number,
             maxLength: 6,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 6),
             decoration: const InputDecoration(
               labelText: '6-Digit OTP',
               counterText: '',
             ),
             onSubmitted: (_) => _busy ? null : _verifyOtp(),
           ),
-          const SizedBox(height: 14),
-          ElevatedButton(
+          const SizedBox(height: 16),
+          VimsCurvyGlassButton(
+            label: _busy ? 'Verifying…' : 'Verify',
             onPressed: _busy ? null : _verifyOtp,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: VimsColors.teal,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            child: Text(
-              _busy ? 'Verifying…' : 'Verify',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
           ),
           const SizedBox(height: 8),
           Row(
@@ -1134,25 +1134,7 @@ class _EventCheckInViewState extends State<EventCheckInView> {
   }
 
   Widget _goldButton(String label, VoidCallback? onPressed) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF2EBDA), VimsColors.sand, Color(0xFFC69B6D)],
-        ),
-      ),
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          foregroundColor: VimsColors.midnight,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
-      ),
-    );
+    return VimsCurvyGlassButton.gold(label: label, onPressed: onPressed);
   }
 }
 

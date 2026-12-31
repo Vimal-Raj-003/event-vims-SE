@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_glass_auth.dart';
 import '../../core/vims_popups.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
@@ -373,240 +373,120 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
     }
   }
 
-  Widget _frostedGlassCard({
-    required bool isDark,
-    required Widget child,
-    EdgeInsetsGeometry padding = const EdgeInsets.all(18),
-    double radius = 26,
-    Color? borderTint,
-  }) {
-    final tint = borderTint ?? (isDark ? VimsColors.gold : Colors.white);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: isDark
-                  ? [
-                      const Color(0xFF162847).withValues(alpha: 0.72),
-                      const Color(0xFF0C182D).withValues(alpha: 0.62),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.78),
-                      const Color(0xFFFDFBF6).withValues(alpha: 0.64),
-                    ],
-            ),
-            border: Border.all(
-              color: tint.withValues(alpha: isDark ? 0.28 : 0.72),
-              width: 1.25,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isDark
-                    ? Colors.black.withValues(alpha: 0.44)
-                    : VimsColors.midnight.withValues(alpha: 0.09),
-                blurRadius: 30,
-                offset: const Offset(0, 14),
-              ),
-            ],
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final showMainTabs = _mode == 'login' || _mode == 'signup';
 
-    return Stack(
-      children: [
-        // Ambient radial glassmorphism glow orbs
-        Positioned(
-          top: -40,
-          right: -50,
-          child: IgnorePointer(
-            child: Container(
-              width: 210,
-              height: 210,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    (isDark ? VimsColors.teal : VimsColors.tealLight)
-                        .withValues(alpha: isDark ? 0.22 : 0.24),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: 40,
-          left: -60,
-          child: IgnorePointer(
-            child: Container(
-              width: 220,
-              height: 220,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    VimsColors.gold.withValues(alpha: isDark ? 0.16 : 0.22),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        ListView(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
-          children: [
-            // Frosted Hero Glass Banner — tapping "Welcome" discreetly opens Super Admin Login
-            VimsPopIn(
-              delayMs: 0,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(26),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(26),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          VimsColors.midnight.withValues(alpha: 0.92),
-                          const Color(0xFF10284D).withValues(alpha: 0.88),
-                          const Color(0xFF0C3B48).withValues(alpha: 0.86),
-                        ],
-                      ),
-                      border: Border.all(
-                        color: VimsColors.gold.withValues(alpha: 0.34),
-                        width: 1.2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: VimsColors.midnight.withValues(alpha: 0.32),
-                          blurRadius: 28,
-                          offset: const Offset(0, 14),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+    return VimsGlassAuthShell(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
+        children: [
+          // Frosted Curvy Hero Glass Banner — tapping "Welcome" discreetly opens Super Admin Login
+          VimsPopIn(
+            delayMs: 0,
+            child: VimsCurvyGlassBanner(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const VimsAnimatedLogo(size: 54),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const VimsAnimatedLogo(size: 54),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: const BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: VimsColors.tealLight,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  const Text(
-                                    'VIMS EVENTS',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1.6,
-                                      color: VimsColors.gold,
-                                    ),
-                                  ),
-                                ],
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: VimsColors.tealLight,
                               ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: widget.onOpenAdminPortal,
-                                    child: const Text(
-                                      'Welcome',
-                                      style: TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.3,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                  const Text(
-                                    ' to VIMS Events',
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.3,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
+                            ),
+                            const SizedBox(width: 7),
+                            const Text(
+                              'VIMS EVENTS',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.6,
+                                color: VimsColors.gold,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: widget.onOpenAdminPortal,
+                              child: const Text(
+                                'Welcome',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const Text(
+                              ' to VIMS Events',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 16),
 
-            // Main Frosted Glass Auth Card
-            VimsPopIn(
-              delayMs: 50,
-              child: _frostedGlassCard(
-                isDark: isDark,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (showMainTabs) ...[
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
+          // Main Curvy Frosted Glass Auth Card
+          VimsPopIn(
+            delayMs: 50,
+            child: VimsCurvyGlassCard(
+              radius: 30,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showMainTabs) ...[
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : VimsColors.midnight.withValues(alpha: 0.05),
+                        border: Border.all(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : VimsColors.midnight.withValues(alpha: 0.05),
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.08)
-                                : VimsColors.sandBorder.withValues(alpha: 0.7),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            _modeTab('login', 'Login'),
-                            const SizedBox(width: 4),
-                            _modeTab('signup', 'Sign Up'),
-                          ],
+                              ? Colors.white.withValues(alpha: 0.09)
+                              : VimsColors.sandBorder.withValues(alpha: 0.7),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                    ],
+                      child: Row(
+                        children: [
+                          _modeTab('login', 'Login'),
+                          const SizedBox(width: 4),
+                          _modeTab('signup', 'Sign Up'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
               if (_error != null) ...[
                 Container(
@@ -762,34 +642,15 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ElevatedButton(
+                  VimsCurvyGlassButton(
+                    label: _busy ? 'Signing in…' : 'Login',
                     onPressed: _busy ? null : _submitPasswordLogin,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text(
-                      _busy ? 'Signing in…' : 'Login',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                    ),
                   ),
                 ] else ...[
                   const SizedBox(height: 16),
-                  ElevatedButton(
+                  VimsCurvyGlassButton(
+                    label: _busy ? 'Sending OTP…' : 'Send OTP →',
                     onPressed: _busy ? null : _requestLoginOtp,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text(
-                      _busy ? 'Sending OTP…' : 'Send OTP →',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                    ),
                   ),
                 ],
               ] else if (_mode == 'signup') ...[
@@ -837,18 +698,9 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                ElevatedButton(
+                VimsCurvyGlassButton(
+                  label: _busy ? 'Creating account…' : 'Sign Up & Verify Email',
                   onPressed: _busy ? null : _submitSignUp,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.teal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text(
-                    _busy ? 'Creating account…' : 'Sign Up & Verify Email',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                  ),
                 ),
               ] else if (_mode == 'otp') ...[
                 Text(
@@ -1047,29 +899,75 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
             ),
             const SizedBox(height: 14),
 
-            // Frosted Glass Organiser CTA: "Want to host an event?"
+            // Frosted Curvy Glass Organiser CTA: "Want to host an event?"
             VimsPopIn(
               delayMs: 100,
-              child: VimsPressScale(
+              child: VimsCurvyGlassCard(
                 onTap: widget.onOpenOrganiserPortal,
-                child: _frostedGlassCard(
-                  isDark: isDark,
-                  radius: 22,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                  borderTint: VimsColors.gold,
+                radius: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                borderTint: VimsColors.gold,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        color: VimsColors.gold.withValues(alpha: 0.16),
+                        border: Border.all(color: VimsColors.gold.withValues(alpha: 0.35)),
+                      ),
+                      child: const Icon(
+                        Icons.event_available_rounded,
+                        color: VimsColors.gold,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Want to host an event?',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Organiser Portal',
+                            style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: VimsColors.gold),
+                  ],
+                ),
+              ),
+            ),
+
+            if (kIsWeb) ...[
+              const SizedBox(height: 12),
+              VimsPopIn(
+                delayMs: 150,
+                child: VimsCurvyGlassCard(
+                  onTap: () => openExternalUrl(kPlayStoreAppUrl),
+                  radius: 26,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  borderTint: VimsColors.tealLight,
                   child: Row(
                     children: [
                       Container(
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          color: VimsColors.gold.withValues(alpha: 0.16),
-                          border: Border.all(color: VimsColors.gold.withValues(alpha: 0.35)),
+                          borderRadius: BorderRadius.circular(16),
+                          color: VimsColors.teal.withValues(alpha: 0.16),
+                          border: Border.all(color: VimsColors.tealLight.withValues(alpha: 0.35)),
                         ),
                         child: const Icon(
-                          Icons.event_available_rounded,
-                          color: VimsColors.gold,
+                          Icons.shop_rounded,
+                          color: VimsColors.tealLight,
                           size: 22,
                         ),
                       ),
@@ -1079,78 +977,25 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Want to host an event?',
+                              'Install VIMS App',
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Organiser Portal',
+                              'Get the mobile app for Android',
                               style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
                             ),
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right_rounded, color: VimsColors.gold),
+                      const Icon(Icons.open_in_new_rounded, size: 17, color: VimsColors.tealLight),
                     ],
                   ),
                 ),
               ),
-            ),
-
-            if (kIsWeb) ...[
-              const SizedBox(height: 12),
-              VimsPopIn(
-                delayMs: 150,
-                child: VimsPressScale(
-                  onTap: () => openExternalUrl(kPlayStoreAppUrl),
-                  child: _frostedGlassCard(
-                    isDark: isDark,
-                    radius: 22,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    borderTint: VimsColors.tealLight,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            color: VimsColors.teal.withValues(alpha: 0.16),
-                            border: Border.all(color: VimsColors.tealLight.withValues(alpha: 0.35)),
-                          ),
-                          child: const Icon(
-                            Icons.shop_rounded,
-                            color: VimsColors.tealLight,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 13),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Install VIMS App',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Get the mobile app for Android',
-                                style: TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.open_in_new_rounded, size: 17, color: VimsColors.tealLight),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             ],
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1163,10 +1008,12 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
           _error = null;
           _showOtpFallbackHint = false;
         }),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: const Cubic(0.22, 1, 0.36, 1),
+          padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(16),
             color: active ? VimsColors.teal : Colors.transparent,
           ),
           alignment: Alignment.center,
@@ -1193,10 +1040,10 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(16),
             color: active ? VimsColors.gold.withValues(alpha: 0.16) : Colors.transparent,
             border: Border.all(
               color: active

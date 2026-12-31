@@ -10,6 +10,7 @@ import '../../../data/services/vims_api_service.dart';
 import '../../../data/services/vims_excel_export.dart';
 import '../../core/flip_business_card.dart';
 import '../../core/liquid_nav_bar.dart';
+import '../../core/vims_glass_auth.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
 import '../../core/vims_sonner.dart';
@@ -57,7 +58,7 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
 
   // Login controllers
   final _emailCtrl = TextEditingController();
-  final _passCtrl = TextEditingController(text: 'Organiser@2026');
+  final _passCtrl = TextEditingController();
   bool _obscurePass = true;
 
   // Events tab state (Event Groups -> Members + Export)
@@ -701,75 +702,140 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
       return Scaffold(
         backgroundColor: Colors.transparent,
         appBar: _buildHeaderBar(isDark, signedIn: false, org: const {}, notifCount: 0),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
-          child: VimsGlassCard(
+        body: VimsGlassAuthShell(
+          topOrbColor: VimsColors.gold,
+          bottomOrbColor: VimsColors.tealLight,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Organiser Portal Login',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                const Text('Manage live events, analytics, members, alerts & invitations',
-                    style: TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
-                const SizedBox(height: 16),
-                if (_error != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: VimsColors.rose.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
+                VimsPopIn(
+                  delayMs: 0,
+                  child: VimsCurvyGlassBanner(
+                    accentColor: VimsColors.gold,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: VimsColors.gold.withValues(alpha: 0.16),
+                            border: Border.all(color: VimsColors.gold.withValues(alpha: 0.36)),
+                          ),
+                          child: const Text(
+                            'ORGANISER STUDIO',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: VimsColors.gold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Organiser Portal Login',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
-                    child: Text(_error!,
-                        style: const TextStyle(color: Color(0xFFF43F5E), fontWeight: FontWeight.w700, fontSize: 12)),
-                  ),
-                TextField(
-                  controller: _emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Organiser Email'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _passCtrl,
-                  obscureText: _obscurePass,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscurePass = !_obscurePass),
-                      icon: Icon(_obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
-                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: _busy ? null : _login,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.gold,
-                    foregroundColor: VimsColors.midnight,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                VimsPopIn(
+                  delayMs: 50,
+                  child: VimsCurvyGlassCard(
+                    radius: 30,
+                    borderTint: VimsColors.gold,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_error != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: VimsColors.rose.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: VimsColors.rose.withValues(alpha: 0.35)),
+                            ),
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: Color(0xFFF43F5E),
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        TextField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Organiser Email',
+                            prefixIcon: Icon(Icons.mail_outline_rounded, size: 19),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passCtrl,
+                          obscureText: _obscurePass,
+                          onSubmitted: (_) => _busy ? null : _login(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                              icon: Icon(
+                                _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        VimsCurvyGlassButton.gold(
+                          label: _busy ? 'Signing in…' : 'Log In to Organiser Studio →',
+                          onPressed: _busy ? null : _login,
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _openOrganiserRegistration,
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                          label: const Text(
+                            'Register as Organiser / Sign Up',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            side: BorderSide(color: VimsColors.gold.withValues(alpha: 0.42)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () {
+                            if (widget.onSelectPortal != null) {
+                              widget.onSelectPortal!('attendee');
+                            } else {
+                              widget.onSwitchPortal();
+                            }
+                          },
+                          child: const Text(
+                            '← Back to Attendee Login',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Text(_busy ? 'Signing in…' : 'Log In to Organiser Studio →',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _openOrganiserRegistration,
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                  label: const Text(
-                    'Register as Organiser / Sign Up',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: widget.onSwitchPortal,
-                  child: const Text('Switch Portal (Attendee / Super Admin) →'),
                 ),
               ],
             ),
@@ -1020,7 +1086,9 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               GestureDetector(
-                onTap: () => signedIn ? setState(() => _tab = 0) : widget.onSwitchPortal(),
+                onTap: () => signedIn
+                    ? setState(() => _tab = 0)
+                    : widget.onSelectPortal?.call('attendee'),
                 child: Row(
                   children: [
                     const VimsLogoBadge(size: 30),
@@ -1105,11 +1173,6 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                       ),
                     ),
                   ],
-                )
-              else
-                TextButton(
-                  onPressed: widget.onSwitchPortal,
-                  child: const Text('Portals', style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
             ],
           ),
@@ -1399,16 +1462,18 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                     ),
                   ),
                 ),
-              const SizedBox(width: 6),
-              IconButton(
-                onPressed: _uploadingExcel ? null : () => _uploadMembersExcel(e),
-                tooltip: 'Upload Pre-Registered Excel',
-                style: IconButton.styleFrom(
-                  backgroundColor: VimsColors.teal.withValues(alpha: 0.16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              if (!_isPastEvent(e)) ...[
+                const SizedBox(width: 6),
+                IconButton(
+                  onPressed: _uploadingExcel ? null : () => _uploadMembersExcel(e),
+                  tooltip: 'Upload Pre-Registered Excel',
+                  style: IconButton.styleFrom(
+                    backgroundColor: VimsColors.teal.withValues(alpha: 0.16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.upload_file_rounded, color: VimsColors.tealLight, size: 20),
                 ),
-                icon: const Icon(Icons.upload_file_rounded, color: VimsColors.tealLight, size: 20),
-              ),
+              ],
               const SizedBox(width: 6),
               IconButton(
                 onPressed: () => _showQrModal(e),
@@ -1596,21 +1661,23 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _uploadingExcel ? null : () => _uploadMembersExcel(ev),
-                        icon: const Icon(Icons.upload_file_rounded, size: 16),
-                        label: Text(_uploadingExcel ? 'Uploading…' : 'Upload Excel',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: VimsColors.gold,
-                          foregroundColor: VimsColors.midnight,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    if (!_isPastEvent(ev)) ...[
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _uploadingExcel ? null : () => _uploadMembersExcel(ev),
+                          icon: const Icon(Icons.upload_file_rounded, size: 16),
+                          label: Text(_uploadingExcel ? 'Uploading…' : 'Upload Excel',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: VimsColors.gold,
+                            foregroundColor: VimsColors.midnight,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: filtered.isEmpty
@@ -3175,37 +3242,43 @@ class _OrganiserRegistrationPageState extends State<OrganiserRegistrationPage> {
           : _step == 1
               ? 'Step 2 of 2 · Verify Email OTP'
               : 'Account Activated',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          if (_error != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: VimsColors.rose.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: VimsColors.rose.withValues(alpha: 0.4)),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  color: Color(0xFFF43F5E),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
+      body: VimsGlassAuthShell(
+        topOrbColor: VimsColors.gold,
+        bottomOrbColor: VimsColors.tealLight,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+          children: [
+            if (_error != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: VimsColors.rose.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: VimsColors.rose.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFF43F5E),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          if (_step == 0) _buildDetailsStep(),
-          if (_step == 1) _buildOtpStep(),
-          if (_step == 2) _buildPendingStep(context),
-        ],
+            if (_step == 0) _buildDetailsStep(),
+            if (_step == 1) _buildOtpStep(),
+            if (_step == 2) _buildPendingStep(context),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildDetailsStep() {
-    return VimsGlassCard(
+    return VimsCurvyGlassCard(
+      radius: 30,
+      borderTint: VimsColors.gold,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
