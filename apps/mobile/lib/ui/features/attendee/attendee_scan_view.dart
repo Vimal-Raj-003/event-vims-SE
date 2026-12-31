@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/models/vims_models.dart';
@@ -6,6 +7,7 @@ import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
+import 'native_qr_scanner_page.dart';
 
 class AttendeeScanView extends StatefulWidget {
   final ValueChanged<String> onOpenEventSlug;
@@ -57,7 +59,14 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
 
   Future<void> _openLiveQrCamera() async {
     setState(() => _qrError = null);
-    final decoded = await openLiveQrScannerOverlay();
+    String? decoded;
+    if (kIsWeb) {
+      decoded = await openLiveQrScannerOverlay();
+    } else {
+      decoded = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(builder: (_) => const NativeQrScannerPage()),
+      );
+    }
     if (!mounted) return;
     if (decoded != null && decoded.isNotEmpty) {
       _handleDecodedQr(decoded);
@@ -68,8 +77,13 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
     setState(() => _qrError = null);
     final file = await _picker.pickImage(source: ImageSource.gallery);
     if (file == null) return;
-    final bytes = await file.readAsBytes();
-    final decoded = await decodeQrFromImageBytes(bytes);
+    String? decoded;
+    if (kIsWeb) {
+      final bytes = await file.readAsBytes();
+      decoded = await decodeQrFromImageBytes(bytes);
+    } else {
+      decoded = await decodeQrFromNativeFilePath(file.path);
+    }
     if (!mounted) return;
     if (decoded != null && decoded.isNotEmpty) {
       _handleDecodedQr(decoded);
@@ -175,7 +189,7 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
         // Event QR Card: Scan QR (Live Camera + QR Image) | Enter Event Code
         VimsGlassCard(

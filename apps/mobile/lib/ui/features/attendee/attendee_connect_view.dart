@@ -316,7 +316,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
       color: VimsColors.gold,
       child: ListView(
         controller: widget.scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
           // Top Segmented Switcher: My Communities | Discover Events
           Container(
@@ -803,7 +803,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
       onRefresh: () => _loadMembers(event.eventId),
       color: VimsColors.gold,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 118),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
         children: [
           // Back to Event Communities Hub
           Align(
@@ -1023,30 +1023,26 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   ],
                 ),
                 if (industries.length > 2) ...[
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: industries.map((ind) {
-                        final active = _selectedIndustry == ind;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text(
-                              ind,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: active ? Colors.white : null,
-                              ),
-                            ),
-                            selected: active,
-                            selectedColor: VimsColors.teal,
-                            onSelected: (_) => setState(() => _selectedIndustry = ind),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: industries.map((ind) {
+                      final active = _selectedIndustry == ind;
+                      return ChoiceChip(
+                        label: Text(
+                          ind,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: active ? Colors.white : null,
                           ),
-                        );
-                      }).toList(),
-                    ),
+                        ),
+                        selected: active,
+                        selectedColor: VimsColors.teal,
+                        onSelected: (_) => setState(() => _selectedIndustry = ind),
+                      );
+                    }).toList(),
                   ),
                 ],
                 const SizedBox(height: 14),

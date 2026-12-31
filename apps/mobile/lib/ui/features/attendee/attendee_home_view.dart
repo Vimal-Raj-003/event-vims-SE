@@ -459,7 +459,7 @@ class _AttendeeHomeViewState extends State<AttendeeHomeView> {
       color: VimsColors.gold,
       child: ListView(
         controller: widget.scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 150),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
           // Live Event Hero
           VimsPopIn(

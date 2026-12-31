@@ -524,7 +524,7 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
 
     return ListView(
       controller: widget.scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 168),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -622,7 +622,7 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
 
         // Inline Settings (No separate page!)
         const Padding(

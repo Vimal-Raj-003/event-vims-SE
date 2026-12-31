@@ -285,7 +285,7 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
           onRefresh: _refreshFeed,
           color: VimsColors.gold,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: [
               // ── Section 1: Requests (Accept / Decline directly here) ──
               if (incomingRequests.isNotEmpty) ...[
@@ -334,7 +334,7 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
 
               // ── Section 3: Connected ──
               if (recentAccepted.isNotEmpty) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 _sectionHeader('Connected', ''),
                 const SizedBox(height: 8),
                 ...recentAccepted.map((c) => _buildAcceptedActivityRow(c, isDark)),

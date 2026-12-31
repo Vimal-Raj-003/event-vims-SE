@@ -1023,7 +1023,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               color: VimsColors.gold,
               child: ListView(
                 controller: _mainScrollCtrl,
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 children: [
                   if (_loadError != null)
                     Container(

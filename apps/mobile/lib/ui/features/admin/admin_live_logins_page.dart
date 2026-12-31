@@ -239,19 +239,15 @@ class _AdminLiveLoginsPageState extends State<AdminLiveLoginsPage> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _filterChip('ALL', 'All Portals'),
-                        const SizedBox(width: 6),
-                        _filterChip('attendee', 'Attendee'),
-                        const SizedBox(width: 6),
-                        _filterChip('organiser', 'Organiser'),
-                        const SizedBox(width: 6),
-                        _filterChip('super_admin', 'Super Admin'),
-                      ],
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _filterChip('ALL', 'All Portals'),
+                      _filterChip('attendee', 'Attendee'),
+                      _filterChip('organiser', 'Organiser'),
+                      _filterChip('super_admin', 'Super Admin'),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   TextField(

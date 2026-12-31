@@ -991,7 +991,7 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
               color: VimsColors.gold,
               child: ListView(
                 controller: _mainScrollCtrl,
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 children: [
                   if (_tab == 0) _buildHomeAnalyticsTab(org, stats, events, isDark),
                   if (_tab == 1) _buildEventsTab(events, isDark),
@@ -1308,15 +1308,24 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
             ),
           )
         else
-          ...liveEvents.take(4).map((e) => _buildAnalyticsEventCard(e, isLive: true, isDark: isDark)),
+          ...liveEvents.map((e) => _buildAnalyticsEventCard(e, isLive: true, isDark: isDark)),
+
+        // PENDING APPROVAL EVENTS SECTION
+        if (pendingEvents.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text('Pending Approval (${pendingEvents.length})',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          ...pendingEvents.map((e) => _buildAnalyticsEventCard(e, isLive: false, isDark: isDark)),
+        ],
 
         // PAST EVENTS ANALYTICS SECTION
         if (pastEvents.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          const Text('Past Events Analytics',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 14),
+          Text('Past Events (${pastEvents.length})',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          ...pastEvents.take(4).map((e) => _buildAnalyticsEventCard(e, isLive: false, isDark: isDark)),
+          ...pastEvents.map((e) => _buildAnalyticsEventCard(e, isLive: false, isDark: isDark)),
         ],
       ],
     );
