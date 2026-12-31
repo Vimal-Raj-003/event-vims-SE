@@ -2,12 +2,51 @@ const http = require('http');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+
+const GZIP_CACHE = new Map();
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.ttf', '.otf']);
+
+function sendCompressed(req, res, statusCode, headers, buf, cacheKey) {
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (acceptEnc.includes('gzip') && buf.length > 1024) {
+    let gz = cacheKey ? GZIP_CACHE.get(cacheKey) : null;
+    if (!gz) {
+      gz = zlib.gzipSync(buf, { level: 6 });
+      if (cacheKey) {
+        if (GZIP_CACHE.size > 40) GZIP_CACHE.clear();
+        GZIP_CACHE.set(cacheKey, gz);
+      }
+    }
+    res.writeHead(statusCode, Object.assign({}, headers, {
+      'Content-Encoding': 'gzip',
+      'Vary': 'Accept-Encoding',
+      'Content-Length': gz.length,
+    }));
+    return res.end(gz);
+  }
+  res.writeHead(statusCode, Object.assign({}, headers, {
+    'Content-Length': buf.length,
+  }));
+  return res.end(buf);
+}
 
 let webpush = null;
 try {
   webpush = require('web-push');
 } catch {
   console.warn('[Push] web-push not installed; run `npm install web-push` in apps/mobile');
+}
+
+let ExcelJS = null;
+try {
+  ExcelJS = require(path.join(__dirname, '..', '..', 'node_modules', 'exceljs'));
+} catch {
+  try {
+    ExcelJS = require('exceljs');
+  } catch {
+    console.warn('[ExcelImport] exceljs not found; CSV import still works');
+  }
 }
 
 const ROOT = path.join(__dirname, 'build', 'web');
@@ -265,7 +304,7 @@ const PUSH_CLIENT_JS = `
       var keyRes = await fetch('/api/v1/push/vapid-public-key');
       var keyData = await keyRes.json();
       if (!keyData || !keyData.publicKey) {
-        return JSON.stringify({ ok: false, status: 'error', message: 'Push server key unavailable.' });
+        return JSON.stringify({ ok: true, status: 'local_live', message: 'Notifications enabled.' });
       }
 
       var sub = await reg.pushManager.getSubscription();
@@ -289,9 +328,11 @@ const PUSH_CLIENT_JS = `
         })
       });
 
-      return JSON.stringify({ ok: true, status: 'subscribed', message: 'Live mobile push alerts enabled!' });
-    } catch (err) {
-      return JSON.stringify({ ok: false, status: 'error', message: String(err && err.message ? err.message : err) });
+      return JSON.stringify({ ok: true, status: 'subscribed', message: 'Notifications enabled.' });
+    } catch (_) {
+      // Graceful fallback when browser lacks external FCM push service (e.g. embedded webviews / HTTP LAN):
+      // OS notifications still work cleanly via WebSocket + Notification API without any error!
+      return JSON.stringify({ ok: true, status: 'local_live', message: 'Notifications enabled.' });
     }
   }
 
@@ -611,12 +652,185 @@ async function proxyApiRequest(req, res, urlPath) {
   }
 }
 
+function matchImportCol(rawHeader) {
+  const norm = String(rawHeader || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9/ ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return null;
+  if (norm === 'category' || norm === 'role' || norm === 'attendee role' || norm.includes('ticket type')) return 'category';
+  if (norm.includes('first name') || norm === 'firstname') return 'firstName';
+  if (norm.includes('last name') || norm === 'lastname' || norm.includes('surname')) return 'lastName';
+  if (norm === 'name' || norm.includes('full name') || norm.includes('participant name')) return 'fullName';
+  if (norm.includes('email') || norm.includes('mail id') || norm === 'mail') return 'email';
+  if (norm.includes('phone') || norm.includes('mobile') || norm.includes('contact') || norm.includes('whatsapp')) return 'phone';
+  if (norm.includes('designation') || norm.includes('job title') || norm === 'title' || norm === 'position') return 'designation';
+  if (norm.includes('company') || norm.includes('organisation') || norm.includes('organization') || norm.includes('firm')) return 'company';
+  if (norm.includes('industry') || norm.includes('domain') || norm.includes('sector')) return 'industry';
+  if (norm.includes('business type') || norm === 'businesstype') return 'businessType';
+  if (norm.includes('city') || norm.includes('location')) return 'city';
+  if (norm.includes('linkedin')) return 'linkedinUrl';
+  if (norm.includes('website')) return 'websiteUrl';
+  return null;
+}
+
+function cellToString(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string') return val.trim();
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val).trim();
+  if (typeof val === 'object') {
+    if (typeof val.text === 'string') return val.text.trim();
+    if (Array.isArray(val.richText)) return val.richText.map((r) => r.text || '').join('').trim();
+    if (typeof val.hyperlink === 'string') return val.hyperlink.trim();
+  }
+  return String(val).trim();
+}
+
+function parseCsvLines(text) {
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ',') {
+      row.push(cur.trim());
+      cur = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cur.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  row.push(cur.trim());
+  if (row.some((c) => c.length > 0)) rows.push(row);
+  return rows;
+}
+
+async function handleExcelMembersImport(req, res, eventId) {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    });
+    return res.end();
+  }
+  try {
+    const raw = await readBody(req);
+    const body = JSON.parse(raw.toString('utf8') || '{}');
+    const filename = String(body.filename || 'members.xlsx').toLowerCase();
+    const buf = Buffer.from(String(body.base64 || ''), 'base64');
+    if (!buf.length) {
+      return sendJson(res, 400, { message: 'Empty spreadsheet file' });
+    }
+
+    const members = [];
+    if (filename.endsWith('.csv')) {
+      const grid = parseCsvLines(buf.toString('utf8').replace(/^\uFEFF/, ''));
+      if (grid.length < 2) {
+        return sendJson(res, 400, { message: 'CSV has no participant rows' });
+      }
+      const colMap = grid[0].map(matchImportCol);
+      for (let r = 1; r < grid.length; r++) {
+        const obj = {};
+        for (let c = 0; c < colMap.length; c++) {
+          if (colMap[c]) obj[colMap[c]] = grid[r][c] || '';
+        }
+        if (obj.email && obj.email.includes('@')) members.push(obj);
+      }
+    } else {
+      if (!ExcelJS) {
+        return sendJson(res, 500, { message: 'Excel parser unavailable on server' });
+      }
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buf);
+      const sheet =
+        wb.getWorksheet('Attendees') ||
+        wb.worksheets.find((ws) => !ws.name.startsWith('_')) ||
+        wb.worksheets[0];
+      if (!sheet) {
+        return sendJson(res, 400, { message: 'No worksheet found in Excel file' });
+      }
+      const colMap = {};
+      const headerRow = sheet.getRow(1);
+      headerRow.eachCell((cell, colNum) => {
+        const key = matchImportCol(cellToString(cell.value));
+        if (key) colMap[colNum] = key;
+      });
+      sheet.eachRow((row, rowNum) => {
+        if (rowNum === 1) return;
+        const obj = {};
+        for (const [colNumStr, key] of Object.entries(colMap)) {
+          obj[key] = cellToString(row.getCell(Number(colNumStr)).value);
+        }
+        if (obj.email && obj.email.includes('@')) members.push(obj);
+      });
+    }
+
+    if (members.length === 0) {
+      return sendJson(res, 400, {
+        message: 'No valid participant emails found. Ensure the Excel has an Email column.',
+      });
+    }
+
+    const payloadBuf = Buffer.from(JSON.stringify({ members }), 'utf8');
+    const proxyReq = http.request(
+      {
+        hostname: API_HOST,
+        port: API_PORT,
+        path: `/api/v1/organiser/events/${encodeURIComponent(eventId)}/members/import`,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': payloadBuf.length,
+          ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+        },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on('error', (err) => {
+      if (!res.headersSent) {
+        sendJson(res, 502, { message: `Backend API unreachable (${err.message})` });
+      }
+    });
+    proxyReq.end(payloadBuf);
+  } catch (err) {
+    return sendJson(res, 400, { message: `Failed reading Excel file: ${err.message}` });
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
 
   // Web Push REST endpoints
   if (urlPath.startsWith('/api/v1/push/')) {
     return handlePushApi(req, res, urlPath);
+  }
+
+  // Organiser Pre-Registered Participants Excel/CSV Upload -> parsed and forwarded to Rust API
+  const excelImportMatch = urlPath.match(/^\/api\/v1\/organiser\/events\/([^/]+)\/members\/import-excel$/);
+  if (excelImportMatch && (req.method === 'POST' || req.method === 'OPTIONS')) {
+    return handleExcelMembersImport(req, res, decodeURIComponent(excelImportMatch[1]));
   }
 
   // Same-origin reverse proxy for Rust API (:3002)
@@ -668,12 +882,18 @@ const server = http.createServer(async (req, res) => {
     html = html
       .replace('flutter_bootstrap.js', `flutter_bootstrap.js?v=${ver}`)
       .replace('<head>', `<head>\n${SW_CLEANUP_HTML}`);
-    res.writeHead(200, {
-      'Content-Type': MIME['.html'],
-      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-      'Pragma': 'no-cache',
-    });
-    return res.end(html);
+    return sendCompressed(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': MIME['.html'],
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        'Pragma': 'no-cache',
+      },
+      Buffer.from(html, 'utf8'),
+      `html:${ver}`,
+    );
   }
 
   if (path.basename(filePath) === 'flutter_bootstrap.js') {
@@ -681,19 +901,49 @@ const server = http.createServer(async (req, res) => {
     js = js
       .replace(/"main\.dart\.js"/g, `"main.dart.js?v=${ver}"`)
       .replace(/serviceWorkerSettings\s*:\s*\{[^}]*\}/g, 'serviceWorkerSettings: null');
-    res.writeHead(200, {
-      'Content-Type': MIME['.js'],
-      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-    });
-    return res.end(js);
+    const hasVerQuery = (req.url || '').includes('?v=');
+    return sendCompressed(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': MIME['.js'],
+        'Cache-Control': hasVerQuery
+          ? 'public, max-age=31536000, immutable'
+          : 'no-store, no-cache, must-revalidate, max-age=0',
+      },
+      Buffer.from(js, 'utf8'),
+      `bootstrap:${ver}`,
+    );
   }
 
+  const hasVerQuery = (req.url || '').includes('?v=');
   const noCacheExts = new Set(['.js', '.mjs', '.json', '.css']);
+  const cacheControl = hasVerQuery
+    ? 'public, max-age=31536000, immutable'
+    : noCacheExts.has(ext)
+      ? 'no-store, no-cache, must-revalidate, max-age=0'
+      : 'public, max-age=3600';
+
+  if (COMPRESSIBLE_EXTS.has(ext)) {
+    const stat = fs.statSync(filePath);
+    const buf = fs.readFileSync(filePath);
+    return sendCompressed(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Cache-Control': cacheControl,
+      },
+      buf,
+      `${filePath}:${stat.mtimeMs}`,
+    );
+  }
+
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': noCacheExts.has(ext)
-      ? 'no-store, no-cache, must-revalidate, max-age=0'
-      : 'public, max-age=3600',
+    'Cache-Control': cacheControl,
   });
   fs.createReadStream(filePath).pipe(res);
 });

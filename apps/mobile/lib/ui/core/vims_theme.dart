@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Authentic VIMS Events Editorial Enterprise Palette
@@ -54,6 +55,16 @@ ThemeData buildVimsLightTheme() {
     ),
     cardColor: Colors.white,
     dividerColor: VimsColors.sandBorder,
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: VimsColors.midnight,
+      contentTextStyle: const TextStyle(
+        color: Colors.white,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: VimsColors.cream,
@@ -88,6 +99,19 @@ ThemeData buildVimsDarkTheme() {
     ),
     cardColor: VimsColors.slateCardTop,
     dividerColor: VimsColors.gold.withValues(alpha: 0.22),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF13284A),
+      contentTextStyle: const TextStyle(
+        color: Colors.white,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: VimsColors.gold.withValues(alpha: 0.32)),
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: const Color(0xFF0B1526),
@@ -199,7 +223,7 @@ class VimsPhoneCanvas extends StatelessWidget {
       child: Center(
         child: Container(
           width: double.infinity,
-          constraints: const BoxConstraints(maxWidth: 430),
+          constraints: const BoxConstraints(maxWidth: 460),
           margin: isDesktop ? const EdgeInsets.symmetric(vertical: 14) : EdgeInsets.zero,
           decoration: isDesktop
               ? BoxDecoration(
@@ -227,4 +251,175 @@ class VimsPhoneCanvas extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Consistent circular VIMS logo badge styled in the Midnight Navy & Champagne Gold palette.
+class VimsLogoBadge extends StatelessWidget {
+  final double size;
+  final Color? borderColor;
+
+  const VimsLogoBadge({
+    super.key,
+    this.size = 32,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: VimsColors.midnight,
+        border: Border.all(
+          color: borderColor ?? VimsColors.gold.withValues(alpha: 0.50),
+          width: size >= 44 ? 1.5 : 1.1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.30),
+            blurRadius: size >= 44 ? 16 : 6,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Image.asset(
+          'assets/logo.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        ),
+      ),
+    );
+  }
+}
+
+/// Animated circular VIMS logo emblem for the Login / Welcome screen:
+/// spring pop-in entrance + gentle breathing glow + delicate rotating gold-to-teal halo arc.
+class VimsAnimatedLogo extends StatefulWidget {
+  final double size;
+
+  const VimsAnimatedLogo({super.key, this.size = 58});
+
+  @override
+  State<VimsAnimatedLogo> createState() => _VimsAnimatedLogoState();
+}
+
+class _VimsAnimatedLogoState extends State<VimsAnimatedLogo>
+    with TickerProviderStateMixin {
+  late final AnimationController _enterCtrl;
+  late final AnimationController _loopCtrl;
+  late final Animation<double> _enterScale;
+  late final Animation<double> _enterFade;
+
+  @override
+  void initState() {
+    super.initState();
+    _enterCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..forward();
+    _enterScale = Tween<double>(begin: 0.72, end: 1.0).animate(
+      CurvedAnimation(parent: _enterCtrl, curve: Curves.easeOutBack),
+    );
+    _enterFade = CurvedAnimation(
+      parent: _enterCtrl,
+      curve: const Interval(0.0, 0.75, curve: Curves.easeOut),
+    );
+    _loopCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _enterCtrl.dispose();
+    _loopCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final outer = widget.size + 14;
+    return AnimatedBuilder(
+      animation: Listenable.merge([_enterCtrl, _loopCtrl]),
+      builder: (_, child) {
+        final angle = _loopCtrl.value * math.pi * 2;
+        final pulse = 0.5 + 0.5 * math.sin(angle);
+        return Opacity(
+          opacity: _enterFade.value.clamp(0.0, 1.0),
+          child: Transform.scale(
+            scale: _enterScale.value,
+            child: SizedBox(
+              width: outer,
+              height: outer,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: outer,
+                    height: outer,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          VimsColors.tealLight.withValues(alpha: 0.14 + pulse * 0.10),
+                          VimsColors.gold.withValues(alpha: 0.08 + pulse * 0.06),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                  Transform.rotate(
+                    angle: angle,
+                    child: CustomPaint(
+                      size: Size(outer, outer),
+                      painter: _VimsHaloArcPainter(),
+                    ),
+                  ),
+                  child!,
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+      child: VimsLogoBadge(size: widget.size),
+    );
+  }
+}
+
+class _VimsHaloArcPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..shader = const SweepGradient(
+        startAngle: 0,
+        endAngle: math.pi * 2,
+        colors: [
+          Color(0x00D4B483),
+          VimsColors.gold,
+          VimsColors.tealLight,
+          Color(0x005EEAD4),
+        ],
+        stops: [0.0, 0.35, 0.65, 1.0],
+      ).createShader(rect);
+    canvas.drawArc(
+      rect.deflate(2.0),
+      0,
+      math.pi * 1.15,
+      false,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

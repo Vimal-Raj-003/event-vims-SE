@@ -27,3 +27,5 @@ rand.workspace = true
 sha2.workspace = true
 hex.workspace = true
 base64.workspace = true
+tokio-stream.workspace = true
+lettre.workspace = true

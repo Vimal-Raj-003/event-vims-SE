@@ -5,14 +5,14 @@ function resolveApiBaseUrl(): string {
   if (typeof window !== "undefined") {
     const h = window.location.hostname;
     const isLocalEnv = !envUrl || envUrl.includes("localhost") || envUrl.includes("127.0.0.1");
-    // Use same-origin Next.js proxy (/api/v1 -> 127.0.0.1:4000) in dev and when accessed
+    // Use same-origin Next.js proxy (/api/v1 -> 127.0.0.1:3002 Rust Axum) in dev and when accessed
     // from a phone via HTTPS tunnel or LAN IP (avoids CORS preflight and cross-port blocks).
     if (isLocalEnv && (process.env.NODE_ENV !== "production" || (h !== "localhost" && h !== "127.0.0.1"))) {
       return "/api/v1";
     }
   }
   if (envUrl) return envUrl;
-  return "http://localhost:4000/api/v1";
+  return "http://localhost:3002/api/v1";
 }
 
 const API_BASE_URL = resolveApiBaseUrl();

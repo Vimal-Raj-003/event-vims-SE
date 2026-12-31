@@ -199,6 +199,8 @@ pub struct ScannedCardFields {
     #[serde(default)]
     pub website_url: String,
     #[serde(default)]
+    pub linkedin_url: String,
+    #[serde(default)]
     pub verification_note: String,
 }
 

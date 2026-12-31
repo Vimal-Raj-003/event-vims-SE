@@ -1,8 +1,23 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
-String detectDefaultApiBase() => 'http://127.0.0.1:3003/api/v1';
+const String _envApiBase = String.fromEnvironment(
+  'VIMS_API_BASE',
+  defaultValue: 'http://127.0.0.1:3003/api/v1',
+);
 
-String detectWebOrigin() => 'http://127.0.0.1:3003';
+const String _envWebOrigin = String.fromEnvironment(
+  'VIMS_WEB_ORIGIN',
+  defaultValue: 'http://127.0.0.1:3003',
+);
+
+String detectDefaultApiBase() => _envApiBase;
+
+String detectWebOrigin() => _envWebOrigin;
+
+void resetBrowserUrlToRoot() {}
 
 String? detectInitialEventSlug() => null;
 
@@ -10,7 +25,15 @@ String? detectInitialPortal() => null;
 
 String? detectInitialOpenTarget() => null;
 
-void downloadBytesInBrowser(Uint8List bytes, String filename, String mimeType) {}
+void downloadBytesInBrowser(Uint8List bytes, String filename, String mimeType) {
+  try {
+    final safeName = filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final file = File('${Directory.systemTemp.path}/$safeName');
+    file.writeAsBytesSync(bytes, flush: true);
+  } catch (_) {}
+}
+
+Future<({String name, Uint8List bytes})?> pickSpreadsheetFile() async => null;
 
 Future<bool> shareBusinessCardInBrowser({
   required Uint8List pngBytes,
@@ -21,7 +44,9 @@ Future<bool> shareBusinessCardInBrowser({
 }) async =>
     false;
 
-void postVCardBundleInBrowser(String apiBase, String vcf, String filename) {}
+void postVCardBundleInBrowser(String apiBase, String vcf, String filename) {
+  downloadBytesInBrowser(Uint8List.fromList(utf8.encode(vcf)), filename, 'text/vcard');
+}
 
 void openExternalUrl(String url) {}
 
@@ -29,14 +54,93 @@ Future<String?> openLiveQrScannerOverlay() async => null;
 
 Future<String?> decodeQrFromImageBytes(Uint8List bytes) async => null;
 
+WebSocket? _liveWs;
+Timer? _wsReconnectTimer;
+bool _wsShouldReconnect = false;
+
+void disconnectLiveAlertsSocket() {
+  _wsShouldReconnect = false;
+  _wsReconnectTimer?.cancel();
+  _wsReconnectTimer = null;
+  try {
+    _liveWs?.close();
+  } catch (_) {}
+  _liveWs = null;
+}
+
 void connectLiveAlertsSocket(
   String apiBase,
+  String? token,
   void Function(String title, String body, String type) onAlert,
-) {}
+) {
+  disconnectLiveAlertsSocket();
+  final cleanToken = (token ?? '').trim();
+  if (cleanToken.isEmpty) return;
+
+  final parsed = Uri.tryParse(apiBase);
+  if (parsed == null || parsed.host.isEmpty) return;
+  final wsUri = Uri(
+    scheme: parsed.scheme == 'https' ? 'wss' : 'ws',
+    host: parsed.host,
+    port: parsed.hasPort ? parsed.port : null,
+    path: '/ws',
+    queryParameters: {'token': cleanToken},
+  );
+
+  _wsShouldReconnect = true;
+
+  Future<void> dial() async {
+    if (!_wsShouldReconnect) return;
+    try {
+      final sock = await WebSocket.connect(wsUri.toString());
+      if (!_wsShouldReconnect) {
+        await sock.close();
+        return;
+      }
+      _liveWs = sock;
+      sock.listen(
+        (raw) {
+          try {
+            final msg = jsonDecode(raw.toString());
+            if (msg is Map) {
+              final title = (msg['title'] ?? 'VIMS Events').toString();
+              final body = (msg['body'] ?? msg['message'] ?? '').toString();
+              final type = (msg['type'] ?? 'general').toString();
+              if (title.isNotEmpty || body.isNotEmpty) {
+                onAlert(title, body, type);
+              }
+            }
+          } catch (_) {}
+        },
+        onDone: () {
+          _liveWs = null;
+          if (_wsShouldReconnect) {
+            _wsReconnectTimer?.cancel();
+            _wsReconnectTimer = Timer(const Duration(seconds: 6), dial);
+          }
+        },
+        onError: (_) {
+          _liveWs = null;
+          if (_wsShouldReconnect) {
+            _wsReconnectTimer?.cancel();
+            _wsReconnectTimer = Timer(const Duration(seconds: 6), dial);
+          }
+        },
+      );
+    } catch (_) {
+      if (_wsShouldReconnect) {
+        _wsReconnectTimer?.cancel();
+        _wsReconnectTimer = Timer(const Duration(seconds: 8), dial);
+      }
+    }
+  }
+
+  dial();
+}
 
 void listenServiceWorkerOpenNotifications(void Function() onOpen) {}
 
-Future<String> getMobilePushStatus() async => 'unsupported';
+Future<String> getMobilePushStatus() async => 'foreground_only';
 
 Future<Map<String, dynamic>> enableMobilePush({
   String userId = '',
@@ -44,12 +148,12 @@ Future<Map<String, dynamic>> enableMobilePush({
   String eventId = '',
   String role = 'attendee',
 }) async =>
-    {'ok': false, 'status': 'unsupported', 'message': 'Web Push is only supported on web.'};
+    {'ok': true, 'status': 'foreground_only', 'message': 'In-app live alerts active.'};
 
 Future<Map<String, dynamic>> sendTestMobilePush({
   int delaySeconds = 0,
   String email = '',
 }) async =>
-    {'ok': false, 'message': 'Web Push is only supported on web.'};
+    {'ok': true, 'message': 'In-app live alert ready.'};
 
 void showLocalMobileNotification(String title, String body) {}

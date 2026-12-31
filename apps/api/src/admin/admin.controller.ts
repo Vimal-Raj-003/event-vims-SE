@@ -69,6 +69,26 @@ class UpdateAttendeePauseDto {
   @IsBoolean() isPaused: boolean;
 }
 
+class UpdateAdminAttendeeDto {
+  @IsOptional() @IsString() @MaxLength(80) firstName?: string;
+  @IsOptional() @IsString() @MaxLength(80) lastName?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @IsString() @MaxLength(120) company?: string;
+  @IsOptional() @IsString() @MaxLength(120) designation?: string;
+  @IsOptional() @IsString() @MaxLength(80) industry?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsEnum(AttendeeRole) role?: AttendeeRole;
+  @IsOptional() @IsBoolean() isPaused?: boolean;
+}
+
+class UpdateAdminOrganiserDto {
+  @IsOptional() @IsString() @MaxLength(120) name?: string;
+  @IsOptional() @IsString() @MaxLength(160) organisation?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() @MaxLength(30) mobile?: string;
+}
+
 class UpdatePlatformSettingsDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) platformName?: string;
   @IsOptional() @IsEmail() supportEmail?: string;
@@ -161,6 +181,37 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.adminService.reactivateOrganiser(
+      organiserId,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('organisers/:organiserId')
+  async updateOrganiser(
+    @Param('organiserId') organiserId: string,
+    @Body() dto: UpdateAdminOrganiserDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateOrganiser(
+      organiserId,
+      dto,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Delete('organisers/:organiserId')
+  @HttpCode(HttpStatus.OK)
+  async deleteOrganiser(
+    @Param('organiserId') organiserId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteOrganiser(
       organiserId,
       user.sub,
       req.ip ?? req.socket.remoteAddress ?? 'unknown',
@@ -351,6 +402,37 @@ export class AdminController {
     return this.adminService.updateAttendeePause(
       attendeeId,
       dto.isPaused,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Patch('attendees/:attendeeId')
+  async updateAttendee(
+    @Param('attendeeId') attendeeId: string,
+    @Body() dto: UpdateAdminAttendeeDto,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAttendee(
+      attendeeId,
+      dto,
+      user.sub,
+      req.ip ?? req.socket.remoteAddress ?? 'unknown',
+      req.headers['user-agent'] ?? 'unknown',
+    );
+  }
+
+  @Delete('attendees/:attendeeId')
+  @HttpCode(HttpStatus.OK)
+  async deleteAttendee(
+    @Param('attendeeId') attendeeId: string,
+    @CurrentUser() user: CurrentUserData,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteAttendee(
+      attendeeId,
       user.sub,
       req.ip ?? req.socket.remoteAddress ?? 'unknown',
       req.headers['user-agent'] ?? 'unknown',

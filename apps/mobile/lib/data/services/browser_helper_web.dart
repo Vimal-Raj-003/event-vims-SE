@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
@@ -14,6 +15,12 @@ String detectDefaultApiBase() {
 }
 
 String detectWebOrigin() => web.window.location.origin;
+
+void resetBrowserUrlToRoot() {
+  try {
+    web.window.history.replaceState(null, '', '/');
+  } catch (_) {}
+}
 
 String? detectInitialEventSlug() {
   final uri = Uri.tryParse(web.window.location.href);
@@ -29,6 +36,7 @@ String? detectInitialPortal() {
   final uri = Uri.tryParse(web.window.location.href);
   if (uri == null) return null;
   final p = (uri.queryParameters['portal'] ?? '').trim().toLowerCase();
+  if (p == 'logins' || uri.path.trim().toLowerCase() == '/logins') return 'logins';
   if (p == 'organiser' || p == 'organizer') return 'organiser';
   if (p == 'super_admin' || p == 'admin' || p == 'super-admin') return 'super_admin';
   if (p == 'attendee') return 'attendee';
@@ -61,8 +69,53 @@ void downloadBytesInBrowser(Uint8List bytes, String filename, String mimeType) {
   web.URL.revokeObjectURL(url);
 }
 
-/// Triggers the native OS mobile Share Sheet (WhatsApp, AirDrop, Mail, Messages, etc.)
-/// Includes the rendered PNG Business Card when the browser supports file sharing.
+Future<({String name, Uint8List bytes})?> pickSpreadsheetFile() async {
+  final completer = Completer<({String name, Uint8List bytes})?>();
+  final input = web.HTMLInputElement()
+    ..type = 'file'
+    ..accept = '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
+  input.style.display = 'none';
+  web.document.body?.append(input);
+
+  void finish(({String name, Uint8List bytes})? val) {
+    input.remove();
+    if (!completer.isCompleted) completer.complete(val);
+  }
+
+  input.onchange = ((web.Event _) {
+    final files = input.files;
+    if (files == null || files.length == 0) {
+      finish(null);
+      return;
+    }
+    final file = files.item(0);
+    if (file == null) {
+      finish(null);
+      return;
+    }
+    final reader = web.FileReader();
+    reader.onload = ((web.Event _) {
+      try {
+        final buf = reader.result as JSArrayBuffer?;
+        if (buf == null) {
+          finish(null);
+          return;
+        }
+        finish((name: file.name, bytes: buf.toDart.asUint8List()));
+      } catch (_) {
+        finish(null);
+      }
+    }).toJS;
+    reader.onerror = ((web.Event _) => finish(null)).toJS;
+    reader.readAsArrayBuffer(file);
+  }).toJS;
+
+  input.click();
+  return completer.future;
+}
+
+/// Triggers the native OS mobile Share Sheet ONCE (WhatsApp, AirDrop, Mail, Messages, etc.).
+/// Never opens a second share sheet or fallback popup if the user completes or cancels native share.
 Future<bool> shareBusinessCardInBrowser({
   required Uint8List pngBytes,
   required String filename,
@@ -70,37 +123,48 @@ Future<bool> shareBusinessCardInBrowser({
   required String text,
   required String url,
 }) async {
+  final nav = web.window.navigator as JSObject;
+  if (!nav.hasProperty('share'.toJS).toDart) return false;
+
+  bool isUserAbort(Object err) {
+    final s = err.toString().toLowerCase();
+    return s.contains('aborterror') ||
+        s.contains('abort') ||
+        s.contains('cancel') ||
+        s.contains('dismiss');
+  }
+
+  // 1. Check if browser supports sharing the PNG file via native OS share sheet
+  bool triedFileShare = false;
   try {
-    final nav = web.window.navigator as JSObject;
-    if (!nav.hasProperty('share'.toJS).toDart) return false;
-
-    // 1. Try sharing PNG image file + text via native OS share sheet
-    try {
-      final file = web.File(
-        <JSAny>[pngBytes.toJS].toJS,
-        filename,
-        web.FilePropertyBag(type: 'image/png'),
-      );
-      final filesArray = <JSAny>[file].toJS;
-      final canShare = nav.hasProperty('canShare'.toJS).toDart &&
-          (nav.callMethod<JSBoolean>(
-            'canShare'.toJS,
-            <String, Object>{'files': filesArray}.jsify()!,
-          )).toDart;
-      if (canShare) {
-        final shareData = <String, Object>{
-          'title': title,
-          'text': text,
-          'files': filesArray,
-        }.jsify()!;
-        await nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData).toDart;
-        return true;
-      }
-    } catch (_) {
-      // Fall through to text + url share
+    final file = web.File(
+      <JSAny>[pngBytes.toJS].toJS,
+      filename,
+      web.FilePropertyBag(type: 'image/png'),
+    );
+    final filesArray = <JSAny>[file].toJS;
+    final canShare = nav.hasProperty('canShare'.toJS).toDart &&
+        (nav.callMethod<JSBoolean>(
+          'canShare'.toJS,
+          <String, Object>{'files': filesArray}.jsify()!,
+        )).toDart;
+    if (canShare) {
+      triedFileShare = true;
+      final shareData = <String, Object>{
+        'title': title,
+        'text': text,
+        'files': filesArray,
+      }.jsify()!;
+      await nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData).toDart;
+      return true;
     }
+  } catch (err) {
+    // If user dismissed/cancelled the native share sheet, stop immediately — never pop up twice!
+    if (isUserAbort(err) || triedFileShare) return true;
+  }
 
-    // 2. Fallback to native text + link share sheet
+  // 2. Only when file sharing is unsupported, trigger native text + link share ONCE
+  try {
     final shareData = <String, Object>{
       'title': title,
       'text': text,
@@ -108,7 +172,9 @@ Future<bool> shareBusinessCardInBrowser({
     }.jsify()!;
     await nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData).toDart;
     return true;
-  } catch (_) {
+  } catch (err) {
+    // User cancelled native share -> still return true so custom bottom sheet does NOT pop up!
+    if (isUserAbort(err)) return true;
     return false;
   }
 }
@@ -137,7 +203,36 @@ void postVCardBundleInBrowser(String apiBase, String vcf, String filename) {
   form.remove();
 }
 
+String? _decodeCanvasWithJsQr(web.HTMLCanvasElement canvas) {
+  try {
+    if (!web.window.hasProperty('jsQR'.toJS).toDart) return null;
+    final w = canvas.width;
+    final h = canvas.height;
+    if (w <= 0 || h <= 0) return null;
+    final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+    if (ctx == null) return null;
+    final imgData = ctx.getImageData(0, 0, w, h);
+    final jsQrFn = web.window.getProperty('jsQR'.toJS) as JSFunction;
+    final opts = <String, Object>{'inversionAttempts': 'attemptBoth'}.jsify()!;
+    final result = jsQrFn.callAsFunction(
+      null,
+      imgData.data,
+      w.toJS,
+      h.toJS,
+      opts,
+    );
+    if (result == null || result.isUndefinedOrNull) return null;
+    final obj = result as JSObject;
+    final raw = obj.getProperty('data'.toJS)?.dartify()?.toString() ?? '';
+    return raw.trim().isEmpty ? null : raw.trim();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Opens a clean native camera QR scanner overlay right over the Flutter canvas
+/// Uses pure-JS jsQR (works on iPhone Safari, Android Chrome, Windows Chrome/Edge, Firefox)
+/// plus native BarcodeDetector when available.
 Future<String?> openLiveQrScannerOverlay() async {
   final completer = Completer<String?>();
   web.MediaStream? stream;
@@ -190,10 +285,12 @@ Future<String?> openLiveQrScannerOverlay() async {
     ..muted = true
     ..playsInline = true
     ..style.width = '100%'
-    ..style.maxHeight = '300px'
+    ..style.maxHeight = '320px'
     ..style.borderRadius = '16px'
     ..style.background = '#000'
     ..style.objectFit = 'cover';
+  video.setAttribute('playsinline', 'true');
+  video.setAttribute('webkit-playsinline', 'true');
 
   final status = web.HTMLDivElement()
     ..textContent = 'Point your camera at a VIMS Event QR code…'
@@ -201,6 +298,8 @@ Future<String?> openLiveQrScannerOverlay() async {
     ..style.fontSize = '12px'
     ..style.marginTop = '10px'
     ..style.textAlign = 'center';
+
+  final canvas = web.HTMLCanvasElement();
 
   void finish(String? result) {
     scanTimer?.cancel();
@@ -226,79 +325,237 @@ Future<String?> openLiveQrScannerOverlay() async {
   try {
     final md = web.window.navigator.mediaDevices;
     final constraints = <String, Object>{
-      'video': <String, Object>{'facingMode': 'environment'},
+      'video': <String, Object>{
+        'facingMode': <String, Object>{'ideal': 'environment'},
+        'width': <String, Object>{'ideal': 1280},
+        'height': <String, Object>{'ideal': 720},
+      },
+      'audio': false,
     }.jsify()! as web.MediaStreamConstraints;
     stream = await md.getUserMedia(constraints).toDart;
     video.srcObject = stream;
     await video.play().toDart;
 
+    final hasJsQr = web.window.hasProperty('jsQR'.toJS).toDart;
     final hasDetector = web.window.hasProperty('BarcodeDetector'.toJS).toDart;
-    if (!hasDetector) {
-      status.textContent =
-          'Camera is open — auto QR detection is not supported in this browser; use Upload QR Photo or Enter Event Code.';
+    JSObject? detector;
+    if (hasDetector) {
+      try {
+        final ctor = web.window.getProperty('BarcodeDetector'.toJS) as JSFunction;
+        detector = ctor.callAsConstructor<JSObject>(
+          <String, Object>{'formats': ['qr_code']}.jsify()!,
+        );
+      } catch (_) {}
+    }
+
+    if (!hasJsQr && detector == null) {
+      status.textContent = 'QR decoder unavailable in this browser — use Enter Event Code.';
     } else {
-      final ctor = web.window.getProperty('BarcodeDetector'.toJS) as JSFunction;
-      final detector = ctor.callAsConstructor<JSObject>(
-        <String, Object>{'formats': ['qr_code']}.jsify()!,
-      );
-      scanTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
+      bool busyFrame = false;
+      scanTimer = Timer.periodic(const Duration(milliseconds: 260), (_) async {
+        if (busyFrame || completer.isCompleted) return;
+        final vw = video.videoWidth;
+        final vh = video.videoHeight;
+        if (vw <= 0 || vh <= 0) return;
+        busyFrame = true;
         try {
-          final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, video);
-          final list = (await prom.toDart).toDart;
-          if (list.isNotEmpty) {
-            final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
-            if (raw.trim().isNotEmpty) finish(raw.trim());
+          // 1. Primary: jsQR on downscaled frame (works on iOS Safari, Chrome, Edge, Firefox)
+          if (hasJsQr) {
+            final scale = math.min(1.0, 640.0 / math.max(vw, vh));
+            final cw = math.max(1, (vw * scale).round());
+            final ch = math.max(1, (vh * scale).round());
+            canvas.width = cw;
+            canvas.height = ch;
+            final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+            if (ctx != null) {
+              (ctx as JSObject).callMethodVarArgs<JSAny?>(
+                'drawImage'.toJS,
+                <JSAny?>[video, 0.toJS, 0.toJS, cw.toJS, ch.toJS],
+              );
+              final decoded = _decodeCanvasWithJsQr(canvas);
+              if (decoded != null && decoded.isNotEmpty) {
+                finish(decoded);
+                return;
+              }
+            }
           }
-        } catch (_) {}
+          // 2. Fallback: native BarcodeDetector if available
+          if (detector != null) {
+            final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, video);
+            final list = (await prom.toDart).toDart;
+            if (list.isNotEmpty) {
+              final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
+              if (raw.trim().isNotEmpty) {
+                finish(raw.trim());
+                return;
+              }
+            }
+          }
+        } catch (_) {
+        } finally {
+          busyFrame = false;
+        }
       });
     }
   } catch (_) {
     status.textContent =
-        'Camera access requires HTTPS or permission — close and use Upload QR Photo or Enter Event Code.';
+        'Camera access requires HTTPS & camera permission — close and use Upload QR Photo or Enter Event Code.';
   }
 
   return completer.future;
 }
 
-/// Decodes a QR code from an uploaded image using browser BarcodeDetector
+/// Decodes a QR code from an uploaded image (works on iPhone Safari, Android Chrome, Desktop)
+/// Uses HTMLImageElement + multi-scale jsQR decoding (handles 12MP iPhone photos & screenshots)
+/// plus BarcodeDetector fallback.
 Future<String?> decodeQrFromImageBytes(Uint8List bytes) async {
+  String? url;
   try {
-    final hasDetector = web.window.hasProperty('BarcodeDetector'.toJS).toDart;
-    if (!hasDetector) return null;
     final blob = web.Blob(<JSAny>[bytes.toJS].toJS);
-    final bmp = await web.window.createImageBitmap(blob).toDart;
-    final ctor = web.window.getProperty('BarcodeDetector'.toJS) as JSFunction;
-    final detector = ctor.callAsConstructor<JSObject>(
-      <String, Object>{'formats': ['qr_code']}.jsify()!,
+    url = web.URL.createObjectURL(blob);
+
+    // Load image via HTMLImageElement (100% compatible with iOS Safari)
+    final img = web.HTMLImageElement();
+    final loadCompleter = Completer<bool>();
+    img.onload = ((web.Event _) {
+      if (!loadCompleter.isCompleted) loadCompleter.complete(true);
+    }).toJS;
+    img.onerror = ((web.Event _) {
+      if (!loadCompleter.isCompleted) loadCompleter.complete(false);
+    }).toJS;
+    img.src = url;
+    final loaded = await loadCompleter.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => false,
     );
-    final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, bmp);
-    final list = (await prom.toDart).toDart;
-    if (list.isEmpty) return null;
-    final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
-    return raw.trim().isEmpty ? null : raw.trim();
+
+    if (loaded && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      final nw = img.naturalWidth;
+      final nh = img.naturalHeight;
+      final canvas = web.HTMLCanvasElement();
+      final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+
+      if (ctx != null && web.window.hasProperty('jsQR'.toJS).toDart) {
+        // Try multiple scales (1000px handles huge 12MP camera photos, 600px handles noisy photos, original handles tiny screenshots)
+        final maxSide = math.max(nw, nh);
+        final targets = <int>[
+          if (maxSide > 1000) 1000,
+          if (maxSide > 600) 600,
+          math.min(maxSide, 1600),
+        ];
+        for (final target in targets) {
+          final scale = math.min(1.0, target / maxSide);
+          final cw = math.max(1, (nw * scale).round());
+          final ch = math.max(1, (nh * scale).round());
+          canvas.width = cw;
+          canvas.height = ch;
+          ctx.fillStyle = '#FFFFFF'.toJS;
+          ctx.fillRect(0, 0, cw, ch);
+          (ctx as JSObject).callMethodVarArgs<JSAny?>(
+            'drawImage'.toJS,
+            <JSAny?>[img, 0.toJS, 0.toJS, cw.toJS, ch.toJS],
+          );
+          final decoded = _decodeCanvasWithJsQr(canvas);
+          if (decoded != null && decoded.isNotEmpty) return decoded;
+        }
+        // Also try a centered 65% crop for photos where QR is in the middle of a poster/screen
+        final cropW = math.max(1, (nw * 0.65).round());
+        final cropH = math.max(1, (nh * 0.65).round());
+        final sx = ((nw - cropW) / 2).round();
+        final sy = ((nh - cropH) / 2).round();
+        final scale = math.min(1.0, 900.0 / math.max(cropW, cropH));
+        final cw = math.max(1, (cropW * scale).round());
+        final ch = math.max(1, (cropH * scale).round());
+        canvas.width = cw;
+        canvas.height = ch;
+        ctx.fillStyle = '#FFFFFF'.toJS;
+        ctx.fillRect(0, 0, cw, ch);
+        (ctx as JSObject).callMethodVarArgs<JSAny?>(
+          'drawImage'.toJS,
+          <JSAny?>[
+            img,
+            sx.toJS,
+            sy.toJS,
+            cropW.toJS,
+            cropH.toJS,
+            0.toJS,
+            0.toJS,
+            cw.toJS,
+            ch.toJS,
+          ],
+        );
+        final croppedDecoded = _decodeCanvasWithJsQr(canvas);
+        if (croppedDecoded != null && croppedDecoded.isNotEmpty) return croppedDecoded;
+      }
+
+      // Bonus fallback: native BarcodeDetector if browser provides it
+      if (web.window.hasProperty('BarcodeDetector'.toJS).toDart) {
+        try {
+          final ctor = web.window.getProperty('BarcodeDetector'.toJS) as JSFunction;
+          final detector = ctor.callAsConstructor<JSObject>(
+            <String, Object>{'formats': ['qr_code']}.jsify()!,
+          );
+          final prom = detector.callMethod<JSPromise<JSArray<JSObject>>>('detect'.toJS, img);
+          final list = (await prom.toDart).toDart;
+          if (list.isNotEmpty) {
+            final raw = list.first.getProperty('rawValue'.toJS)?.dartify()?.toString() ?? '';
+            if (raw.trim().isNotEmpty) return raw.trim();
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
   } catch (_) {
     return null;
+  } finally {
+    if (url != null) {
+      try {
+        web.URL.revokeObjectURL(url);
+      } catch (_) {}
+    }
   }
 }
 
 web.WebSocket? _activeAlertWs;
 Timer? _wsReconnectTimer;
+bool _wsShouldReconnect = false;
 
-void connectLiveAlertsSocket(
-  String apiBase,
-  void Function(String title, String body, String type) onAlert,
-) {
+void disconnectLiveAlertsSocket() {
+  _wsShouldReconnect = false;
   _wsReconnectTimer?.cancel();
+  _wsReconnectTimer = null;
   try {
     _activeAlertWs?.close();
   } catch (_) {}
+  _activeAlertWs = null;
+}
+
+void connectLiveAlertsSocket(
+  String apiBase,
+  String? token,
+  void Function(String title, String body, String type) onAlert,
+) {
+  disconnectLiveAlertsSocket();
+  final cleanToken = (token ?? '').trim();
+  if (cleanToken.isEmpty) {
+    // Never attempt unauthenticated WebSocket connections
+    return;
+  }
+  _wsShouldReconnect = true;
 
   void openSocket() {
+    if (!_wsShouldReconnect) return;
     try {
       final uri = Uri.parse(apiBase);
       final wsProto = uri.scheme == 'https' ? 'wss' : 'ws';
-      final wsUrl = '$wsProto://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}/ws';
-      final ws = web.WebSocket(wsUrl);
+      final wsUri = Uri(
+        scheme: wsProto,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+        path: '/ws',
+        queryParameters: {'token': cleanToken},
+      );
+      final ws = web.WebSocket(wsUri.toString());
       _activeAlertWs = ws;
 
       ws.onmessage = ((web.MessageEvent ev) {
@@ -306,28 +563,40 @@ void connectLiveAlertsSocket(
           final raw = ev.data.dartify()?.toString() ?? '';
           final parsed = jsonDecode(raw);
           if (parsed is Map) {
-            final type = (parsed['type'] ?? '').toString();
+            final type = (parsed['type'] ?? parsed['event'] ?? '').toString();
+            final payload = parsed['payload'] is Map
+                ? Map<String, dynamic>.from(parsed['payload'] as Map)
+                : Map<String, dynamic>.from(parsed);
             if (type == 'announcement') {
-              final t = (parsed['title'] ?? 'Live Event Update').toString();
-              final b = (parsed['body'] ?? '').toString();
+              final t = (payload['title'] ?? parsed['title'] ?? 'Event Update').toString();
+              final b = (payload['body'] ?? parsed['body'] ?? '').toString();
               onAlert(t, b, 'announcement');
-              if (web.document.visibilityState == 'hidden') {
-                showLocalMobileNotification(t, b);
-              }
-            } else if (type == 'chat_message') {
-              final b = (parsed['body'] ?? 'New message').toString();
+              showLocalMobileNotification(t, b);
+            } else if (type == 'chat_message' || type == 'chat:message') {
+              final b = (payload['body'] ?? parsed['body'] ?? 'New message').toString();
               onAlert('New Message', b, 'chat_message');
-              if (web.document.visibilityState == 'hidden') {
-                showLocalMobileNotification('New Message · VIMS Events', b);
+              showLocalMobileNotification('New Message', b);
+            } else if (type == 'connection:request') {
+              onAlert('Connection Request', 'Someone sent you a request.', 'connection');
+              showLocalMobileNotification('Connection Request', 'Someone sent you a request.');
+            } else if (type == 'connection:updated') {
+              final st = (payload['status'] ?? '').toString();
+              if (st == 'ACCEPTED') {
+                onAlert('Connected', 'Your connection request was accepted.', 'connection');
+                showLocalMobileNotification('Connected', 'Your connection request was accepted.');
               }
             }
           }
         } catch (_) {}
       }).toJS;
 
-      ws.onclose = ((web.CloseEvent _) {
+      ws.onclose = ((web.CloseEvent ev) {
+        // Do not aggressively loop if rejected with policy/auth error or disconnected
+        if (!_wsShouldReconnect || ev.code == 1008 || ev.code == 4001 || ev.code == 4003) {
+          return;
+        }
         _wsReconnectTimer?.cancel();
-        _wsReconnectTimer = Timer(const Duration(seconds: 4), openSocket);
+        _wsReconnectTimer = Timer(const Duration(seconds: 5), openSocket);
       }).toJS;
 
       ws.onerror = ((web.Event _) {
@@ -336,8 +605,9 @@ void connectLiveAlertsSocket(
         } catch (_) {}
       }).toJS;
     } catch (_) {
+      if (!_wsShouldReconnect) return;
       _wsReconnectTimer?.cancel();
-      _wsReconnectTimer = Timer(const Duration(seconds: 5), openSocket);
+      _wsReconnectTimer = Timer(const Duration(seconds: 6), openSocket);
     }
   }
 

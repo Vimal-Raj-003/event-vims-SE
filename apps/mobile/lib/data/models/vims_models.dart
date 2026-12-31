@@ -49,6 +49,9 @@ class AttendeeProfile {
   final String eventSlug;
   final String eventVenue;
   final bool profileCompleted;
+  final bool isPaused;
+  final String websiteUrl;
+  final String linkedinUrl;
 
   const AttendeeProfile({
     required this.id,
@@ -65,6 +68,9 @@ class AttendeeProfile {
     required this.eventSlug,
     required this.eventVenue,
     required this.profileCompleted,
+    this.isPaused = false,
+    this.websiteUrl = '',
+    this.linkedinUrl = '',
   });
 
   String get fullName => '$firstName $lastName'.trim();
@@ -98,6 +104,9 @@ class AttendeeProfile {
       eventSlug: (ev['slug'] ?? 'techsummit-2026-demo').toString(),
       eventVenue: (ev['venue'] ?? '').toString(),
       profileCompleted: j['profileCompleted'] == true,
+      isPaused: j['isPaused'] == true,
+      websiteUrl: (j['websiteUrl'] ?? '').toString(),
+      linkedinUrl: (j['linkedinUrl'] ?? '').toString(),
     );
   }
 }
@@ -158,6 +167,11 @@ class ConnectionSummary {
   final String company;
   final String phone;
   final String email;
+  final String city;
+  final String industry;
+  final String address;
+  final String websiteUrl;
+  final String linkedinUrl;
   final String eventName;
   final String status;
   final bool isIncoming;
@@ -171,6 +185,11 @@ class ConnectionSummary {
     required this.company,
     required this.phone,
     required this.email,
+    this.city = '',
+    this.industry = '',
+    this.address = '',
+    this.websiteUrl = '',
+    this.linkedinUrl = '',
     required this.eventName,
     required this.status,
     required this.isIncoming,
@@ -191,10 +210,69 @@ class ConnectionSummary {
         company: (j['company'] ?? '').toString(),
         phone: (j['phone'] ?? '').toString(),
         email: (j['email'] ?? '').toString(),
+        city: (j['city'] ?? '').toString(),
+        industry: (j['industry'] ?? '').toString(),
+        address: (j['address'] ?? '').toString(),
+        websiteUrl: (j['websiteUrl'] ?? '').toString(),
+        linkedinUrl: (j['linkedinUrl'] ?? '').toString(),
         eventName: (j['eventName'] ?? '').toString(),
         status: (j['status'] ?? 'ACCEPTED').toString(),
         isIncoming: j['isIncoming'] == true,
         isLiveEvent: j['isLiveEvent'] != false,
+      );
+}
+
+class PublicEventSummary {
+  final String id;
+  final String slug;
+  final String name;
+  final String description;
+  final String startAt;
+  final String endAt;
+  final String venue;
+  final String status;
+  final String organiserName;
+  final String organisation;
+  final int attendeeCount;
+  final int? capacity;
+  final int? spotsRemaining;
+  final bool isFull;
+  final String? registrationUrl;
+
+  const PublicEventSummary({
+    required this.id,
+    required this.slug,
+    required this.name,
+    required this.description,
+    required this.startAt,
+    required this.endAt,
+    required this.venue,
+    required this.status,
+    required this.organiserName,
+    required this.organisation,
+    required this.attendeeCount,
+    this.capacity,
+    this.spotsRemaining,
+    required this.isFull,
+    this.registrationUrl,
+  });
+
+  factory PublicEventSummary.fromJson(Map<String, dynamic> j) => PublicEventSummary(
+        id: (j['id'] ?? '').toString(),
+        slug: (j['slug'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        description: (j['description'] ?? '').toString(),
+        startAt: (j['startAt'] ?? '').toString(),
+        endAt: (j['endAt'] ?? '').toString(),
+        venue: (j['venue'] ?? '').toString(),
+        status: (j['status'] ?? 'PUBLISHED').toString(),
+        organiserName: (j['organiserName'] ?? '').toString(),
+        organisation: (j['organisation'] ?? '').toString(),
+        attendeeCount: (j['attendeeCount'] as num?)?.toInt() ?? 0,
+        capacity: (j['capacity'] as num?)?.toInt(),
+        spotsRemaining: (j['spotsRemaining'] as num?)?.toInt(),
+        isFull: j['isFull'] == true,
+        registrationUrl: j['registrationUrl']?.toString(),
       );
 }
 
@@ -297,18 +375,24 @@ class ScannedCardDraft {
   String? dbId;
   String name;
   String company;
+  String designation;
   String phone;
   String email;
   String address;
+  String websiteUrl;
+  String linkedinUrl;
   String? previewBase64;
 
   ScannedCardDraft({
     this.dbId,
     this.name = '',
     this.company = '',
+    this.designation = '',
     this.phone = '',
     this.email = '',
     this.address = '',
+    this.websiteUrl = '',
+    this.linkedinUrl = '',
     this.previewBase64,
   });
 

@@ -24,9 +24,8 @@ interface PendingNotifItem {
 interface NavItem {
   href: string;
   label: string;
-  desc?: string;
   match: (pathname: string, statusQuery: string | null) => boolean;
-  badgeKey?: "pending" | "orgApps";
+  badgeKey?: "requests";
   icon: ReactNode;
 }
 
@@ -55,21 +54,17 @@ const CONNECTED_PORTALS = [
 ];
 
 const MORE_MENU_ITEMS = [
-  { href: "/admin/users", label: "User Management", desc: "Search users, roles, block & unblock accounts" },
-  { href: "/admin/organiser-applications", label: "Organiser Applications", desc: "Approve or reject organiser requests" },
-  { href: "/admin/admins", label: "Admin Management", desc: "Authorised admins & VIMS-ADM IDs" },
+  { href: "/admin/settings", label: "Platform Settings", desc: "Configuration, feature flags & system controls" },
+  { href: "/admin/audit-log", label: "Audit Log", desc: "Full platform approval, edit & deletion history" },
   { href: "/admin/events/new", label: "Create Event", desc: "Publish a new event directly with live QR" },
-  { href: "/admin/attendees", label: "Attendees Directory", desc: "Search, filter, roles & global directory" },
-  { href: "/admin/deletion-requests", label: "Deletion Requests", desc: "DPDP right-to-erasure queue" },
-  { href: "/admin/support-tickets", label: "Request Handle", desc: "Organiser & event support tickets" },
-  { href: "/admin/audit-log", label: "Audit Log", desc: "Platform action & approval history" },
-  { href: "/admin/settings", label: "Platform Settings", desc: "Configuration, flags & Excel exports" },
+  { href: "/admin/requests", label: "Request Handling", desc: "Event approvals, organiser apps, deletions & tickets" },
+  { href: "/admin/data", label: "Data Management", desc: "Update or delete attendees, organisers, users & admins" },
 ];
 
-const SIDEBAR_CORE: NavItem[] = [
+const SIDEBAR_MAIN: NavItem[] = [
   {
     href: "/admin/overview",
-    label: "Overview",
+    label: "Dashboard",
     match: (p) => p === "/admin/overview",
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -78,10 +73,15 @@ const SIDEBAR_CORE: NavItem[] = [
     ),
   },
   {
-    href: "/admin/events?status=PENDING_APPROVAL",
-    label: "Approval Queue",
-    badgeKey: "pending",
-    match: (p, q) => p === "/admin/events" && q === "PENDING_APPROVAL",
+    href: "/admin/requests",
+    label: "Requests",
+    badgeKey: "requests",
+    match: (p, q) =>
+      p.startsWith("/admin/requests") ||
+      p.startsWith("/admin/organiser-applications") ||
+      p.startsWith("/admin/deletion-requests") ||
+      p.startsWith("/admin/support-tickets") ||
+      (p === "/admin/events" && q === "PENDING_APPROVAL"),
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -90,8 +90,8 @@ const SIDEBAR_CORE: NavItem[] = [
   },
   {
     href: "/admin/events",
-    label: "All Events",
-    match: (p, q) => p.startsWith("/admin/events") && p !== "/admin/events/new" && q !== "PENDING_APPROVAL",
+    label: "Events",
+    match: (p, q) => p.startsWith("/admin/events") && q !== "PENDING_APPROVAL",
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
@@ -99,59 +99,8 @@ const SIDEBAR_CORE: NavItem[] = [
     ),
   },
   {
-    href: "/admin/events/new",
-    label: "Create Event",
-    match: (p) => p === "/admin/events/new",
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/users",
-    label: "Users",
-    match: (p) => p.startsWith("/admin/users"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M17.982 18.725A7.488 7.488 0 0012 15.75a7.488 7.488 0 00-5.982 2.975m11.963 0a9 9 0 10-11.963 0m11.963 0A8.966 8.966 0 0112 21a8.966 8.966 0 01-5.982-2.275M15 9.75a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/organiser-applications",
-    label: "Organiser Requests",
-    badgeKey: "orgApps",
-    match: (p) => p.startsWith("/admin/organiser-applications"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/organisers",
-    label: "Organisers",
-    match: (p) => p.startsWith("/admin/organisers") && !p.startsWith("/admin/organiser-applications"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/attendees",
-    label: "Attendees",
-    match: (p) => p.startsWith("/admin/attendees"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
-      </svg>
-    ),
-  },
-  {
     href: "/admin/exports",
-    label: "Data Exports",
+    label: "Export",
     match: (p) => p.startsWith("/admin/exports"),
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -159,36 +108,32 @@ const SIDEBAR_CORE: NavItem[] = [
       </svg>
     ),
   },
+  {
+    href: "/admin/data",
+    label: "Data",
+    match: (p) =>
+      p.startsWith("/admin/data") ||
+      p.startsWith("/admin/attendees") ||
+      p.startsWith("/admin/organisers") ||
+      p.startsWith("/admin/users") ||
+      p.startsWith("/admin/admins"),
+    icon: (
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+      </svg>
+    ),
+  },
 ];
 
-const SIDEBAR_GOVERNANCE: NavItem[] = [
+const SIDEBAR_SYSTEM: NavItem[] = [
   {
-    href: "/admin/admins",
-    label: "Admin Management",
-    match: (p) => p.startsWith("/admin/admins"),
+    href: "/admin/settings",
+    label: "Settings",
+    match: (p) => p.startsWith("/admin/settings"),
     icon: (
       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/support-tickets",
-    label: "Request Handle",
-    match: (p) => p.startsWith("/admin/support-tickets"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a3 3 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z" />
-      </svg>
-    ),
-  },
-  {
-    href: "/admin/deletion-requests",
-    label: "Deletion Queue",
-    match: (p) => p.startsWith("/admin/deletion-requests"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
       </svg>
     ),
   },
@@ -202,37 +147,27 @@ const SIDEBAR_GOVERNANCE: NavItem[] = [
       </svg>
     ),
   },
-  {
-    href: "/admin/settings",
-    label: "Platform Settings",
-    match: (p) => p.startsWith("/admin/settings"),
-    icon: (
-      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    ),
-  },
 ];
 
 function getPageTitle(pathname: string, statusQuery: string | null): string {
-  if (pathname === "/admin/overview") return "Platform Governance";
+  if (pathname === "/admin/overview") return "Dashboard";
+  if (pathname.startsWith("/admin/requests")) return "Request Handling";
+  if (pathname.startsWith("/admin/data")) return "Data Management";
   if (pathname.startsWith("/admin/users")) return "User Management";
-  if (pathname.startsWith("/admin/organiser-applications")) return "Organiser Applications";
+  if (pathname.startsWith("/admin/organiser-applications")) return "Organiser Requests";
   if (pathname.startsWith("/admin/admins")) return "Admin Management";
   if (pathname === "/admin/events/new") return "Create Event";
-  if (pathname === "/admin/events" && statusQuery === "PENDING_APPROVAL") return "Approval Queue";
+  if (pathname === "/admin/events" && statusQuery === "PENDING_APPROVAL") return "Approval Requests";
   if (pathname.startsWith("/admin/events/")) return "Event Details";
   if (pathname.startsWith("/admin/events")) return "All Events";
-  if (pathname.startsWith("/admin/organisers/")) return "Organiser Profile";
   if (pathname.startsWith("/admin/organisers")) return "Organisers";
-  if (pathname.startsWith("/admin/attendees")) return "Attendees Directory";
-  if (pathname.startsWith("/admin/exports")) return "Data Export Center";
-  if (pathname.startsWith("/admin/deletion-requests")) return "Deletion Queue";
-  if (pathname.startsWith("/admin/support-tickets")) return "Request Handle";
+  if (pathname.startsWith("/admin/attendees")) return "Attendees";
+  if (pathname.startsWith("/admin/exports")) return "Export Center";
+  if (pathname.startsWith("/admin/deletion-requests")) return "Deletion Requests";
+  if (pathname.startsWith("/admin/support-tickets")) return "Support Tickets";
   if (pathname.startsWith("/admin/audit-log")) return "Audit Log";
   if (pathname.startsWith("/admin/settings")) return "Platform Settings";
-  return "Super Admin";
+  return "VIMS Admin";
 }
 
 function SuperAdminShell({ children }: { children: React.ReactNode }) {
@@ -243,11 +178,16 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
   const logoutStore = useAuthStore((s) => s.logout);
 
   const [pendingItems, setPendingItems] = useState<PendingNotifItem[]>([]);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingEventsCount, setPendingEventsCount] = useState(0);
   const [pendingOrgApps, setPendingOrgApps] = useState(0);
+  const [pendingDeletions, setPendingDeletions] = useState(0);
+  const [openTickets, setOpenTickets] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  const totalPendingRequests =
+    pendingEventsCount + pendingOrgApps + pendingDeletions + openTickets;
 
   useEffect(() => {
     setMounted(true);
@@ -283,26 +223,31 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
     }
   }, [user, router]);
 
-  const loadPendingCount = useCallback(async () => {
+  const loadPendingCounts = useCallback(async () => {
     try {
-      const [evRes, orgAppRes] = await Promise.allSettled([
+      const [evRes, analyticsRes] = await Promise.allSettled([
         apiClient.get<{
           meta?: { totalItems?: number };
           data?: PendingNotifItem[];
         }>("/admin/events/pending?pageSize=10"),
-        apiClient.get<{ meta?: { totalItems?: number }; data?: unknown[] }>(
-          "/admin/organiser-applications?status=PENDING&pageSize=1",
-        ),
+        apiClient.get<{
+          pendingEvents?: number;
+          pendingOrganiserApplications?: number;
+          pendingDeletionRequests?: number;
+          openSupportTickets?: number;
+        }>("/admin/analytics"),
       ]);
       if (evRes.status === "fulfilled") {
         const list = evRes.value.data?.data ?? [];
         setPendingItems(list);
-        setPendingCount(evRes.value.data?.meta?.totalItems ?? list.length);
+        setPendingEventsCount(evRes.value.data?.meta?.totalItems ?? list.length);
       }
-      if (orgAppRes.status === "fulfilled") {
-        setPendingOrgApps(
-          orgAppRes.value.data?.meta?.totalItems ?? orgAppRes.value.data?.data?.length ?? 0,
-        );
+      if (analyticsRes.status === "fulfilled" && analyticsRes.value.data) {
+        const a = analyticsRes.value.data;
+        if (typeof a.pendingEvents === "number") setPendingEventsCount(a.pendingEvents);
+        setPendingOrgApps(a.pendingOrganiserApplications ?? 0);
+        setPendingDeletions(a.pendingDeletionRequests ?? 0);
+        setOpenTickets(a.openSupportTickets ?? 0);
       }
     } catch {
       // ignore if unauthenticated
@@ -310,29 +255,29 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    loadPendingCount();
-    const onRefresh = () => loadPendingCount();
+    loadPendingCounts();
+    const onRefresh = () => loadPendingCounts();
     window.addEventListener("vims:admin-refresh", onRefresh);
 
     const unsubscribe = subscribeLiveEvents({
       onEventRequested: (payload) => {
-        loadPendingCount();
+        loadPendingCounts();
         showToast(
           payload?.name
             ? `New event request: ${payload.name}`
-            : "New event request received!",
+            : "New request received!",
         );
       },
-      onEventApproved: () => loadPendingCount(),
-      onEventRejected: () => loadPendingCount(),
+      onEventApproved: () => loadPendingCounts(),
+      onEventRejected: () => loadPendingCounts(),
     });
-    const interval = setInterval(loadPendingCount, 15000);
+    const interval = setInterval(loadPendingCounts, 15000);
     return () => {
       window.removeEventListener("vims:admin-refresh", onRefresh);
       unsubscribe();
       clearInterval(interval);
     };
-  }, [loadPendingCount, pathname]);
+  }, [loadPendingCounts, pathname]);
 
   async function handleLogout() {
     try {
@@ -351,6 +296,8 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
     router.push("/login");
   }
 
+  // Exact 5-slot Liquid Bottom Navbar matching the reference screenshot:
+  // Home (Dashboard) · Requests (with live red badge!) · Events (Live & Old + Export) · Export · Data (Last!)
   const tabs: LiquidNavTab[] = [
     {
       href: "/admin/overview",
@@ -362,18 +309,9 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
       ),
     },
     {
-      href: "/admin/organisers",
-      label: "Orgs",
-      icon: (active: boolean) => (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 2.3 : 1.75}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
-        </svg>
-      ),
-    },
-    {
-      href: "/admin/events?status=PENDING_APPROVAL",
-      label: "Approve",
-      badge: pendingCount,
+      href: "/admin/requests",
+      label: "Requests",
+      badge: totalPendingRequests,
       icon: (active: boolean) => (
         <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 2.4 : 1.9}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -398,14 +336,39 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
         </svg>
       ),
     },
+    {
+      href: "/admin/data",
+      label: "Data",
+      icon: (active: boolean) => (
+        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 2.3 : 1.75}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+        </svg>
+      ),
+    },
   ];
 
   const statusQuery = searchParams.get("status");
   const activeTabIndex = (() => {
-    if (pathname.startsWith("/admin/organisers")) return 1;
-    if (pathname === "/admin/events" && statusQuery === "PENDING_APPROVAL") return 2;
-    if (pathname.startsWith("/admin/events")) return 3;
-    if (pathname.startsWith("/admin/exports")) return 4;
+    if (
+      pathname.startsWith("/admin/requests") ||
+      pathname.startsWith("/admin/organiser-applications") ||
+      pathname.startsWith("/admin/deletion-requests") ||
+      pathname.startsWith("/admin/support-tickets") ||
+      (pathname === "/admin/events" && statusQuery === "PENDING_APPROVAL")
+    ) {
+      return 1;
+    }
+    if (pathname.startsWith("/admin/events")) return 2;
+    if (pathname.startsWith("/admin/exports")) return 3;
+    if (
+      pathname.startsWith("/admin/data") ||
+      pathname.startsWith("/admin/attendees") ||
+      pathname.startsWith("/admin/organisers") ||
+      pathname.startsWith("/admin/users") ||
+      pathname.startsWith("/admin/admins")
+    ) {
+      return 4;
+    }
     return 0;
   })();
 
@@ -415,15 +378,14 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
       .map((w: string) => w[0])
       .join("")
       .slice(0, 2)
-      .toUpperCase() ?? "SA";
+      .toUpperCase() ?? "VS";
 
   const pageTitle = getPageTitle(pathname, statusQuery);
 
   return (
     <div className="min-h-screen ios-canvas text-[#0A1628] dark:text-[#F5F0E6] lg:flex">
-      {/* ── DESKTOP / LAPTOP PERSISTENT SIDEBAR (lg+) ─────────────────── */}
+      {/* ── DESKTOP / LAPTOP SIDEBAR (lg+) ─────────────────── */}
       <aside className="hidden lg:flex lg:w-64 xl:w-72 shrink-0 flex-col sticky top-0 h-screen border-r border-[#DFD7C4] dark:border-white/10 bg-[#0A1628] text-white">
-        {/* Sidebar Brand */}
         <div className="flex h-16 items-center justify-between px-5 border-b border-white/10">
           <Link href="/admin/overview" className="flex items-center gap-2.5 group min-w-0">
             <VimsLogo size={36} variant="onDark" className="transition-transform group-hover:scale-105" />
@@ -441,21 +403,15 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        {/* Scrollable Nav */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-          {/* Core Navigation */}
+          {/* 5 Core Admin Components */}
           <div className="space-y-1">
             <p className="px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[#E6DEC8]/50 mb-1.5">
-              Operations
+              Admin Console
             </p>
-            {SIDEBAR_CORE.map((item) => {
+            {SIDEBAR_MAIN.map((item) => {
               const active = item.match(pathname, statusQuery);
-              const badge =
-                item.badgeKey === "pending"
-                  ? pendingCount
-                  : item.badgeKey === "orgApps"
-                    ? pendingOrgApps
-                    : 0;
+              const badge = item.badgeKey === "requests" ? totalPendingRequests : 0;
               return (
                 <Link
                   key={item.href}
@@ -471,11 +427,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                     <span className="truncate">{item.label}</span>
                   </span>
                   {badge > 0 && (
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
-                        active ? "bg-[#BE123C] text-white" : "bg-[#BE123C] text-white"
-                      }`}
-                    >
+                    <span className="shrink-0 rounded-full bg-[#BE123C] px-2 py-0.5 text-[10px] font-black text-white tabular-nums">
                       {badge}
                     </span>
                   )}
@@ -484,12 +436,12 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
             })}
           </div>
 
-          {/* Governance */}
+          {/* System & Settings */}
           <div className="space-y-1">
             <p className="px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[#E6DEC8]/50 mb-1.5">
-              Governance
+              System
             </p>
-            {SIDEBAR_GOVERNANCE.map((item) => {
+            {SIDEBAR_SYSTEM.map((item) => {
               const active = item.match(pathname, statusQuery);
               return (
                 <Link
@@ -508,7 +460,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
             })}
           </div>
 
-          {/* Connected Portals Switcher */}
+          {/* Connected Portals */}
           <div className="space-y-1.5 pt-2 border-t border-white/10">
             <p className="px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[#5EEAD4]/80 mb-1.5">
               Connected Portals
@@ -517,8 +469,6 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={portal.href}
                 href={portal.href}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white transition-colors group"
               >
                 <div className="min-w-0">
@@ -533,7 +483,6 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Sidebar Footer: Admin Profile & Logout */}
         <div className="border-t border-white/10 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -542,7 +491,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-extrabold text-white truncate">
-                  {user?.name ?? "VIMS Super Admin"}
+                  {user?.name ?? "VIMS Admin"}
                 </p>
                 <p className="text-[10px] text-slate-400 truncate">
                   {user?.email ?? "admin@vims.events"}
@@ -561,9 +510,9 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* ── MAIN WORKSPACE (Mobile App Frame < lg | Full Responsive Workspace lg+) ── */}
+      {/* ── MAIN WORKSPACE ── */}
       <div className="relative flex min-h-screen flex-1 flex-col bg-[#F7F4EE] dark:bg-[#050911] overflow-x-clip">
-        {/* Sticky Mobile App Header (< lg) */}
+        {/* Sticky Mobile App Header (< lg) — Exact Screenshot Look */}
         <header className="sticky top-0 z-30 border-b border-[#E6DEC8] dark:border-white/10 ios-glass lg:hidden">
           <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4">
             <Link href="/admin/overview" className="flex items-center gap-2 min-w-0 group">
@@ -579,18 +528,33 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             <div className="flex items-center gap-2">
+              <Link
+                href="/admin/settings"
+                aria-label="Platform Settings"
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+                  pathname.startsWith("/admin/settings")
+                    ? "bg-[#0D9488] border-[#0D9488] text-white"
+                    : "bg-white/80 dark:bg-white/10 border-[#E6DEC8] dark:border-white/10 text-[#0E1F3D] dark:text-[#E6DEC8]"
+                }`}
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </Link>
+
               <button
                 type="button"
                 onClick={() => setNotifOpen(true)}
-                aria-label="Pending event notifications"
+                aria-label="Pending requests notifications"
                 className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/80 dark:bg-white/10 border border-[#E6DEC8] dark:border-white/10 text-[#0E1F3D] dark:text-[#E6DEC8]"
               >
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
                 </svg>
-                {pendingCount > 0 && (
+                {totalPendingRequests > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#BE123C] px-1 text-[9px] font-black text-white">
-                    {pendingCount}
+                    {totalPendingRequests > 99 ? "99+" : totalPendingRequests}
                   </span>
                 )}
               </button>
@@ -633,21 +597,6 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {/* Quick Connected Portal Pills */}
-            <div className="hidden xl:flex items-center gap-1 rounded-full border border-[#DFD7C4] dark:border-white/10 bg-white/80 dark:bg-white/5 p-1">
-              {CONNECTED_PORTALS.map((portal) => (
-                <Link
-                  key={portal.href}
-                  href={portal.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full px-3 py-1 text-[11px] font-bold text-foreground/80 hover:bg-[#0E1F3D] hover:text-[#F7F4EE] dark:hover:bg-[#E6DEC8] dark:hover:text-[#0A1628] transition-colors"
-                >
-                  {portal.label} ↗
-                </Link>
-              ))}
-            </div>
-
             <Link
               href="/admin/events/new"
               className="rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-110 transition-all"
@@ -655,18 +604,29 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
               + Create Event
             </Link>
 
+            <Link
+              href="/admin/settings"
+              aria-label="Platform Settings"
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white dark:bg-white/10 border border-[#DFD7C4] dark:border-white/15 text-[#0E1F3D] dark:text-[#E6DEC8] hover:border-[#0D9488] transition-colors"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </Link>
+
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
-              aria-label="Pending event notifications"
+              aria-label="Pending requests notifications"
               className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white dark:bg-white/10 border border-[#DFD7C4] dark:border-white/15 text-[#0E1F3D] dark:text-[#E6DEC8] hover:border-[#0D9488] transition-colors"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
               </svg>
-              {pendingCount > 0 && (
+              {totalPendingRequests > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#BE123C] px-1 text-[9px] font-black text-white">
-                  {pendingCount}
+                  {totalPendingRequests > 99 ? "99+" : totalPendingRequests}
                 </span>
               )}
             </button>
@@ -698,7 +658,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      {/* Portal: Notifications Sheet (Slide-up on mobile, centered dialog on laptop) */}
+      {/* Portal: Combined Pending Requests Notifications Sheet */}
       {mounted &&
         createPortal(
           <AnimatePresence>
@@ -716,7 +676,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: 40, opacity: 0 }}
                   transition={{ type: "spring", damping: 28, stiffness: 320 }}
-                  className="relative z-10 w-full max-w-[430px] lg:max-w-lg max-h-[80dvh] overflow-y-auto rounded-t-[28px] lg:rounded-3xl border-t lg:border border-[#E6DEC8] dark:border-white/15 bg-white dark:bg-[#0D1829] px-5 pt-3 lg:pt-5 pb-7 shadow-2xl space-y-4"
+                  className="relative z-10 w-full max-w-[430px] lg:max-w-lg max-h-[82dvh] overflow-y-auto rounded-t-[28px] lg:rounded-3xl border-t lg:border border-[#E6DEC8] dark:border-white/15 bg-white dark:bg-[#0D1829] px-5 pt-3 lg:pt-5 pb-7 shadow-2xl space-y-4"
                 >
                   <div className="mx-auto h-1.5 w-11 rounded-full bg-slate-300 dark:bg-white/20 lg:hidden" />
                   <div className="flex items-center justify-between">
@@ -725,7 +685,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                         Live Queue
                       </p>
                       <h3 className="text-base font-extrabold text-foreground">
-                        Approval Notifications ({pendingCount})
+                        Pending Requests ({totalPendingRequests})
                       </h3>
                     </div>
                     <button
@@ -737,19 +697,56 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                     </button>
                   </div>
 
-                  {pendingItems.length === 0 ? (
-                    <div className="rounded-2xl bg-[#FBF9F5] dark:bg-white/5 border border-[#EFE9DC] dark:border-white/10 p-5 text-center">
-                      <p className="text-xs font-bold text-foreground">All caught up ✓</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        No pending event requests right now.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {pendingItems.map((item) => (
+                  {/* Quick Breakdown Pills */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href="/admin/requests?tab=events"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3 flex items-center justify-between"
+                    >
+                      <span className="text-xs font-bold text-foreground">Event Requests</span>
+                      <span className="rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-[11px] font-black">
+                        {pendingEventsCount}
+                      </span>
+                    </Link>
+                    <Link
+                      href="/admin/requests?tab=organisers"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3 flex items-center justify-between"
+                    >
+                      <span className="text-xs font-bold text-foreground">Organiser Apps</span>
+                      <span className="rounded-full bg-[#0D9488]/20 text-[#0D9488] dark:text-[#5EEAD4] px-2 py-0.5 text-[11px] font-black">
+                        {pendingOrgApps}
+                      </span>
+                    </Link>
+                    <Link
+                      href="/admin/requests?tab=deletions"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3 flex items-center justify-between"
+                    >
+                      <span className="text-xs font-bold text-foreground">Deletions</span>
+                      <span className="rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[11px] font-black">
+                        {pendingDeletions}
+                      </span>
+                    </Link>
+                    <Link
+                      href="/admin/requests?tab=tickets"
+                      onClick={() => setNotifOpen(false)}
+                      className="rounded-2xl border border-[#DFD7C4] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-3 flex items-center justify-between"
+                    >
+                      <span className="text-xs font-bold text-foreground">Support Tickets</span>
+                      <span className="rounded-full bg-sky-500/20 text-sky-700 dark:text-sky-300 px-2 py-0.5 text-[11px] font-black">
+                        {openTickets}
+                      </span>
+                    </Link>
+                  </div>
+
+                  {pendingItems.length > 0 && (
+                    <div className="space-y-2">
+                      {pendingItems.slice(0, 4).map((item) => (
                         <Link
                           key={item.id}
-                          href="/admin/events?status=PENDING_APPROVAL"
+                          href="/admin/requests?tab=events"
                           onClick={() => setNotifOpen(false)}
                           className="block rounded-2xl border border-amber-300/70 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10 p-3.5"
                         >
@@ -769,6 +766,14 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                       ))}
                     </div>
                   )}
+
+                  <Link
+                    href="/admin/requests"
+                    onClick={() => setNotifOpen(false)}
+                    className="block w-full rounded-2xl bg-[#0D9488] py-3 text-center text-xs font-extrabold text-white shadow-md"
+                  >
+                    Open Full Request Handling Hub →
+                  </Link>
                 </motion.div>
               </div>
             )}
@@ -776,7 +781,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
           document.body,
         )}
 
-      {/* Portal: Slide-Up Admin Profile, Governance & Connected Portals Menu (Mobile) */}
+      {/* Portal: Slide-Up Admin Profile & System Menu */}
       {mounted &&
         createPortal(
           <AnimatePresence>
@@ -805,7 +810,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-extrabold text-foreground truncate">
-                          {user?.name ?? "VIMS Super Admin"}
+                          {user?.name ?? "VIMS Admin"}
                         </p>
                         <p className="text-xs text-muted-foreground truncate">
                           {user?.email ?? "admin@vims.events"}
@@ -815,10 +820,9 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                     <ThemeToggle />
                   </div>
 
-                  {/* Governance Menu */}
                   <div className="space-y-1.5">
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground px-1">
-                      Admin Sections
+                      Quick Access
                     </p>
                     {MORE_MENU_ITEMS.map((item) => (
                       <Link
@@ -836,7 +840,6 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                     ))}
                   </div>
 
-                  {/* Connected Portals */}
                   <div className="space-y-2 pt-2 border-t border-border/60">
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488] px-1">
                       Connected Portals
@@ -846,8 +849,6 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                         <Link
                           key={portal.href}
                           href={portal.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           onClick={() => setMenuOpen(false)}
                           className="rounded-2xl border border-[#EFE9DC] dark:border-white/10 bg-[#FBF9F5] dark:bg-white/5 p-2.5 text-center hover:border-[#0D9488]/50 transition-colors"
                         >
@@ -855,7 +856,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
                             {portal.badge} ↗
                           </span>
                           <p className="mt-1.5 text-[11px] font-extrabold text-foreground leading-tight">
-                            {portal.label.replace(" Portal", "").replace(" Website", "")}
+                            {portal.label.replace(" Mode", "").replace(" Website", "")}
                           </p>
                         </Link>
                       ))}
@@ -883,7 +884,7 @@ function SuperAdminShell({ children }: { children: React.ReactNode }) {
 
 export default function SuperAdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<div className="min-h-screen ios-canvas" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#F7F4EE] dark:bg-[#050911]" />}>
       <SuperAdminShell>{children}</SuperAdminShell>
     </Suspense>
   );
@@ -893,7 +894,7 @@ function AdminToaster() {
   const toasts = useToast();
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-24 lg:bottom-8 inset-x-0 flex flex-col items-center gap-2 z-[1010] pointer-events-none">
+    <div className="fixed bottom-24 lg:bottom-6 inset-x-0 flex flex-col items-center gap-2 z-50 pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}

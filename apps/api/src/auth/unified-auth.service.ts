@@ -496,6 +496,147 @@ export class UnifiedAuthService {
   }
 
   // ──────────────────────────────────────────────
+  // 1B. Unified Mobile / Email 6-Digit OTP Login
+  // ──────────────────────────────────────────────
+
+  async requestLoginOtp(identifier: string) {
+    const raw = identifier.trim();
+    if (!raw) {
+      throw new BadRequestException('Please enter your registered mobile number or email.');
+    }
+    if (looksLikeAdminLoginId(raw)) {
+      throw new BadRequestException('Admin Login IDs must sign in with password.');
+    }
+
+    const user = await this.findUserByIdentifier(raw);
+    if (!user) {
+      throw new NotFoundException(
+        'No VIMS account found with this mobile number or email. Please create an account first.',
+      );
+    }
+
+    if (user.status === 'BLOCKED' || user.status === 'SUSPENDED') {
+      throw new ForbiddenException({
+        code: user.status === 'BLOCKED' ? 'ACCOUNT_BLOCKED' : 'ACCOUNT_SUSPENDED',
+        message: user.blocked_reason
+          ? `Your account has been blocked. Reason: ${user.blocked_reason}`
+          : 'Your account has been blocked or suspended. Please contact VIMS support.',
+      });
+    }
+
+    const recent = await this.prisma.otpVerification.findFirst({
+      where: {
+        email: user.email,
+        purpose: 'account_login_otp',
+        createdAt: { gt: new Date(Date.now() - 60 * 1000) },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (recent) {
+      throw new BadRequestException('Please wait 60 seconds before requesting another OTP.');
+    }
+
+    const otp = this.generateSixDigitOtp();
+    await this.prisma.otpVerification.create({
+      data: {
+        email: user.email,
+        otpHash: this.hashToken(otp),
+        purpose: 'account_login_otp',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    const mobileE164 = user.mobile_normalized ?? normalizeMobile(user.mobile);
+    const delivery = await this.dispatchDualChannelOtp(
+      user.email,
+      mobileE164,
+      otp,
+      'VIMS Events Login',
+    );
+
+    const isDev = this.configService.get<string>('NODE_ENV') !== 'production';
+    const anyRealDelivery = delivery.emailDelivered || delivery.smsDelivered;
+
+    const [local, domain] = user.email.split('@');
+    const maskedEmail = local && domain ? `${local.slice(0, 2)}***@${domain}` : user.email;
+    const maskedMobile = mobileE164
+      ? `${mobileE164.slice(0, 4)}****${mobileE164.slice(-3)}`
+      : null;
+
+    const message =
+      delivery.smsDelivered && delivery.emailDelivered
+        ? `6-digit OTP sent to your mobile (${maskedMobile}) and email (${maskedEmail}).`
+        : delivery.smsDelivered
+          ? `6-digit OTP sent via SMS to ${maskedMobile}.`
+          : delivery.emailDelivered
+            ? `6-digit OTP sent to your registered email (${maskedEmail}).`
+            : '6-digit OTP generated (configure SMS/SMTP provider in .env for live phone/email delivery).';
+
+    this.logger.log(
+      `Login OTP dispatched for ${user.email} (channels=${delivery.channels.join(',') || 'dev_console'})`,
+    );
+
+    return {
+      sent: true,
+      maskedEmail,
+      maskedMobile,
+      delivery,
+      message,
+      devOtp: isDev && !anyRealDelivery ? otp : undefined,
+    };
+  }
+
+  async verifyLoginOtp(dto: { identifier: string; otp: string }) {
+    const user = await this.findUserByIdentifier(dto.identifier);
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials or account not found.');
+    }
+
+    if (user.status === 'BLOCKED' || user.status === 'SUSPENDED') {
+      throw new ForbiddenException({
+        code: user.status === 'BLOCKED' ? 'ACCOUNT_BLOCKED' : 'ACCOUNT_SUSPENDED',
+        message: user.blocked_reason
+          ? `Your account has been blocked. Reason: ${user.blocked_reason}`
+          : 'Your account has been blocked or suspended. Please contact VIMS support.',
+      });
+    }
+
+    const otpHash = this.hashToken(dto.otp.trim());
+    const record = await this.prisma.otpVerification.findFirst({
+      where: {
+        email: user.email,
+        purpose: 'account_login_otp',
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record || record.otpHash !== otpHash) {
+      throw new BadRequestException('Invalid or expired 6-digit OTP. Please try again.');
+    }
+
+    await this.prisma.otpVerification.update({
+      where: { id: record.id },
+      data: { usedAt: new Date() },
+    });
+
+    await this.prisma.$executeRawUnsafe(
+      `UPDATE users
+       SET email_verified_at = COALESCE(email_verified_at, NOW()),
+           last_login_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      user.id,
+    );
+
+    const refreshed = (await this.findUserByIdentifier(user.email))!;
+    this.logger.log(`OTP login succeeded for ${user.email} (userId=${user.id})`);
+
+    return this.issueSession(refreshed);
+  }
+
+  // ──────────────────────────────────────────────
   // 2. New User Registration (Default ATTENDEE + 6-digit Email OTP)
   // ──────────────────────────────────────────────
 

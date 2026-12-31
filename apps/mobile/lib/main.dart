@@ -6,8 +6,12 @@ import 'data/services/browser_helper.dart';
 import 'data/services/vims_api_service.dart';
 import 'ui/core/liquid_nav_bar.dart';
 import 'ui/core/vims_pages.dart';
+import 'ui/core/vims_popups.dart';
+import 'ui/core/vims_sonner.dart';
 import 'ui/core/vims_theme.dart';
+import 'ui/features/admin/admin_live_logins_page.dart';
 import 'ui/features/admin/admin_portal_view.dart';
+import 'ui/features/auth/app_entry_login_view.dart';
 import 'ui/features/attendee/attendee_connect_view.dart';
 import 'ui/features/attendee/attendee_connected_view.dart';
 import 'ui/features/attendee/attendee_home_view.dart';
@@ -29,32 +33,43 @@ class VimsEventsFlutterApp extends StatefulWidget {
 }
 
 class _VimsEventsFlutterAppState extends State<VimsEventsFlutterApp> {
-  bool _isDark = true;
+  String _themeModePref = 'dark'; // 'dark' | 'light' | 'system'
 
   @override
   void initState() {
     super.initState();
-    VimsApiService.loadDarkMode().then((v) {
-      if (mounted) setState(() => _isDark = v);
+    VimsApiService.loadThemeMode().then((v) {
+      if (mounted) setState(() => _themeModePref = v);
     });
   }
 
-  void _setDark(bool v) {
-    setState(() => _isDark = v);
-    VimsApiService.saveDarkMode(v);
+  ThemeMode get _resolvedThemeMode {
+    if (_themeModePref == 'light') return ThemeMode.light;
+    if (_themeModePref == 'system') return ThemeMode.system;
+    return ThemeMode.dark;
   }
+
+  void _setThemeMode(String mode) {
+    final clean = (mode == 'light' || mode == 'system') ? mode : 'dark';
+    setState(() => _themeModePref = clean);
+    VimsApiService.saveThemeMode(clean);
+  }
+
+  void _setDark(bool v) => _setThemeMode(v ? 'dark' : 'light');
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'VIMS Events',
       debugShowCheckedModeBanner: false,
-      themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: _resolvedThemeMode,
       theme: buildVimsLightTheme(),
       darkTheme: buildVimsDarkTheme(),
       home: _VimsRootShell(
-        isDark: _isDark,
+        isDark: _themeModePref != 'light',
+        themeModePref: _themeModePref,
         onToggleDark: _setDark,
+        onSetThemeMode: _setThemeMode,
       ),
     );
   }
@@ -62,9 +77,16 @@ class _VimsEventsFlutterAppState extends State<VimsEventsFlutterApp> {
 
 class _VimsRootShell extends StatefulWidget {
   final bool isDark;
+  final String themeModePref;
   final ValueChanged<bool> onToggleDark;
+  final ValueChanged<String> onSetThemeMode;
 
-  const _VimsRootShell({required this.isDark, required this.onToggleDark});
+  const _VimsRootShell({
+    required this.isDark,
+    required this.themeModePref,
+    required this.onToggleDark,
+    required this.onSetThemeMode,
+  });
 
   @override
   State<_VimsRootShell> createState() => _VimsRootShellState();
@@ -74,29 +96,44 @@ class _VimsRootShellState extends State<_VimsRootShell> {
   // portal: attendee | organiser | super_admin
   String _portal = 'attendee';
   String _activeSlug = 'techsummit-2026-demo';
+  bool _showEventCheckIn = false;
+  bool _showLoginsDirect = false;
+  bool _switchingRole = false;
+  bool _hasOrganiserAccount = false;
+  bool _hasAttendeeAccount = false;
 
   VimsUserSession? _session;
   AttendeeProfile? _profile;
   AttendeeHistory? _history;
   bool _loadingAttendee = false;
   int _attendeeTab = 0; // 0: Home, 1: Connect, 2: QR/Scan, 3: Connected, 4: Profile
+  int _eventsSubTab = 0; // 0: My Communities, 1: Discover Events
   bool _showNotificationsPage = false;
   int _seenAlertCount = 0;
   final List<int> _tabHistory = [];
 
-  // Floating in-app live notification banner
-  String? _bannerTitle;
-  String? _bannerBody;
-  Timer? _bannerTimer;
+  final _homeScrollCtrl = ScrollController();
+  final _eventsScrollCtrl = ScrollController();
+  final _connectedScrollCtrl = ScrollController();
+  final _profileScrollCtrl = ScrollController();
+
   Timer? _livePollTimer;
 
   @override
   void initState() {
     super.initState();
     final urlSlug = detectInitialEventSlug();
-    if (urlSlug != null && urlSlug.isNotEmpty) _activeSlug = urlSlug;
+    if (urlSlug != null && urlSlug.isNotEmpty) {
+      _activeSlug = urlSlug;
+      _showEventCheckIn = true;
+    }
     final urlPortal = detectInitialPortal();
-    if (urlPortal != null) _portal = urlPortal;
+    if (urlPortal == 'logins') {
+      _portal = 'super_admin';
+      _showLoginsDirect = true;
+    } else if (urlPortal != null) {
+      _portal = urlPortal;
+    }
     if (detectInitialOpenTarget() == 'notifications') {
       _showNotificationsPage = true;
     }
@@ -111,9 +148,32 @@ class _VimsRootShellState extends State<_VimsRootShell> {
 
   @override
   void dispose() {
-    _bannerTimer?.cancel();
     _livePollTimer?.cancel();
+    _homeScrollCtrl.dispose();
+    _eventsScrollCtrl.dispose();
+    _connectedScrollCtrl.dispose();
+    _profileScrollCtrl.dispose();
+    disconnectLiveAlertsSocket();
     super.dispose();
+  }
+
+  void _scrollAttendeeTabToTop(int tabIdx) {
+    final ctrl = tabIdx == 0
+        ? _homeScrollCtrl
+        : tabIdx == 1
+            ? _eventsScrollCtrl
+            : tabIdx == 3
+                ? _connectedScrollCtrl
+                : tabIdx == 4
+                    ? _profileScrollCtrl
+                    : null;
+    if (ctrl != null && ctrl.hasClients && ctrl.offset > 0) {
+      ctrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   Future<void> _restoreSession() async {
@@ -123,35 +183,68 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     if (s != null) {
       setState(() {
         _session = s;
-        _portal = forcedPortal ?? s.role;
+        _portal = _showEventCheckIn
+            ? 'attendee'
+            : (forcedPortal == 'logins' ? 'super_admin' : (forcedPortal ?? s.role));
       });
-      if (s.role == 'attendee' && _portal == 'attendee') {
+      if (s.role == 'attendee' && _portal == 'attendee' && !_showEventCheckIn) {
         _loadAttendeeData();
         _wireLiveAlerts();
         _startLivePoll();
       }
+      _syncRoleCapabilities();
     }
   }
 
-  void _showInAppBanner(String title, String body) {
-    _bannerTimer?.cancel();
-    setState(() {
-      _bannerTitle = title;
-      _bannerBody = body;
-    });
-    _bannerTimer = Timer(const Duration(seconds: 5), () {
+  Future<void> _syncRoleCapabilities() async {
+    if (_session == null) {
       if (mounted) {
         setState(() {
-          _bannerTitle = null;
-          _bannerBody = null;
+          _hasOrganiserAccount = false;
+          _hasAttendeeAccount = false;
         });
       }
+      return;
+    }
+    final me = await VimsApiService.getUnifiedMe();
+    if (!mounted) return;
+    if (me == null) {
+      setState(() {
+        _hasOrganiserAccount = _session?.role == 'organiser';
+        _hasAttendeeAccount = _session?.role == 'attendee';
+      });
+      return;
+    }
+    final caps = (me['capabilities'] as Map?) ?? const {};
+    final orgId = (me['organiserId'] ?? '').toString().trim();
+    final attId = (me['attendeeId'] ?? '').toString().trim();
+    final defaultPortal = (me['defaultPortal'] ?? '').toString().toUpperCase();
+    setState(() {
+      _hasOrganiserAccount = caps['organiser'] == true || orgId.isNotEmpty;
+      _hasAttendeeAccount =
+          attId.isNotEmpty || defaultPortal == 'ATTENDEE' || _session?.role == 'attendee';
     });
   }
 
+  void _showInAppBanner(String title, String body) {
+    if (!mounted) return;
+    VimsSonner.live(
+      context,
+      title: title,
+      message: body,
+      actionLabel: 'View',
+      onAction: _openNotificationsPage,
+    );
+  }
+
   Future<void> _wireLiveAlerts() async {
+    final token = _session?.token.trim() ?? '';
+    if (token.isEmpty) {
+      disconnectLiveAlertsSocket();
+      return;
+    }
     final base = await VimsApiService.getApiBase();
-    connectLiveAlertsSocket(base, (title, body, type) {
+    connectLiveAlertsSocket(base, token, (title, body, type) {
       if (!mounted) return;
       _showInAppBanner(title, body);
       _loadAttendeeData();
@@ -179,12 +272,17 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         if (nextAlertCount > prevAlertCount && nextHistory.liveAnnouncements.isNotEmpty) {
           final latest = nextHistory.liveAnnouncements.first;
           _showInAppBanner(latest.title, latest.body);
+          showLocalMobileNotification(latest.title, latest.body);
         } else if (nextIncoming > prevIncoming) {
           final latestReq = nextHistory.connections
               .firstWhere((c) => c.status == 'PENDING' && c.isIncoming);
           _showInAppBanner(
-            'New Connection Request',
-            '${latestReq.fullName} wants to connect with you!',
+            'Connection Request',
+            '${latestReq.fullName} wants to connect.',
+          );
+          showLocalMobileNotification(
+            'Connection Request',
+            '${latestReq.fullName} wants to connect.',
           );
         }
       } catch (_) {}
@@ -205,9 +303,9 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         _profile = prof;
         _history = hist;
       });
-      // If user already granted browser notifications earlier, silently refresh push subscription metadata
+      // Silently register OS/Push notifications automatically (never shows raw push errors)
       final pushSt = await getMobilePushStatus();
-      if (pushSt == 'subscribed' || pushSt == 'granted_unsubscribed') {
+      if (pushSt == 'prompt' || pushSt == 'subscribed' || pushSt == 'granted_unsubscribed') {
         enableMobilePush(
           userId: prof.id,
           email: prof.email,
@@ -216,6 +314,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         );
       }
     } catch (_) {
+      disconnectLiveAlertsSocket();
       await VimsApiService.clearSession();
       if (mounted) setState(() => _session = null);
     } finally {
@@ -229,13 +328,18 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         _showNotificationsPage = false;
         _attendeeTab = next;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollAttendeeTabToTop(next));
       return;
     }
-    if (next == _attendeeTab) return;
+    if (next == _attendeeTab) {
+      _scrollAttendeeTabToTop(next);
+      return;
+    }
     setState(() {
       _tabHistory.add(_attendeeTab);
       _attendeeTab = next;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollAttendeeTabToTop(next));
   }
 
   void _goBack() {
@@ -255,11 +359,10 @@ class _VimsRootShellState extends State<_VimsRootShell> {
 
   void _openNotificationsPage() {
     final totalAlerts = _history?.liveAnnouncements.length ?? 0;
+    VimsSonner.dismissAll();
     setState(() {
       _seenAlertCount = totalAlerts;
       _showNotificationsPage = true;
-      _bannerTitle = null;
-      _bannerBody = null;
     });
   }
 
@@ -271,16 +374,296 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     });
   }
 
+  Future<bool> _confirmAttendeeLoginOnce() async {
+    final emailCtrl = TextEditingController(text: _session?.email ?? '');
+    final passCtrl = TextEditingController();
+    bool obscure = true;
+    bool verifying = false;
+    String? err;
+
+    final verified = await showVimsGlassDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => VimsPopupSurface(
+          borderTint: VimsColors.teal,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Attendee Login',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Log in with your email and password to switch into Attendee Portal.',
+                style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+              ),
+              const SizedBox(height: 12),
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    err!,
+                    style: const TextStyle(
+                      color: Color(0xFFF43F5E),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.mail_outline_rounded, size: 19),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: passCtrl,
+                obscureText: obscure,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
+                  suffixIcon: IconButton(
+                    onPressed: () => setDlgState(() => obscure = !obscure),
+                    icon: Icon(
+                      obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      size: 19,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: verifying ? null : () => Navigator.of(ctx).pop(false),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: verifying
+                          ? null
+                          : () async {
+                              final em = emailCtrl.text.trim();
+                              final pw = passCtrl.text;
+                              if (em.isEmpty || pw.isEmpty) {
+                                setDlgState(() => err = 'Enter your email and password.');
+                                return;
+                              }
+                              setDlgState(() {
+                                verifying = true;
+                                err = null;
+                              });
+                              try {
+                                await VimsApiService.unifiedLogin(em, pw);
+                                if (ctx.mounted) Navigator.of(ctx).pop(true);
+                              } catch (e) {
+                                setDlgState(() {
+                                  verifying = false;
+                                  err = e.toString().replaceFirst('Exception: ', '');
+                                });
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: VimsColors.teal,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: Text(
+                        verifying ? 'Verifying…' : 'Login & Switch',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    passCtrl.dispose();
+    return verified == true;
+  }
+
+  Future<void> _switchRoleMode(String targetPortal) async {
+    if (_switchingRole) return;
+    final goingOrganiser = targetPortal == 'organiser';
+    if (!goingOrganiser) {
+      final loggedIn = await _confirmAttendeeLoginOnce();
+      if (!loggedIn || !mounted) return;
+    } else {
+      final confirmed = await showVimsConfirmPopup(
+        context: context,
+        title: _hasOrganiserAccount ? 'Switch to Organiser Portal?' : 'Want to host an event?',
+        message: _hasOrganiserAccount
+            ? 'Open Organiser Studio using your same email (${_session?.email ?? ''})?'
+            : 'Activate Organiser mode using your same email (${_session?.email ?? ''}) to host & manage events?',
+        confirmLabel: _hasOrganiserAccount ? 'Switch to Organiser' : 'Continue',
+        accentColor: VimsColors.gold,
+        confirmTextColor: VimsColors.midnight,
+        icon: Icons.event_available_rounded,
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _switchingRole = true);
+    try {
+      var res = await VimsApiService.switchPortalMode(portal: targetPortal);
+      if (!mounted) return;
+
+      if (targetPortal == 'organiser' && res['needsOrganiserSetup'] == true) {
+        final orgCtrl = TextEditingController();
+        final sameEmail = (res['email'] ?? _session?.email ?? '').toString();
+        final orgName = await showVimsGlassDialog<String>(
+          context: context,
+          builder: (ctx) => VimsPopupSurface(
+            borderTint: VimsColors.gold,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Activate Organiser Mode',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Uses your same email ($sameEmail). Enter your organisation name to start hosting events.',
+                  style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: orgCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Organisation / Company Name',
+                    hintText: 'e.g. VIMS Tech Events',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          final v = orgCtrl.text.trim();
+                          if (v.length < 2) return;
+                          Navigator.of(ctx).pop(v);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: VimsColors.gold,
+                          foregroundColor: VimsColors.midnight,
+                        ),
+                        child: const Text('Switch Mode',
+                            style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+        orgCtrl.dispose();
+        if (orgName == null || orgName.trim().length < 2 || !mounted) return;
+        res = await VimsApiService.switchPortalMode(
+          portal: 'organiser',
+          organisation: orgName.trim(),
+        );
+        if (!mounted) return;
+      }
+
+      final token = (res['accessToken'] ?? '').toString();
+      if (token.isEmpty) {
+        throw Exception('Could not switch profile mode.');
+      }
+      final user = (res['user'] as Map?) ?? const {};
+      final nextSession = VimsUserSession(
+        token: token,
+        role: targetPortal,
+        email: (user['email'] ?? _session?.email ?? '').toString(),
+        name: (user['name'] ?? _session?.name ?? '').toString(),
+        eventId: user['eventId']?.toString(),
+      );
+      await VimsApiService.saveSession(nextSession);
+      if (!mounted) return;
+      setState(() {
+        _session = nextSession;
+        _portal = targetPortal;
+        _showNotificationsPage = false;
+        _attendeeTab = 0;
+        if (targetPortal == 'organiser') _hasOrganiserAccount = true;
+        if (targetPortal == 'attendee') _hasAttendeeAccount = true;
+      });
+      _syncRoleCapabilities();
+      if (targetPortal == 'attendee') {
+        _loadAttendeeData();
+        _wireLiveAlerts();
+        _startLivePoll();
+        VimsSonner.success(context, 'Switched to Attendee Mode');
+      } else {
+        _livePollTimer?.cancel();
+        disconnectLiveAlertsSocket();
+        VimsSonner.success(context, 'Switched to Organiser Mode');
+      }
+    } catch (e) {
+      if (mounted) {
+        VimsSonner.error(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _switchingRole = false);
+    }
+  }
+
   Future<void> _logout() async {
+    final confirmed = await showVimsConfirmPopup(
+      context: context,
+      title: 'Sign Out?',
+      message: 'Are you sure you want to sign out of VIMS Events? You will be taken back to the start screen.',
+      confirmLabel: 'Sign Out',
+      cancelLabel: 'Cancel',
+      accentColor: VimsColors.rose,
+      icon: Icons.logout_rounded,
+    );
+    if (confirmed != true || !mounted) return;
+
     _livePollTimer?.cancel();
+    disconnectLiveAlertsSocket();
     await VimsApiService.clearSession();
+    resetBrowserUrlToRoot();
     if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() {
       _session = null;
       _profile = null;
       _history = null;
+      _portal = 'attendee';
+      _activeSlug = 'techsummit-2026-demo';
+      _showEventCheckIn = false;
+      _showLoginsDirect = false;
+      _switchingRole = false;
+      _hasOrganiserAccount = false;
+      _hasAttendeeAccount = false;
       _attendeeTab = 0;
+      _eventsSubTab = 0;
       _showNotificationsPage = false;
+      _seenAlertCount = 0;
+      _tabHistory.clear();
     });
   }
 
@@ -315,7 +698,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isAttendeeSignedIn = _portal == 'attendee' && _session?.role == 'attendee';
+    final isAttendeeSignedIn =
+        _portal == 'attendee' && _session?.role == 'attendee' && !_showEventCheckIn;
 
     final totalAlerts = _history?.liveAnnouncements.length ?? 0;
     final pendingIncoming = (_history?.connections ?? const [])
@@ -329,9 +713,14 @@ class _VimsRootShellState extends State<_VimsRootShell> {
       return VimsPhoneCanvas(
         child: OrganiserPortalView(
           session: _session,
-          onLoggedIn: (s) => setState(() => _session = s),
+          onLoggedIn: (s) {
+            setState(() => _session = s);
+            _syncRoleCapabilities();
+          },
           onLogout: _logout,
           onSwitchPortal: _openPortalSwitcher,
+          hasAttendeeAccount: _hasAttendeeAccount,
+          onSwitchToAttendee: () => _switchRoleMode('attendee'),
           onSelectPortal: (next) => setState(() {
             _portal = next;
             _showNotificationsPage = false;
@@ -340,6 +729,13 @@ class _VimsRootShellState extends State<_VimsRootShell> {
       );
     }
     if (_portal == 'super_admin') {
+      if (_showLoginsDirect && _session?.role == 'super_admin') {
+        return VimsPhoneCanvas(
+          child: AdminLiveLoginsPage(
+            onBack: () => setState(() => _showLoginsDirect = false),
+          ),
+        );
+      }
       return VimsPhoneCanvas(
         child: AdminPortalView(
           session: _session,
@@ -357,22 +753,17 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     // ── Instagram-style Full-Page Notifications View (with ← Back to Home) ──
     if (isAttendeeSignedIn && _showNotificationsPage) {
       return VimsPhoneCanvas(
-        child: Stack(
-          children: [
-            AttendeeNotificationsPage(
-              profile: _profile,
-              history: _history,
-              onBackHome: _closeNotificationsToHome,
-              onRefreshAll: _loadAttendeeData,
-              onOpenConnected: () {
-                setState(() {
-                  _showNotificationsPage = false;
-                  _attendeeTab = 3;
-                });
-              },
-            ),
-            if (_bannerTitle != null) _buildLiveBanner(isDark),
-          ],
+        child: AttendeeNotificationsPage(
+          profile: _profile,
+          history: _history,
+          onBackHome: _closeNotificationsToHome,
+          onRefreshAll: _loadAttendeeData,
+          onOpenConnected: () {
+            setState(() {
+              _showNotificationsPage = false;
+              _attendeeTab = 3;
+            });
+          },
         ),
       );
     }
@@ -407,16 +798,11 @@ class _VimsRootShellState extends State<_VimsRootShell> {
                         onTap: () {
                           if (isAttendeeSignedIn) {
                             _selectAttendeeTab(0);
-                          } else {
-                            _openPortalSwitcher();
                           }
                         },
                         child: Row(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(9),
-                              child: Image.asset('assets/logo.png', width: 32, height: 32),
-                            ),
+                            const VimsLogoBadge(size: 32),
                             const SizedBox(width: 9),
                             RichText(
                               text: TextSpan(
@@ -479,12 +865,6 @@ class _VimsRootShellState extends State<_VimsRootShell> {
                                 ),
                             ],
                           ),
-                        )
-                      else
-                        TextButton(
-                          onPressed: _openPortalSwitcher,
-                          child: const Text('Portals',
-                              style: TextStyle(fontWeight: FontWeight.w800)),
                         ),
                     ],
                   ),
@@ -493,96 +873,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
             ),
             body: _buildBody(isAttendeeSignedIn, isDark),
           ),
-          if (_bannerTitle != null) _buildLiveBanner(isDark),
         ],
-      ),
-    );
-  }
-
-  Widget _buildLiveBanner(bool isDark) {
-    return Positioned(
-      left: 12,
-      right: 12,
-      top: 10,
-      child: SafeArea(
-        bottom: false,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _openNotificationsPage,
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: isDark ? const Color(0xFF0E2439) : VimsColors.navy,
-                border: Border.all(color: VimsColors.tealLight.withValues(alpha: 0.45)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: VimsColors.teal.withValues(alpha: 0.25),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: VimsColors.tealLight,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _bannerTitle ?? 'Live Notification',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if ((_bannerBody ?? '').isNotEmpty)
-                          Text(
-                            _bannerBody!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.80),
-                              fontSize: 11.5,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => setState(() {
-                      _bannerTitle = null;
-                      _bannerBody = null;
-                    }),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -606,16 +897,53 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     }
 
     if (!isAttendeeSignedIn) {
+      if (!_showEventCheckIn) {
+        return AppEntryLoginView(
+          onAuthenticated: (s) {
+            setState(() {
+              _session = s;
+              _portal = s.role;
+              _attendeeTab = 0;
+            });
+            _syncRoleCapabilities();
+            if (s.role == 'attendee') {
+              _loadAttendeeData();
+              _wireLiveAlerts();
+              _startLivePoll();
+            }
+          },
+          onOpenOrganiserPortal: () => setState(() {
+            _portal = 'organiser';
+            _showNotificationsPage = false;
+          }),
+          onOpenAdminPortal: () => setState(() {
+            _portal = 'super_admin';
+            _showNotificationsPage = false;
+          }),
+          onOpenEventCheckIn: () => setState(() => _showEventCheckIn = true),
+        );
+      }
       return EventCheckInView(
+        key: ValueKey(_activeSlug),
         initialSlug: _activeSlug,
+        initialEmail: _session?.role == 'attendee' ? _session?.email : null,
         onAuthenticated: (s) {
           setState(() {
             _session = s;
+            _showEventCheckIn = false;
             _attendeeTab = 0;
           });
+          VimsSonner.success(context, 'Welcome to VIMS Events!');
+          _syncRoleCapabilities();
           _loadAttendeeData();
           _wireLiveAlerts();
           _startLivePoll();
+        },
+        onSelectEventSlug: (slug) {
+          setState(() {
+            _activeSlug = slug;
+            _showEventCheckIn = true;
+          });
         },
         onSwitchPortal: _openPortalSwitcher,
       );
@@ -626,8 +954,16 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         profile: _profile,
         history: _history,
         loading: _loadingAttendee,
+        scrollController: _homeScrollCtrl,
         onRefresh: _loadAttendeeData,
-        onGoConnect: () => _selectAttendeeTab(1),
+        onGoConnect: () {
+          setState(() => _eventsSubTab = 0);
+          _selectAttendeeTab(1);
+        },
+        onGoDiscover: () {
+          setState(() => _eventsSubTab = 1);
+          _selectAttendeeTab(1);
+        },
         onGoScan: () => _selectAttendeeTab(2),
         onGoConnected: () => _selectAttendeeTab(3),
         onGoProfile: () => _selectAttendeeTab(4),
@@ -636,19 +972,34 @@ class _VimsRootShellState extends State<_VimsRootShell> {
       AttendeeConnectView(
         events: _history?.events ?? const [],
         connections: _history?.connections ?? const [],
+        initialSubTab: _eventsSubTab,
+        scrollController: _eventsScrollCtrl,
         onGoScan: () => _selectAttendeeTab(2),
+        onEventRegistered: _loadAttendeeData,
       ),
       AttendeeScanView(
         onOpenEventSlug: (slug) async {
-          await _logout();
-          setState(() => _activeSlug = slug);
+          setState(() {
+            _activeSlug = slug;
+            _showEventCheckIn = true;
+          });
         },
       ),
-      const AttendeeConnectedView(),
+      AttendeeConnectedView(
+        scrollController: _connectedScrollCtrl,
+        onConnectionsChanged: _loadAttendeeData,
+      ),
       AttendeeProfileView(
         profile: _profile,
         isDark: widget.isDark,
+        themeModePref: widget.themeModePref,
+        scrollController: _profileScrollCtrl,
         onToggleDark: widget.onToggleDark,
+        onSetThemeMode: widget.onSetThemeMode,
+        onSwitchPortal: _openPortalSwitcher,
+        hasOrganiserAccount: _hasOrganiserAccount,
+        onSwitchToOrganiser: () => _switchRoleMode('organiser'),
+        onWantToHostEvent: () => _switchRoleMode('organiser'),
         onProfileUpdated: _loadAttendeeData,
         onLogout: _logout,
       ),
@@ -663,8 +1014,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
           ),
         ),
 
-        // Floating Back Button (exact original bottom-24 left-4)
-        if (_attendeeTab != 0)
+        // Floating Back Button (hidden on Home and Profile so Settings rows stay unobstructed)
+        if (_attendeeTab != 0 && _attendeeTab != 4)
           Positioned(
             left: 16,
             bottom: 98,

@@ -34,6 +34,15 @@ class UnifiedLoginDto {
   @IsString() @IsNotEmpty() password: string;
 }
 
+class UnifiedLoginOtpRequestDto {
+  @IsString() @IsNotEmpty() identifier: string; // Registered Mobile Number or Email
+}
+
+class UnifiedLoginOtpVerifyDto {
+  @IsString() @IsNotEmpty() identifier: string; // Registered Mobile Number or Email
+  @IsString() @IsNotEmpty() otp: string;
+}
+
 class UnifiedRegisterDto {
   @IsString() @IsNotEmpty() @MaxLength(120) fullName: string;
   @IsEmail() email: string;
@@ -179,6 +188,20 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async unifiedLogin(@Body() dto: UnifiedLoginDto) {
     return this.unifiedAuth.login(dto);
+  }
+
+  @Post('login-otp/request')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async requestLoginOtp(@Body() dto: UnifiedLoginOtpRequestDto) {
+    return this.unifiedAuth.requestLoginOtp(dto.identifier);
+  }
+
+  @Post('login-otp/verify')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  async verifyLoginOtp(@Body() dto: UnifiedLoginOtpVerifyDto) {
+    return this.unifiedAuth.verifyLoginOtp(dto);
   }
 
   @Post('register')

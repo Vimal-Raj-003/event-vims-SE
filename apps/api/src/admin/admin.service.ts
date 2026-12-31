@@ -1364,6 +1364,229 @@ export class AdminService {
     return updated;
   }
 
+  async updateAttendee(
+    attendeeId: string,
+    dto: {
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      phone?: string;
+      company?: string;
+      designation?: string;
+      industry?: string;
+      city?: string;
+      role?: AttendeeRole;
+      isPaused?: boolean;
+    },
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const attendee = await this.prisma.attendee.findUnique({
+      where: { id: attendeeId },
+    });
+    if (!attendee) {
+      throw new NotFoundException(`Attendee with id ${attendeeId} not found`);
+    }
+
+    const data: Record<string, unknown> = {};
+    if (dto.firstName !== undefined) data.firstName = dto.firstName.trim();
+    if (dto.lastName !== undefined) data.lastName = dto.lastName.trim();
+    if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
+    if (dto.phone !== undefined) data.phone = dto.phone.trim();
+    if (dto.company !== undefined) data.company = dto.company.trim();
+    if (dto.designation !== undefined) data.designation = dto.designation.trim();
+    if (dto.industry !== undefined) data.industry = dto.industry.trim();
+    if (dto.city !== undefined) data.city = dto.city.trim();
+    if (dto.role !== undefined) data.role = dto.role;
+    if (dto.isPaused !== undefined) data.isPaused = dto.isPaused;
+
+    const updated = await this.prisma.attendee.update({
+      where: { id: attendeeId },
+      data,
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'update_attendee_data',
+        entityType: 'attendee',
+        entityId: attendeeId,
+        metadata: { adminId, updatedFields: Object.keys(data), email: updated.email },
+        ip,
+        userAgent,
+      },
+    });
+
+    return updated;
+  }
+
+  async deleteAttendee(
+    attendeeId: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const attendee = await this.prisma.attendee.findUnique({
+      where: { id: attendeeId },
+      select: { id: true, firstName: true, lastName: true, email: true, eventId: true },
+    });
+    if (!attendee) {
+      throw new NotFoundException(`Attendee with id ${attendeeId} not found`);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.connectionRequest.deleteMany({
+        where: { OR: [{ senderId: attendeeId }, { receiverId: attendeeId }] },
+      });
+      await tx.chatMessage.deleteMany({ where: { senderId: attendeeId } });
+      await tx.conversation.deleteMany({
+        where: { OR: [{ participantAId: attendeeId }, { participantBId: attendeeId }] },
+      });
+      await tx.profileView.deleteMany({
+        where: { OR: [{ viewerId: attendeeId }, { viewedId: attendeeId }] },
+      });
+      await tx.connectionNote.deleteMany({ where: { authorId: attendeeId } });
+      await tx.matchScore.deleteMany({
+        where: { OR: [{ attendeeId }, { targetId: attendeeId }] },
+      });
+      await tx.activity.deleteMany({ where: { attendeeId } });
+      await tx.attendee.delete({ where: { id: attendeeId } });
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'delete_attendee',
+        entityType: 'attendee',
+        entityId: attendeeId,
+        metadata: {
+          adminId,
+          email: attendee.email,
+          fullName: `${attendee.firstName} ${attendee.lastName}`.trim(),
+          eventId: attendee.eventId,
+        },
+        ip,
+        userAgent,
+      },
+    });
+
+    return { deletedId: attendeeId, message: 'Attendee removed successfully.' };
+  }
+
+  async updateOrganiser(
+    organiserId: string,
+    dto: { name?: string; organisation?: string; email?: string; mobile?: string },
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const org = await this.prisma.organiser.findUnique({
+      where: { id: organiserId },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organiser with id ${organiserId} not found`);
+    }
+
+    const data: Record<string, unknown> = {};
+    if (dto.name !== undefined) data.name = dto.name.trim();
+    if (dto.organisation !== undefined) data.organisation = dto.organisation.trim();
+    if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
+    if (dto.mobile !== undefined) data.mobile = dto.mobile.trim();
+
+    const updated = await this.prisma.organiser.update({
+      where: { id: organiserId },
+      data,
+    });
+
+    // Keep unified users row synced if linked
+    await this.prisma
+      .$executeRawUnsafe(
+        `UPDATE users
+         SET full_name = COALESCE($1, full_name),
+             mobile = COALESCE($2, mobile),
+             updated_at = NOW()
+         WHERE organiser_id = $3`,
+        dto.name?.trim() ?? null,
+        dto.mobile?.trim() ?? null,
+        organiserId,
+      )
+      .catch(() => {});
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'update_organiser_data',
+        entityType: 'organiser',
+        entityId: organiserId,
+        metadata: { adminId, updatedFields: Object.keys(data), email: updated.email },
+        ip,
+        userAgent,
+      },
+    });
+
+    return updated;
+  }
+
+  async deleteOrganiser(
+    organiserId: string,
+    adminId: string,
+    ip: string,
+    userAgent: string,
+  ) {
+    const org = await this.prisma.organiser.findUnique({
+      where: { id: organiserId },
+      include: { _count: { select: { events: true } } },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organiser with id ${organiserId} not found`);
+    }
+
+    if (org._count.events > 0) {
+      throw new BadRequestException(
+        `This organiser owns ${org._count.events} event(s). Archive/delete their events or suspend the organiser instead.`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // Revoke organiser capability on unified user account (keeps attendee account intact!)
+      await tx.$executeRawUnsafe(
+        `UPDATE users
+         SET can_organise = false,
+             organiser_id = NULL,
+             default_portal = CASE WHEN is_admin THEN 'ADMIN'::"DefaultPortal" ELSE 'ATTENDEE'::"DefaultPortal" END,
+             updated_at = NOW()
+         WHERE organiser_id = $1`,
+        organiserId,
+      );
+      await tx.auditLog.updateMany({
+        where: { actorId: organiserId },
+        data: { actorId: null },
+      });
+      await tx.supportTicket.deleteMany({ where: { organiserId } });
+      await tx.announcement.deleteMany({ where: { organiserId } });
+      await tx.organiser.delete({ where: { id: organiserId } });
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorRole: 'SUPER_ADMIN',
+        action: 'delete_organiser',
+        entityType: 'organiser',
+        entityId: organiserId,
+        metadata: { adminId, email: org.email, organisation: org.organisation },
+        ip,
+        userAgent,
+      },
+    });
+
+    return { deletedId: organiserId, message: 'Organiser removed successfully.' };
+  }
+
   // ──────────────────────────────────────────────
   // Deletion Requests
   // ──────────────────────────────────────────────

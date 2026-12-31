@@ -2,7 +2,7 @@ use std::sync::Arc;
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 
-use crate::config::Config;
+use crate::{config::Config, security::RateLimiter};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -10,6 +10,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub http: reqwest::Client,
     pub realtime_tx: broadcast::Sender<String>,
+    pub rate_limiter: RateLimiter,
 }
 
 impl AppState {

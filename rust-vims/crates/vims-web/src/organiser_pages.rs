@@ -383,7 +383,7 @@ async fn organiser_account_page() -> Markup {
             h2 id="acc-name" style="margin:4px 0 0;font-size:22px;" { "Loading…" }
             div id="acc-org" style="font-size:13px;font-weight:700;color:#D4B483;" {}
             div id="acc-contact" class="muted" style="color:#CBD5E1;" {}
-            button type="button" class="btn btn-danger" style="margin-top:8px;" onclick="localStorage.clear();location.href='/auth/organiser/login'" { "Sign Out" }
+            button type="button" class="btn btn-danger" style="margin-top:8px;" onclick="vimsConfirmSignOut()" { "Sign Out" }
         }
     };
     let script = r#"

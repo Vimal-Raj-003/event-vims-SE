@@ -10,6 +10,8 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClsService } from 'nestjs-cls';
 import { MailService } from '../mail/mail.service';
+import { SmsService } from '../mail/sms.service';
+import { normalizeMobile } from '../common/utils/phone.util';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 
@@ -38,6 +40,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly cls: ClsService,
     private readonly mailService: MailService,
+    private readonly smsService: SmsService,
   ) {}
 
   // ──────────────────────────────────────────────
@@ -644,12 +647,51 @@ export class AuthService {
     this.logger.log(`OTP requested for: ${dto.email} (event: ${dto.eventId})`);
 
     const eventName = event.name ?? 'VIMS Event';
-    await this.mailService.sendOtpEmail(dto.email, otp, eventName);
+    let mobileE164 = normalizeMobile(attendee.phone);
+    if (!mobileE164) {
+      const userRows = await this.prisma.$queryRawUnsafe<
+        Array<{ mobile_normalized: string | null; mobile: string | null }>
+      >(
+        `SELECT mobile_normalized, mobile FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+        dto.email,
+      );
+      mobileE164 = userRows[0]?.mobile_normalized ?? normalizeMobile(userRows[0]?.mobile);
+    }
+
+    const [mailRes, smsRes] = await Promise.allSettled([
+      this.mailService.sendOtpEmail(dto.email, otp, eventName),
+      mobileE164
+        ? this.smsService.sendOtpSms(mobileE164, otp, eventName)
+        : Promise.resolve({ delivered: false, provider: 'dev_console' as const }),
+    ]);
+
+    const emailDelivered = mailRes.status === 'fulfilled' && mailRes.value.delivered;
+    const smsDelivered = smsRes.status === 'fulfilled' && smsRes.value.delivered;
+    const anyRealDelivery = emailDelivered || smsDelivered;
+
+    if (!anyRealDelivery && this.configService.get<string>('NODE_ENV') === 'production') {
+      throw new BadRequestException('Could not send OTP right now. Please try again shortly.');
+    }
+
+    const channels: string[] = [];
+    if (emailDelivered) channels.push('email');
+    if (smsDelivered) channels.push('sms');
+
+    const message =
+      emailDelivered && smsDelivered
+        ? '6-digit OTP sent to your mobile SMS and email.'
+        : smsDelivered
+          ? '6-digit OTP sent via SMS to your mobile number.'
+          : emailDelivered
+            ? '6-digit OTP sent to your email address. Please check your inbox and spam folder.'
+            : '6-digit OTP generated (configure SMTP/SMS provider for real delivery).';
 
     return {
-      message: 'OTP sent to your email address. Please check your inbox and spam folder.',
+      message,
+      delivery: { emailDelivered, smsDelivered, channels },
+      // Never return test/quick OTP when a real Email or real SMS was delivered!
       otp:
-        this.configService.get<string>('NODE_ENV') !== 'production'
+        this.configService.get<string>('NODE_ENV') !== 'production' && !anyRealDelivery
           ? otp
           : undefined,
     };

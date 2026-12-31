@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../data/models/vims_models.dart';
 import '../../data/services/browser_helper.dart';
 import '../../data/services/vims_api_service.dart';
+import 'vims_popups.dart';
+import 'vims_sonner.dart';
 import 'vims_theme.dart';
 
 /// Smooth native slide-from-right full-page route framed cleanly inside VimsPhoneCanvas
@@ -410,7 +413,7 @@ class VimsMemberProfilePage extends StatelessWidget {
 
   void _copy(BuildContext context, String label, String value) {
     Clipboard.setData(ClipboardData(text: value));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$label copied!')));
+    VimsSonner.show(context, '$label copied!');
   }
 
   @override
@@ -597,7 +600,7 @@ class VimsMemberProfilePage extends StatelessWidget {
           const SizedBox(height: 16),
 
           // Action CTA
-          if (_isConnected && peerId != null)
+          if (_isConnected && peerId != null) ...[
             ElevatedButton.icon(
               onPressed: () => pushVimsPage(
                 context,
@@ -615,8 +618,30 @@ class VimsMemberProfilePage extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
-            )
-          else if (connectionStatus == 'NONE' && onConnect != null)
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  await VimsApiService.downloadAttendeeVCard(peerId!, fullName);
+                  if (context.mounted) {
+                    VimsSonner.show(context, 'Saved $fullName contact card (.vcf)!');
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+                  }
+                }
+              },
+              icon: const Icon(Icons.contact_phone_outlined, size: 18),
+              label: const Text('Download Contact Card (.vcf)',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ] else if (connectionStatus == 'NONE' && onConnect != null)
             ElevatedButton.icon(
               onPressed: () {
                 onConnect!();
@@ -778,9 +803,7 @@ class VimsEventQrPage extends StatelessWidget {
           ElevatedButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: qrUrl));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Event Check-In link copied!')),
-              );
+              VimsSonner.show(context, 'Event Check-In link copied!');
             },
             icon: const Icon(Icons.copy_rounded, size: 17),
             label: const Text('Copy Event Check-In Link',
@@ -942,7 +965,6 @@ class VimsAccountPage extends StatelessWidget {
             const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: () {
-                Navigator.of(context).pop();
                 onLogout!();
               },
               icon: const Icon(Icons.logout_rounded, size: 18),
@@ -1053,7 +1075,10 @@ class _VimsEditBusinessCardPageState extends State<VimsEditBusinessCardPage> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _cityCtrl;
   late final TextEditingController _industryCtrl;
+  Uint8List? _photoBytes;
+  bool _photoChanged = false;
   bool _saving = false;
+  final _picker = ImagePicker();
 
   @override
   void initState() {
@@ -1066,6 +1091,24 @@ class _VimsEditBusinessCardPageState extends State<VimsEditBusinessCardPage> {
     _phoneCtrl = TextEditingController(text: p.phone);
     _cityCtrl = TextEditingController(text: p.city);
     _industryCtrl = TextEditingController(text: p.industry);
+    VimsApiService.loadProfilePhoto(p.email).then((b) {
+      if (mounted && b != null) setState(() => _photoBytes = b);
+    });
+  }
+
+  Future<void> _pickPhoto() async {
+    final file = await _picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 360,
+      imageQuality: 82,
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _photoBytes = bytes;
+      _photoChanged = true;
+    });
   }
 
   @override
@@ -1093,17 +1136,16 @@ class _VimsEditBusinessCardPageState extends State<VimsEditBusinessCardPage> {
         'city': _cityCtrl.text.trim(),
         'industry': _industryCtrl.text.trim(),
       });
+      if (_photoChanged) {
+        await VimsApiService.saveProfilePhoto(widget.profile.email, _photoBytes);
+      }
       widget.onSaved();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Business card updated!')),
-      );
+      VimsSonner.show(context, 'Business card updated!');
       Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
+        VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1122,6 +1164,57 @@ class _VimsEditBusinessCardPageState extends State<VimsEditBusinessCardPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Text('Photo', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: _pickPhoto,
+                      child: CircleAvatar(
+                        radius: 28,
+                        backgroundColor: VimsColors.navy,
+                        backgroundImage: _photoBytes != null ? MemoryImage(_photoBytes!) : null,
+                        child: _photoBytes == null
+                            ? Text(
+                                widget.profile.initials,
+                                style: const TextStyle(
+                                  color: VimsColors.sand,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: _pickPhoto,
+                      icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                      label: Text(
+                        _photoBytes == null ? 'Add Photo' : 'Change Photo',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                      ),
+                    ),
+                    if (_photoBytes != null) ...[
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _photoBytes = null;
+                          _photoChanged = true;
+                        }),
+                        child: const Text(
+                          'Remove',
+                          style: TextStyle(
+                            color: Color(0xFFF43F5E),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
                 const Text('Identity', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
                 Row(
@@ -1189,6 +1282,364 @@ class _VimsEditBusinessCardPageState extends State<VimsEditBusinessCardPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Full-page Saved Visiting-Card Contacts Book (Search, Edit, Delete, Excel & vCard Export)
+class SavedContactsBookPage extends StatefulWidget {
+  final List<ScannedCardDraft>? initialContactsForTest;
+
+  const SavedContactsBookPage({super.key, this.initialContactsForTest});
+
+  @override
+  State<SavedContactsBookPage> createState() => _SavedContactsBookPageState();
+}
+
+class _SavedContactsBookPageState extends State<SavedContactsBookPage> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _loading = true;
+  bool _exporting = false;
+  String? _error;
+  List<ScannedCardDraft> _contacts = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialContactsForTest != null) {
+      _contacts = List<ScannedCardDraft>.from(widget.initialContactsForTest!);
+      _loading = false;
+    } else {
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await VimsApiService.listSavedContacts();
+      if (mounted) setState(() => _contacts = list);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _editContact(ScannedCardDraft c) async {
+    final nameCtrl = TextEditingController(text: c.name);
+    final compCtrl = TextEditingController(text: c.company);
+    final phoneCtrl = TextEditingController(text: c.phone);
+    final emailCtrl = TextEditingController(text: c.email);
+    final addrCtrl = TextEditingController(text: c.address);
+
+    final ok = await showVimsGlassDialog<bool>(
+      context: context,
+      builder: (ctx) => VimsPopupSurface(
+        borderTint: VimsColors.teal,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.edit_note_rounded, color: VimsColors.tealLight, size: 22),
+                  SizedBox(width: 8),
+                  Text('Edit Saved Contact',
+                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
+              const SizedBox(height: 8),
+              TextField(controller: compCtrl, decoration: const InputDecoration(labelText: 'Company')),
+              const SizedBox(height: 8),
+              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
+              const SizedBox(height: 8),
+              TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Email')),
+              const SizedBox(height: 8),
+              TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Address / Notes')),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: VimsColors.teal,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok == true) {
+      c.name = nameCtrl.text.trim();
+      c.company = compCtrl.text.trim();
+      c.phone = phoneCtrl.text.trim();
+      c.email = emailCtrl.text.trim();
+      c.address = addrCtrl.text.trim();
+      try {
+        await VimsApiService.updateContactInDb(c);
+        if (mounted) {
+          setState(() {});
+          VimsSonner.show(context, 'Contact updated!');
+        }
+      } catch (e) {
+        if (mounted) {
+          VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+        }
+      }
+    }
+    nameCtrl.dispose();
+    compCtrl.dispose();
+    phoneCtrl.dispose();
+    emailCtrl.dispose();
+    addrCtrl.dispose();
+  }
+
+  Future<void> _deleteContact(ScannedCardDraft c) async {
+    final id = c.dbId;
+    if (id == null) return;
+    final confirmed = await showVimsConfirmPopup(
+      context: context,
+      title: 'Delete Contact?',
+      message: 'Remove "${c.phoneDisplayName}" from your saved contacts?',
+      confirmLabel: 'Delete',
+      accentColor: VimsColors.rose,
+      icon: Icons.delete_outline_rounded,
+    );
+    if (confirmed != true) return;
+    try {
+      await VimsApiService.deleteContactInDb(id);
+      if (mounted) {
+        setState(() => _contacts.removeWhere((item) => item.dbId == id));
+        VimsSonner.show(context, 'Contact deleted.');
+      }
+    } catch (e) {
+      if (mounted) {
+        VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
+
+  Future<void> _exportExcel(List<ScannedCardDraft> items) async {
+    if (_exporting || items.isEmpty) return;
+    setState(() => _exporting = true);
+    try {
+      await VimsApiService.downloadContactsExcel(items);
+      if (mounted) {
+        VimsSonner.show(context, 'Exported ${items.length} contact(s) to Excel!');
+      }
+    } catch (e) {
+      if (mounted) {
+        VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _exportVcf(List<ScannedCardDraft> items) async {
+    if (_exporting || items.isEmpty) return;
+    setState(() => _exporting = true);
+    try {
+      await VimsApiService.saveCardsToPhone(items, 'vims-saved-contacts.vcf');
+      if (mounted) {
+        VimsSonner.show(context, 'Saved ${items.length} contact(s) as .vcf!');
+      }
+    } catch (e) {
+      if (mounted) {
+        VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final q = _query.trim().toLowerCase();
+    final filtered = _contacts.where((c) {
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.company.toLowerCase().contains(q) ||
+          c.phone.toLowerCase().contains(q) ||
+          c.email.toLowerCase().contains(q);
+    }).toList();
+
+    return VimsFullPageScaffold(
+      title: 'My Saved Contacts',
+      subtitle: '${_contacts.length} visiting-card contact(s)',
+      actions: [
+        IconButton(onPressed: _load, tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded, size: 20)),
+      ],
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: VimsColors.gold,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+          children: [
+            VimsGlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _searchCtrl,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      hintText: 'Search contacts by name, company, phone, or email…',
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            )
+                          : null,
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                  if (filtered.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _exporting ? null : () => _exportExcel(filtered),
+                            icon: const Icon(Icons.table_chart_outlined, size: 16),
+                            label: const Text('Export Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: VimsColors.teal,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _exporting ? null : () => _exportVcf(filtered),
+                            icon: const Icon(Icons.contact_phone_outlined, size: 16),
+                            label: const Text('Save to Phone (.vcf)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
+                    )
+                  else if (_error != null)
+                    Center(
+                      child: Column(
+                        children: [
+                          Text(_error!, style: const TextStyle(color: Color(0xFFF43F5E))),
+                          TextButton(onPressed: _load, child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  else if (filtered.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 22),
+                      child: Center(
+                        child: Text(
+                          'No saved visiting-card contacts yet. Scan cards from the Scan tab to build your contact book!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
+                        ),
+                      ),
+                    )
+                  else
+                    ...filtered.map(
+                      (c) => Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: isDark ? Colors.white.withValues(alpha: 0.04) : VimsColors.cream,
+                          border: Border.all(color: VimsColors.gold.withValues(alpha: 0.16)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    c.phoneDisplayName,
+                                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                  ),
+                                  if (c.phone.isNotEmpty)
+                                    Text(c.phone, style: const TextStyle(fontSize: 12, color: VimsColors.tealLight)),
+                                  if (c.email.isNotEmpty)
+                                    Text(c.email, style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark)),
+                                  if (c.address.isNotEmpty)
+                                    Text(c.address, style: const TextStyle(fontSize: 11, color: VimsColors.mutedDark)),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => _editContact(c),
+                              tooltip: 'Edit Contact',
+                              icon: const Icon(Icons.edit_outlined, size: 18, color: VimsColors.gold),
+                            ),
+                            IconButton(
+                              onPressed: () => _deleteContact(c),
+                              tooltip: 'Delete Contact',
+                              icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFF43F5E)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

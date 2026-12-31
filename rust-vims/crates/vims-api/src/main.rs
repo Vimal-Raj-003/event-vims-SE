@@ -4,22 +4,55 @@ mod auth;
 mod config;
 mod contacts;
 mod error;
+mod mail;
 mod organiser;
+mod security;
 mod state;
+mod unified_auth;
+mod web_compat;
 mod ws;
+#[cfg(test)]
+mod security_tests;
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use axum::{extract::DefaultBodyLimit, routing::get, Json, Router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::broadcast;
-use tower_http::{
-    compression::CompressionLayer,
-    cors::{Any, CorsLayer},
-    trace::TraceLayer,
-};
+use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::{config::Config, state::AppState};
+use crate::{config::Config, security::RateLimiter, state::AppState};
+
+pub fn build_app(state: AppState) -> Router {
+    let cors = security::build_cors_layer(&state.config);
+    let api_router = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(serde_json::json!({
+                    "status": "ok",
+                    "engine": "vims-events-rust-axum-sqlx",
+                    "ui": "vims-web-maud-rust"
+                }))
+            }),
+        )
+        .nest("/auth", auth::router().merge(unified_auth::router()))
+        .merge(attendees::router())
+        .merge(contacts::router())
+        .merge(organiser::router())
+        .merge(admin::router())
+        .merge(web_compat::router());
+
+    Router::new()
+        .merge(vims_web::router())
+        .nest("/api/v1", api_router)
+        .route("/ws", get(ws::ws_handler))
+        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
+        .layer(CompressionLayer::new())
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
 
 #[tokio::main]
 async fn main() {
@@ -46,6 +79,8 @@ async fn main() {
         .await
         .expect("Failed to connect to PostgreSQL (check DATABASE_URL)");
 
+    let _ = unified_auth::ensure_login_activity_table(&db).await;
+
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(110))
         .build()
@@ -58,39 +93,10 @@ async fn main() {
         config: Arc::new(cfg.clone()),
         http,
         realtime_tx,
+        rate_limiter: RateLimiter::new(),
     };
 
-    let api_router = Router::new()
-        .route(
-            "/health",
-            get(|| async {
-                Json(serde_json::json!({
-                    "status": "ok",
-                    "engine": "vims-events-rust-axum-sqlx",
-                    "ui": "vims-web-maud-rust"
-                }))
-            }),
-        )
-        .nest("/auth", auth::router())
-        .merge(attendees::router())
-        .merge(contacts::router())
-        .merge(organiser::router())
-        .merge(admin::router());
-
-    let app = Router::new()
-        .merge(vims_web::router())
-        .nest("/api/v1", api_router)
-        .route("/ws", get(ws::ws_handler))
-        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
-        .layer(CompressionLayer::new())
-        .layer(
-            CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
-        )
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+    let app = build_app(state);
 
     let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port)
         .parse()

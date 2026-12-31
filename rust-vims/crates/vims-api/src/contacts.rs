@@ -2,7 +2,7 @@ use axum::{
     extract::{Form, Multipart, Path, State},
     http::{header, StatusCode},
     response::IntoResponse,
-    routing::{delete, get, patch, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use base64::Engine;
@@ -36,10 +36,16 @@ pub fn router() -> Router<AppState> {
 
 async fn scan_visiting_card(
     State(state): State<AppState>,
+    user: AuthUser,
     mut multipart: Multipart,
 ) -> AppResult<Json<serde_json::Value>> {
+    state.rate_limiter.check(
+        "ocr_scan",
+        user.effective_user_id(),
+        20,
+        std::time::Duration::from_secs(300),
+    )?;
     let mut img_bytes: Option<Vec<u8>> = None;
-    let mut file_name = "card.jpg".to_string();
 
     while let Some(field) = multipart
         .next_field()
@@ -47,9 +53,6 @@ async fn scan_visiting_card(
         .map_err(|e| AppError::BadRequest(format!("Invalid multipart upload: {e}")))?
     {
         if field.name() == Some("image") || img_bytes.is_none() {
-            if let Some(name) = field.file_name() {
-                file_name = name.to_string();
-            }
             let data = field
                 .bytes()
                 .await
@@ -68,47 +71,27 @@ async fn scan_visiting_card(
     let mime = detect_image_mime(&bytes)
         .ok_or_else(|| AppError::BadRequest("Only genuine JPEG, PNG, or WebP images are supported".into()))?;
 
-    // Primary Method 1: Gemini Vision Multi-Card Structured JSON (4-7s, 0% local RAM) if GEMINI_API_KEY is configured
-    if let Some(api_key) = state.config.gemini_api_key.as_deref() {
-        match call_gemini_multi_card(&state.http, api_key, &bytes, mime).await {
-            Ok(gemini_res) if !gemini_res.cards.is_empty() => {
-                tracing::info!("Gemini extracted {} cards", gemini_res.cards.len());
-                return Ok(Json(serde_json::to_value(gemini_res).unwrap_or_default()));
-            }
-            Ok(_) => tracing::warn!("Gemini returned 0 cards — falling back to local OCR"),
-            Err(err) => tracing::warn!("Gemini Vision failed ({err}) — falling back to local OCR"),
+    // Pure Rust-mediated Gemini Vision OCR (no Python/FastAPI sidecar — API key kept strictly on Rust server via x-goog-api-key header)
+    let api_key = state.config.gemini_api_key.as_deref().ok_or_else(|| {
+        AppError::Internal(
+            "GEMINI_API_KEY is not configured on the Rust server. Please configure GEMINI_API_KEY to scan visiting cards."
+                .into(),
+        )
+    })?;
+
+    match call_gemini_multi_card(&state.http, api_key, &bytes, mime).await {
+        Ok(gemini_res) => {
+            tracing::info!("Gemini OCR extracted {} card(s)", gemini_res.cards.len());
+            Ok(Json(serde_json::to_value(gemini_res).unwrap_or_default()))
         }
-    } else {
-        tracing::info!("GEMINI_API_KEY not configured — using local OCR sidecar");
+        Err(err) => {
+            tracing::warn!("Gemini Vision OCR failed: {err}");
+            Err(AppError::Internal(
+                "Could not extract visiting card details right now. Please try a clearer photo or enter details manually."
+                    .into(),
+            ))
+        }
     }
-
-    // Automatic Free Offline Backup: FastAPI RapidOCR sidecar on :8001
-    let part = reqwest::multipart::Part::bytes(bytes)
-        .file_name(file_name)
-        .mime_str(mime)
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-    let form = reqwest::multipart::Form::new().part("image", part);
-
-    let url = format!("{}/scan-card", state.config.ocr_service_url);
-    let resp = state
-        .http
-        .post(&url)
-        .multipart(form)
-        .timeout(std::time::Duration::from_secs(110))
-        .send()
-        .await
-        .map_err(|e| AppError::Internal(format!("OCR sidecar unreachable: {e}")))?;
-
-    if !resp.status().is_success() {
-        return Err(AppError::Internal(format!("OCR sidecar returned HTTP {}", resp.status())));
-    }
-
-    let json_val: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| AppError::Internal(format!("Invalid OCR response JSON: {e}")))?;
-
-    Ok(Json(json_val))
 }
 
 #[derive(Deserialize)]
@@ -129,6 +112,8 @@ struct GeminiRawCard {
     #[serde(default)]
     website: Option<String>,
     #[serde(default)]
+    linkedin: Option<String>,
+    #[serde(default)]
     verification_note: Option<String>,
 }
 
@@ -136,6 +121,24 @@ struct GeminiRawCard {
 struct GeminiBatchPayload {
     #[serde(default)]
     cards: Vec<GeminiRawCard>,
+}
+
+/// Build the Gemini generateContent endpoint URL WITHOUT embedding the API key.
+/// The API key MUST always be sent via the `x-goog-api-key` HTTP header.
+pub(crate) fn gemini_endpoint_url(model_id: &str) -> String {
+    format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+    )
+}
+
+/// Sanitize Gemini error messages so API keys, query strings, or card PII never enter logs.
+pub(crate) fn sanitize_gemini_error(model_id: &str, status_or_kind: &str) -> String {
+    let clean: String = status_or_kind
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == ' ' || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    format!("{model_id} ({clean})")
 }
 
 async fn call_gemini_multi_card(
@@ -146,9 +149,9 @@ async fn call_gemini_multi_card(
 ) -> Result<ScanCardResponse, String> {
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
     let prompt = "Extract EVERY visible visiting/business card from this photo (including dark/black cards, sideways/rotated cards, and stylized logo cards) into strict JSON: \
-        {\"cards\":[{\"personName\":\"\",\"businessName\":\"\",\"phones\":[],\"emails\":[],\"address\":\"\",\"designation\":\"\",\"website\":\"\",\"verificationNote\":\"\"}]}. \
+        {\"cards\":[{\"personName\":\"\",\"businessName\":\"\",\"phones\":[],\"emails\":[],\"address\":\"\",\"designation\":\"\",\"website\":\"\",\"linkedin\":\"\",\"verificationNote\":\"\"}]}. \
         Rules: Never invent missing data (use empty string). Read stylized/logo company names (join brand and legal name with ' / ' if both appear). \
-        Never put job titles (CEO, Founder, Director, Manager) in personName. Preserve ALL phone numbers (with +91/country code if shown) and ALL emails. \
+        Never put job titles (CEO, Founder, Director, Manager) in personName. Preserve ALL phone numbers (with +91/country code if shown), ALL emails, website URL, and LinkedIn URL if printed. \
         Join multi-line addresses cleanly with commas into address. \
         If no person name is printed, leave personName empty and put company in businessName.";
 
@@ -170,11 +173,10 @@ async fn call_gemini_multi_card(
     let mut last_err = "No Gemini model succeeded".to_string();
 
     for model_id in candidate_models {
-        let endpoint = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
-        );
+        let endpoint = gemini_endpoint_url(model_id);
         match http
             .post(&endpoint)
+            .header("x-goog-api-key", api_key)
             .json(&body)
             .timeout(std::time::Duration::from_secs(45))
             .send()
@@ -192,10 +194,17 @@ async fn call_gemini_multi_card(
                 }
             }
             Ok(res) => {
-                last_err = format!("{model_id} HTTP {}", res.status());
+                last_err = sanitize_gemini_error(model_id, &format!("HTTP {}", res.status().as_u16()));
             }
             Err(e) => {
-                last_err = format!("{model_id} err: {e}");
+                let kind = if e.is_timeout() {
+                    "timeout"
+                } else if e.is_connect() {
+                    "connect_error"
+                } else {
+                    "request_error"
+                };
+                last_err = sanitize_gemini_error(model_id, kind);
             }
         }
     }
@@ -204,7 +213,7 @@ async fn call_gemini_multi_card(
 
     // Gemini 3.x may return {"cards":[...]}, [{"cards":[...]}], or directly [card1, card2, ...]
     let parsed_val: serde_json::Value =
-        serde_json::from_str(text.trim()).map_err(|e| format!("Invalid Gemini JSON: {e}"))?;
+        serde_json::from_str(text.trim()).map_err(|_| "Invalid Gemini JSON response".to_string())?;
     let raw_cards_val: Vec<serde_json::Value> = if let Some(arr) = parsed_val.get("cards").and_then(|v| v.as_array()) {
         arr.clone()
     } else if let Some(top_arr) = parsed_val.as_array() {
@@ -235,6 +244,7 @@ async fn call_gemini_multi_card(
         let raw_addr = raw.address.unwrap_or_default();
         let raw_desig = raw.designation.unwrap_or_default();
         let raw_web = raw.website.unwrap_or_default();
+        let raw_linkedin = raw.linkedin.unwrap_or_default();
         let raw_note = raw.verification_note.unwrap_or_default();
 
         let joined_phones = format_display_phones(&raw_phones.join(" / "));
@@ -274,6 +284,7 @@ async fn call_gemini_multi_card(
                 city: address.split(',').next_back().unwrap_or("").trim().to_string(),
                 address,
                 website_url: raw_web.trim().to_string(),
+                linkedin_url: raw_linkedin.trim().to_string(),
                 verification_note: raw_note.trim().to_string(),
             },
             raw_text: String::new(),
@@ -295,11 +306,12 @@ async fn call_gemini_multi_card(
             city: String::new(),
             address: String::new(),
             website_url: String::new(),
+            linkedin_url: String::new(),
             verification_note: String::new(),
         });
 
     Ok(ScanCardResponse {
-        source: "gemini-2.5-flash".into(),
+        source: used_model,
         confidence: 97,
         quality_score: 97,
         card_count: items.len(),
@@ -758,22 +770,38 @@ struct VCardForm {
     mode: Option<String>,
 }
 
-async fn serve_vcard_bundle(Form(form): Form<VCardForm>) -> impl IntoResponse {
-    let fname = form
+async fn serve_vcard_bundle(
+    _user: AuthUser,
+    Form(form): Form<VCardForm>,
+) -> AppResult<impl IntoResponse> {
+    if form.vcf.len() > 2 * 1024 * 1024 {
+        return Err(AppError::BadRequest("vCard payload too large".into()));
+    }
+    let clean_name: String = form
         .filename
         .unwrap_or_else(|| "vims-contacts.vcf".into())
-        .replace(['"', '/', '\\'], "");
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .take(80)
+        .collect();
+    let fname = if clean_name.is_empty() {
+        "vims-contacts.vcf".to_string()
+    } else if clean_name.ends_with(".vcf") {
+        clean_name
+    } else {
+        format!("{clean_name}.vcf")
+    };
     let disp = if form.mode.as_deref() == Some("attachment") {
         format!("attachment; filename=\"{fname}\"")
     } else {
         format!("inline; filename=\"{fname}\"")
     };
-    (
+    Ok((
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "text/vcard; charset=utf-8".to_string()),
             (header::CONTENT_DISPOSITION, disp),
         ],
         form.vcf,
-    )
+    ))
 }

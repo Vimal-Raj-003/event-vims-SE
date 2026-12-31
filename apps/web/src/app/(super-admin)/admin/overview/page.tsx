@@ -248,22 +248,34 @@ export default function AdminOverviewPage() {
 
         <div className="flex flex-wrap gap-2 pt-1">
           <Link
-            href="/admin/users"
-            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
-          >
-            User Management →
-          </Link>
-          <Link
-            href="/admin/organiser-applications"
+            href="/admin/requests"
             className="rounded-xl bg-[#D4B483]/20 border border-[#D4B483]/40 px-3 py-1.5 text-[11px] font-bold text-[#E6DEC8] hover:bg-[#D4B483]/30 transition-colors"
           >
-            Organiser Apps ({analytics.pendingOrganiserApplications ?? 0}) →
+            Request Handling ({(analytics.pendingEvents ?? 0) + (analytics.pendingOrganiserApplications ?? 0) + (analytics.pendingDeletionRequests ?? 0) + (analytics.openSupportTickets ?? 0)}) →
           </Link>
           <Link
-            href="/admin/admins"
+            href="/admin/events"
             className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
           >
-            Admins →
+            Live &amp; Old Events →
+          </Link>
+          <Link
+            href="/admin/data"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
+          >
+            Data (Edit / Delete) →
+          </Link>
+          <Link
+            href="/admin/exports"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
+          >
+            Exports →
+          </Link>
+          <Link
+            href="/admin/settings"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 transition-colors"
+          >
+            Settings →
           </Link>
         </div>
       </motion.div>
@@ -292,13 +304,13 @@ export default function AdminOverviewPage() {
           + Create Event
         </Link>
         <Link
-          href="/admin/attendees"
+          href="/admin/data"
           className="rounded-2xl bg-[#0E1F3D] px-3.5 py-2.5 lg:py-3 text-center text-xs font-extrabold text-[#F7F4EE] shadow-sm hover:brightness-110 transition-all"
         >
-          Attendees Directory
+          Data Manager
         </Link>
         <Link
-          href="/admin/support-tickets"
+          href="/admin/requests?tab=tickets"
           className="rounded-2xl ios-glass px-3.5 py-2.5 lg:py-3 flex items-center justify-between text-xs font-bold text-foreground hover:border-[#0D9488]/40 transition-colors"
         >
           <span>Tickets</span>
@@ -307,7 +319,7 @@ export default function AdminOverviewPage() {
           </span>
         </Link>
         <Link
-          href="/admin/deletion-requests"
+          href="/admin/requests?tab=deletions"
           className="rounded-2xl ios-glass px-3.5 py-2.5 lg:py-3 flex items-center justify-between text-xs font-bold text-foreground hover:border-[#0D9488]/40 transition-colors"
         >
           <span>Deletions</span>

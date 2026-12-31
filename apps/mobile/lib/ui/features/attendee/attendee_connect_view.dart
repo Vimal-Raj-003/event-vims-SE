@@ -1,20 +1,30 @@
 ﻿import 'package:flutter/material.dart';
 import '../../../data/models/vims_models.dart';
+import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_flash_cards.dart';
 import '../../core/vims_pages.dart';
+import '../../core/vims_popups.dart';
+import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
-/// "Events" â€” Event Communities / Groups (Live & Previous) -> Tap any event to browse all members & connected profiles
+/// "Events" — Event Communities / Groups (Live & Previous) + Public Event Discovery
 class AttendeeConnectView extends StatefulWidget {
   final List<HistoryEventItem> events;
   final List<ConnectionSummary> connections;
   final VoidCallback? onGoScan;
+  final VoidCallback? onEventRegistered;
+  final int initialSubTab; // 0: My Communities, 1: Discover Events
+  final ScrollController? scrollController;
 
   const AttendeeConnectView({
     super.key,
     required this.events,
     this.connections = const [],
     this.onGoScan,
+    this.onEventRegistered,
+    this.initialSubTab = 0,
+    this.scrollController,
   });
 
   @override
@@ -22,6 +32,9 @@ class AttendeeConnectView extends StatefulWidget {
 }
 
 class _AttendeeConnectViewState extends State<AttendeeConnectView> {
+  // Top sub-tab: 0 = My Communities, 1 = Discover Events
+  late int _subTab;
+
   // Community list state
   String _eventScope = 'all'; // all | live | past
   HistoryEventItem? _activeEvent;
@@ -32,11 +45,120 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
   final _searchCtrl = TextEditingController();
   bool _loading = false;
   List<DirectoryMember> _members = [];
+  List<Map<String, dynamic>> _eventAnnouncements = [];
+
+  // Public Event Discovery state
+  final _discoverSearchCtrl = TextEditingController();
+  String _discoverQuery = '';
+  bool _loadingDiscover = false;
+  String? _discoverError;
+  List<PublicEventSummary> _publicEvents = [];
+  final Set<String> _registeringIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _subTab = widget.initialSubTab;
+    _loadPublicEvents();
+  }
+
+  @override
+  void didUpdateWidget(covariant AttendeeConnectView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSubTab != oldWidget.initialSubTab) {
+      setState(() {
+        _subTab = widget.initialSubTab;
+        if (_subTab == 1) _activeEvent = null;
+      });
+      if (_subTab == 1) _loadPublicEvents();
+    }
+  }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _discoverSearchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPublicEvents() async {
+    setState(() {
+      _loadingDiscover = true;
+      _discoverError = null;
+    });
+    try {
+      final list = await VimsApiService.listPublicEvents(search: _discoverQuery);
+      if (mounted) {
+        setState(() {
+          _publicEvents = list;
+          _discoverError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _discoverError = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingDiscover = false);
+    }
+  }
+
+  bool _isRegisteredFor(PublicEventSummary ev) {
+    return widget.events.any((e) => e.eventId == ev.id || e.slug == ev.slug);
+  }
+
+  Future<bool> _registerForEvent(PublicEventSummary ev) async {
+    if (_registeringIds.contains(ev.id) || _isRegisteredFor(ev) || ev.isFull) return false;
+    final confirmed = await showVimsConfirmPopup(
+      context: context,
+      title: 'Register for Event?',
+      message:
+          'Join "${ev.name}" at ${ev.venue}? Your verified attendee profile will be added to this event community.',
+      confirmLabel: 'Confirm Registration',
+      accentColor: VimsColors.teal,
+      icon: Icons.event_available_rounded,
+    );
+    if (confirmed != true) return false;
+
+    setState(() => _registeringIds.add(ev.id));
+    try {
+      final res = await VimsApiService.registerForPublicEvent(ev.id);
+      widget.onEventRegistered?.call();
+      await _loadPublicEvents();
+      if (mounted) {
+        VimsSonner.success(
+          context,
+          (res['message'] ?? 'Registered for ${ev.name}!').toString(),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        VimsSonner.error(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _registeringIds.remove(ev.id));
+    }
+  }
+
+  void _openPublicEventDetail(PublicEventSummary ev) {
+    final alreadyRegistered = _isRegisteredFor(ev);
+    pushVimsPage<void>(
+      context,
+      PublicEventDetailPage(
+        event: ev,
+        isRegistered: alreadyRegistered,
+        isAuthenticated: true,
+        onRegister: () => _registerForEvent(ev),
+        onOpenCommunity: () {
+          Navigator.of(context).pop();
+          final matched = widget.events.where((e) => e.eventId == ev.id || e.slug == ev.slug).toList();
+          setState(() => _subTab = 0);
+          if (matched.isNotEmpty) _openEventGroup(matched.first);
+        },
+      ),
+    );
   }
 
   void _openEventGroup(HistoryEventItem event) {
@@ -46,8 +168,19 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
       _selectedIndustry = 'All';
       _searchCtrl.clear();
       _members = [];
+      _eventAnnouncements = [];
     });
     _loadMembers(event.eventId);
+    _loadEventAnnouncements(event.eventId);
+  }
+
+  Future<void> _loadEventAnnouncements(String eid) async {
+    try {
+      final list = await VimsApiService.listEventAnnouncements(eid);
+      if (mounted && _activeEvent?.eventId == eid) {
+        setState(() => _eventAnnouncements = list);
+      }
+    } catch (_) {}
   }
 
   void _closeEventGroup() {
@@ -88,15 +221,11 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
     try {
       await VimsApiService.sendConnectionRequest(m.id, eid);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Connection request sent to ${m.fullName}!')),
-      );
+      VimsSonner.show(context, 'Connection request sent to ${m.fullName}!');
       _loadMembers(eid);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
+      VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
@@ -112,21 +241,53 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
 
   void _openProfileSheet(DirectoryMember m) {
     final eventName = _activeEvent?.name ?? '';
-    pushVimsPage(
+    final isLive = _activeEvent?.isLive ?? true;
+    final summary = ConnectionSummary(
+      id: m.id,
+      peerId: m.id,
+      fullName: m.fullName,
+      designation: m.designation,
+      company: m.company,
+      phone: m.connectionStatus == 'ACCEPTED' ? m.phone : '',
+      email: m.connectionStatus == 'ACCEPTED' ? m.email : '',
+      city: m.connectionStatus == 'ACCEPTED' ? m.city : '',
+      industry: m.industry,
+      eventName: eventName,
+      status: m.connectionStatus,
+      isIncoming: false,
+      isLiveEvent: isLive,
+    );
+    showConnectionFlashCardPopup(
       context,
-      VimsMemberProfilePage(
-        fullName: m.fullName,
-        initials: m.initials,
-        designation: m.designation,
-        company: m.company,
-        industry: m.industry,
-        city: m.city,
-        phone: m.phone,
-        email: m.email,
-        eventName: eventName,
-        connectionStatus: m.connectionStatus,
-        peerId: m.id,
-        onConnect: m.connectionStatus == 'NONE' ? () => _connect(m) : null,
+      summary,
+      onConnect: m.connectionStatus == 'NONE' ? () => _connect(m) : null,
+      onChat: m.connectionStatus == 'ACCEPTED'
+          ? () => pushVimsPage(
+                context,
+                VimsPrivateChatPage(
+                  peerId: m.id,
+                  peerName: m.fullName,
+                  peerSubtitle:
+                      [m.designation, m.company].where((s) => s.isNotEmpty).join(' · '),
+                ),
+              )
+          : null,
+      onOpenFullProfile: () => pushVimsPage(
+        context,
+        VimsMemberProfilePage(
+          fullName: m.fullName,
+          initials: m.initials,
+          designation: m.designation,
+          company: m.company,
+          industry: m.industry,
+          city: m.city,
+          phone: m.phone,
+          email: m.email,
+          eventName: eventName,
+          connectionStatus: m.connectionStatus,
+          peerId: m.id,
+          onConnect: m.connectionStatus == 'NONE' ? () => _connect(m) : null,
+        ),
       ),
     );
   }
@@ -140,7 +301,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
     return _buildEventCommunitiesHub(isDark);
   }
 
-  // â”€â”€ VIEW 1: EVENT COMMUNITIES / GROUPS HUB (LIVE + PREVIOUS) â”€â”€
+  // ── VIEW 1: EVENT COMMUNITIES + PUBLIC EVENT DISCOVERY HUB ──
   Widget _buildEventCommunitiesHub(bool isDark) {
     final liveEvents = widget.events.where((e) => e.isLive).toList();
     final pastEvents = widget.events.where((e) => !e.isLive).toList();
@@ -150,95 +311,289 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
       return true;
     }).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
-      children: [
-        VimsGlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: VimsColors.teal.withValues(alpha: 0.16),
-                    ),
-                    child: const Icon(Icons.groups_rounded, color: VimsColors.tealLight, size: 22),
-                  ),
-                  const SizedBox(width: 11),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Event Communities',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+    return RefreshIndicator(
+      onRefresh: _loadPublicEvents,
+      color: VimsColors.gold,
+      child: ListView(
+        controller: widget.scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 118),
+        children: [
+          // Top Segmented Switcher: My Communities | Discover Events
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+              border: Border.all(color: VimsColors.gold.withValues(alpha: 0.22)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _subTab = 0),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        color: _subTab == 0 ? VimsColors.teal : Colors.transparent,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'My Communities (${widget.events.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _subTab == 0 ? Colors.white : VimsColors.mutedDark,
                         ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Your live & previous event groups',
-                          style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _subTab = 1);
+                      if (_publicEvents.isEmpty && !_loadingDiscover) _loadPublicEvents();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        color: _subTab == 1 ? VimsColors.teal : Colors.transparent,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Discover Events (${_publicEvents.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _subTab == 1 ? Colors.white : VimsColors.mutedDark,
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  _scopePill('all', 'All (${widget.events.length})'),
-                  const SizedBox(width: 6),
-                  _scopePill('live', 'Live (${liveEvents.length})'),
-                  const SizedBox(width: 6),
-                  _scopePill('past', 'Previous (${pastEvents.length})'),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (filteredEvents.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(
-                      _eventScope == 'past'
-                          ? 'No previous event communities yet. Events you attend will stay here forever!'
-                          : _eventScope == 'live'
-                              ? 'No live event right now. Scan an event QR to join!'
-                              : 'You have not joined any event community yet.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                    ),
-                  ),
-                )
-              else
-                ...filteredEvents.map((e) => _buildCommunityCard(e, isDark)),
-              if (widget.onGoScan != null) ...[
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: widget.onGoScan,
-                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
-                    label: const Text(
-                      'Join Another Event via QR',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isDark ? VimsColors.sand : VimsColors.navy,
-                      side: BorderSide(color: VimsColors.gold.withValues(alpha: 0.35)),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
                     ),
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_subTab == 1)
+            _buildDiscoverEventsCard(isDark)
+          else
+            VimsGlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: VimsColors.teal.withValues(alpha: 0.16),
+                        ),
+                        child: const Icon(Icons.groups_rounded, color: VimsColors.tealLight, size: 22),
+                      ),
+                      const SizedBox(width: 11),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Event Communities',
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Your live & previous event groups',
+                              style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _scopePill('all', 'All (${widget.events.length})'),
+                      const SizedBox(width: 6),
+                      _scopePill('live', 'Live (${liveEvents.length})'),
+                      const SizedBox(width: 6),
+                      _scopePill('past', 'Previous (${pastEvents.length})'),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (filteredEvents.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          _eventScope == 'past'
+                              ? 'No previous event communities yet. Events you attend will stay here forever!'
+                              : _eventScope == 'live'
+                                  ? 'No live event right now. Scan an event QR or discover upcoming events!'
+                                  : 'You have not joined any event community yet.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
+                        ),
+                      ),
+                    )
+                  else
+                    ...filteredEvents.map((e) => _buildCommunityCard(e, isDark)),
+                  if (widget.onGoScan != null) ...[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: widget.onGoScan,
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                        label: const Text(
+                          'Join Another Event via QR',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: isDark ? VimsColors.sand : VimsColors.navy,
+                          side: BorderSide(color: VimsColors.gold.withValues(alpha: 0.35)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiscoverEventsCard(bool isDark) {
+    return VimsGlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  color: VimsColors.gold.withValues(alpha: 0.18),
+                ),
+                child: const Icon(Icons.explore_rounded, color: VimsColors.gold, size: 22),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Discover Events',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Browse published upcoming business networking events',
+                      style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: _loadPublicEvents,
+                tooltip: 'Refresh Events',
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _discoverSearchCtrl,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              hintText: 'Search upcoming events by name, venue, or host…',
+              suffixIcon: _discoverQuery.isNotEmpty
+                  ? IconButton(
+                      onPressed: () {
+                        _discoverSearchCtrl.clear();
+                        setState(() => _discoverQuery = '');
+                        _loadPublicEvents();
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    )
+                  : null,
+            ),
+            onChanged: (v) {
+              setState(() => _discoverQuery = v);
+              _loadPublicEvents();
+            },
+          ),
+          if (_discoverError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: VimsColors.rose.withValues(alpha: 0.14),
+                border: Border.all(color: VimsColors.rose.withValues(alpha: 0.40)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFF43F5E)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _discoverError!,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _loadPublicEvents,
+                    child: const Text('Retry', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (_loadingDiscover && _publicEvents.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
+            )
+          else if (_publicEvents.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 22),
+              child: Center(
+                child: Text(
+                  _discoverQuery.isNotEmpty
+                      ? 'No upcoming published events matched "$_discoverQuery".'
+                      : 'No upcoming published events available right now.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
+                ),
+              ),
+            )
+          else
+            ..._publicEvents.map(
+              (ev) => PublicEventCard(
+                event: ev,
+                isRegistered: _isRegisteredFor(ev),
+                isDark: isDark,
+                onTap: () => _openPublicEventDetail(ev),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -391,7 +746,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                 ),
                 const Spacer(),
                 Text(
-                  'Open â†’',
+                  'Open →',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
@@ -427,7 +782,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
     );
   }
 
-  // â”€â”€ VIEW 2: INSIDE AN EVENT COMMUNITY (MEMBERS + CONNECTED PROFILES) â”€â”€
+  // ── VIEW 2: INSIDE AN EVENT COMMUNITY (MEMBERS + CONNECTED PROFILES) ──
   Widget _buildEventCommunityDetail(HistoryEventItem event, bool isDark) {
     final connectedCount = _members.where((m) => m.isConnected).length;
     final discoverCount = _members.length - connectedCount;
@@ -589,6 +944,62 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
           ),
           const SizedBox(height: 12),
 
+          if (_eventAnnouncements.isNotEmpty) ...[
+            VimsGlassCard(
+              radius: 20,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.campaign_rounded, size: 16, color: VimsColors.tealLight),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Event Announcements (${_eventAnnouncements.length})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: VimsColors.tealLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ..._eventAnnouncements.take(3).map(
+                        (a) => Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: isDark ? Colors.white.withValues(alpha: 0.04) : VimsColors.cream,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (a['title'] ?? '').toString(),
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                              ),
+                              if ((a['body'] ?? '').toString().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    (a['body'] ?? '').toString(),
+                                    style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
           VimsGlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -597,7 +1008,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   controller: _searchCtrl,
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search_rounded, size: 20),
-                    hintText: 'Search members by name, company, or industryâ€¦',
+                    hintText: 'Search members by name, company, or industry…',
                   ),
                   onChanged: (_) => _loadMembers(event.eventId),
                 ),
@@ -790,7 +1201,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   ),
                   if (m.designation.isNotEmpty || m.company.isNotEmpty)
                     Text(
-                      [m.designation, m.company].where((s) => s.isNotEmpty).join(' Â· '),
+                      [m.designation, m.company].where((s) => s.isNotEmpty).join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
@@ -798,7 +1209,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   // Privacy rule: Industry, City, Phone & Email unlock ONLY after request is ACCEPTED
                   if (isConnected && (m.industry.isNotEmpty || m.city.isNotEmpty))
                     Text(
-                      [m.industry, m.city].where((s) => s.isNotEmpty).join(' Â· '),
+                      [m.industry, m.city].where((s) => s.isNotEmpty).join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: VimsColors.mutedDark),
@@ -807,7 +1218,7 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
                       child: Text(
-                        [m.phone, m.email].where((s) => s.isNotEmpty).join(' Â· '),
+                        [m.phone, m.email].where((s) => s.isNotEmpty).join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -869,6 +1280,549 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String formatPublicEventDate(String raw) {
+  final dt = DateTime.tryParse(raw.trim());
+  if (dt == null) return raw.trim().isEmpty ? 'Date TBA' : raw.trim();
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year} · $hh:$mm';
+}
+
+/// Reusable VIMS Public Event Discovery Card
+class PublicEventCard extends StatelessWidget {
+  final PublicEventSummary event;
+  final bool isRegistered;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const PublicEventCard({
+    super.key,
+    required this.event,
+    required this.isRegistered,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeText = isRegistered
+        ? 'REGISTERED'
+        : event.isFull
+            ? 'FULL'
+            : 'OPEN';
+    final badgeColor = isRegistered
+        ? VimsColors.emerald
+        : event.isFull
+            ? const Color(0xFFF43F5E)
+            : VimsColors.tealLight;
+
+    final capacityLabel = event.capacity != null
+        ? (event.isFull
+            ? 'Full (${event.attendeeCount}/${event.capacity})'
+            : '${event.spotsRemaining} spots left')
+        : '${event.attendeeCount} registered';
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          color: isDark ? Colors.white.withValues(alpha: 0.04) : VimsColors.cream,
+          border: Border.all(
+            color: isRegistered
+                ? VimsColors.emerald.withValues(alpha: 0.42)
+                : VimsColors.gold.withValues(alpha: 0.22),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: badgeColor.withValues(alpha: 0.16),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: badgeColor),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    formatPublicEventDate(event.startAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: VimsColors.mutedDark),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, size: 18, color: VimsColors.gold),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              event.name,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+            if (event.description.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                event.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 14, color: VimsColors.tealLight),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    event.venue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    event.organisation.isNotEmpty
+                        ? 'Hosted by ${event.organisation}'
+                        : 'Hosted by ${event.organiserName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: VimsColors.sand),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  capacityLabel,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: event.isFull ? const Color(0xFFF43F5E) : VimsColors.tealLight,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-page Public Event Detail & Registration Screen
+class PublicEventDetailPage extends StatefulWidget {
+  final PublicEventSummary event;
+  final bool isRegistered;
+  final bool isAuthenticated;
+  final Future<bool> Function()? onRegister;
+  final VoidCallback? onOpenCommunity;
+  final ValueChanged<String>? onStartOtpCheckIn;
+
+  const PublicEventDetailPage({
+    super.key,
+    required this.event,
+    required this.isRegistered,
+    required this.isAuthenticated,
+    this.onRegister,
+    this.onOpenCommunity,
+    this.onStartOtpCheckIn,
+  });
+
+  @override
+  State<PublicEventDetailPage> createState() => _PublicEventDetailPageState();
+}
+
+class _PublicEventDetailPageState extends State<PublicEventDetailPage> {
+  late bool _registered;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _registered = widget.isRegistered;
+  }
+
+  Future<void> _handleRegister() async {
+    if (_busy || _registered || widget.event.isFull || widget.onRegister == null) return;
+    setState(() => _busy = true);
+    try {
+      final ok = await widget.onRegister!();
+      if (ok && mounted) {
+        setState(() => _registered = true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ev = widget.event;
+    final hasExternalLink =
+        (ev.registrationUrl ?? '').trim().startsWith('http://') ||
+            (ev.registrationUrl ?? '').trim().startsWith('https://');
+    final availabilityText = ev.capacity != null
+        ? (ev.isFull
+            ? 'Full (${ev.attendeeCount} / ${ev.capacity} registered)'
+            : '${ev.spotsRemaining} of ${ev.capacity} spots available (${ev.attendeeCount} registered)')
+        : '${ev.attendeeCount} attendees registered · Open capacity';
+
+    return VimsFullPageScaffold(
+      title: 'Event Details',
+      subtitle: ev.organisation.isNotEmpty ? ev.organisation : ev.organiserName,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [VimsColors.midnight, Color(0xFF102446), Color(0xFF0C3542)],
+              ),
+              border: Border.all(color: VimsColors.gold.withValues(alpha: 0.30)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: _registered
+                        ? VimsColors.emerald.withValues(alpha: 0.24)
+                        : ev.isFull
+                            ? VimsColors.rose.withValues(alpha: 0.24)
+                            : VimsColors.teal.withValues(alpha: 0.28),
+                  ),
+                  child: Text(
+                    _registered
+                        ? 'ALREADY REGISTERED'
+                        : ev.isFull
+                            ? 'EVENT FULL'
+                            : 'UPCOMING PUBLISHED EVENT',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                      color: _registered
+                          ? const Color(0xFF6EE7B7)
+                          : ev.isFull
+                              ? const Color(0xFFFB7185)
+                              : VimsColors.sand,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  ev.name,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Organised by ${ev.organiserName}${ev.organisation.isNotEmpty ? ' · ${ev.organisation}' : ''}',
+                  style: const TextStyle(fontSize: 12.5, color: VimsColors.sand),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          VimsGlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Schedule & Venue',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                _metaRow(Icons.calendar_today_rounded, 'Starts', formatPublicEventDate(ev.startAt)),
+                _metaRow(Icons.event_available_rounded, 'Ends', formatPublicEventDate(ev.endAt)),
+                _metaRow(Icons.location_on_outlined, 'Venue', ev.venue),
+                _metaRow(Icons.people_outline_rounded, 'Availability', availabilityText),
+                if (ev.description.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  const Text('About Event',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  Text(
+                    ev.description,
+                    style: const TextStyle(fontSize: 13, height: 1.4, color: VimsColors.mutedDark),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          VimsGlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_registered) ...[
+                  const Text(
+                    'You are registered for this event. Duplicate registration is disabled.',
+                    style: TextStyle(fontSize: 12.5, color: VimsColors.emerald, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: widget.onOpenCommunity,
+                    icon: const Icon(Icons.groups_rounded, size: 18),
+                    label: const Text('Open Event Community →',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: VimsColors.teal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ] else if (ev.isFull) ...[
+                  const Text(
+                    'This event has reached maximum capacity and is no longer accepting new registrations.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFFFB7185), fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  const ElevatedButton(
+                    onPressed: null,
+                    child: Text('Registration Full', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ] else if (widget.isAuthenticated) ...[
+                  ElevatedButton.icon(
+                    onPressed: _busy ? null : _handleRegister,
+                    icon: const Icon(Icons.how_to_reg_rounded, size: 18),
+                    label: Text(
+                      _busy ? 'Registering…' : 'Register for Event →',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: VimsColors.teal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ] else ...[
+                  ElevatedButton.icon(
+                    onPressed: widget.onStartOtpCheckIn == null
+                        ? null
+                        : () => widget.onStartOtpCheckIn!(ev.slug),
+                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                    label: const Text(
+                      'Register / Check In with OTP →',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: VimsColors.gold,
+                      foregroundColor: VimsColors.midnight,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ],
+                if (hasExternalLink) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => openExternalUrl(ev.registrationUrl!.trim()),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: const Text(
+                      'Open External Registration Form',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metaRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: VimsColors.tealLight),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 86,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: VimsColors.mutedDark, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Standalone Public Events Browser for unauthenticated visitors from Check-In
+class PublicEventsBrowserPage extends StatefulWidget {
+  final ValueChanged<String> onSelectEventSlug;
+
+  const PublicEventsBrowserPage({super.key, required this.onSelectEventSlug});
+
+  @override
+  State<PublicEventsBrowserPage> createState() => _PublicEventsBrowserPageState();
+}
+
+class _PublicEventsBrowserPageState extends State<PublicEventsBrowserPage> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _loading = true;
+  String? _error;
+  List<PublicEventSummary> _events = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await VimsApiService.listPublicEvents(search: _query);
+      if (mounted) setState(() => _events = list);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return VimsFullPageScaffold(
+      title: 'Discover Events',
+      subtitle: 'Published upcoming VIMS events',
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: VimsColors.gold,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+          children: [
+            VimsGlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _searchCtrl,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search_rounded, size: 20),
+                      hintText: 'Search upcoming events…',
+                    ),
+                    onChanged: (v) {
+                      setState(() => _query = v);
+                      _load();
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  if (_loading && _events.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
+                    )
+                  else if (_error != null)
+                    Center(
+                      child: Column(
+                        children: [
+                          Text(_error!, style: const TextStyle(color: Color(0xFFF43F5E))),
+                          TextButton(onPressed: _load, child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  else if (_events.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 22),
+                      child: Center(
+                        child: Text(
+                          'No upcoming published events found.',
+                          style: TextStyle(color: VimsColors.mutedDark),
+                        ),
+                      ),
+                    )
+                  else
+                    ..._events.map(
+                      (ev) => PublicEventCard(
+                        event: ev,
+                        isRegistered: false,
+                        isDark: isDark,
+                        onTap: () {
+                          pushVimsPage<void>(
+                            context,
+                            PublicEventDetailPage(
+                              event: ev,
+                              isRegistered: false,
+                              isAuthenticated: false,
+                              onStartOtpCheckIn: (slug) {
+                                Navigator.of(context).pop();
+                                Navigator.of(context).pop();
+                                widget.onSelectEventSlug(slug);
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

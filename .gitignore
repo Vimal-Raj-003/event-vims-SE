@@ -42,3 +42,6 @@ apps/api-rust/target/
 rust-vims/target/
 apps/mobile/.dart_tool/
 apps/mobile/build/
+apps/mobile/.push-data/
+*.apk
+*.iml

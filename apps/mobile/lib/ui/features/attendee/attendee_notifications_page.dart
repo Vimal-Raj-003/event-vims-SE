@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/models/vims_models.dart';
-import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_flash_cards.dart';
+import '../../core/vims_popups.dart';
+import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
 /// Instagram-style Full-Page Notifications & Live Mobile Push Activity Feed
@@ -26,20 +29,79 @@ class AttendeeNotificationsPage extends StatefulWidget {
 }
 
 class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
-  String _pushStatus = 'checking'; // checking | subscribed | prompt | denied | ios_needs_pwa | unsupported
-  bool _enablingPush = false;
-  bool _sendingTest = false;
   bool _loading = false;
   List<ConnectionSummary> _connections = [];
   List<LiveAnnouncement> _announcements = [];
+  final Set<String> _processingIds = <String>{};
+  final Set<String> _clearedIds = <String>{};
+  bool _hideOldAccepted = false;
+
+  String get _clearedStorageKey {
+    final em = (widget.profile?.email ?? 'default').trim().toLowerCase();
+    return 'vims_cleared_notifs_$em';
+  }
+
+  String _alertKey(LiveAnnouncement a) =>
+      a.id.isNotEmpty ? a.id : '${a.title}|${a.sentAt}|${a.body}';
 
   @override
   void initState() {
     super.initState();
     _announcements = widget.history?.liveAnnouncements ?? const [];
     _connections = widget.history?.connections ?? const [];
-    _checkPushStatus();
+    _loadClearedIds();
     _refreshFeed();
+  }
+
+  Future<void> _loadClearedIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_clearedStorageKey) ?? const <String>[];
+      final hideAcc = prefs.getBool('${_clearedStorageKey}_acc') ?? false;
+      if (!mounted) return;
+      setState(() {
+        _clearedIds
+          ..clear()
+          ..addAll(saved);
+        _hideOldAccepted = hideAcc;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _persistCleared() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_clearedStorageKey, _clearedIds.toList());
+      await prefs.setBool('${_clearedStorageKey}_acc', _hideOldAccepted);
+    } catch (_) {}
+  }
+
+  Future<void> _clearAllNotifications() async {
+    final confirmed = await showVimsConfirmPopup(
+      context: context,
+      title: 'Clear Old Notifications?',
+      message: 'This clears all old event updates and connection activity from your feed. Pending requests will stay visible.',
+      confirmLabel: 'Clear All',
+      accentColor: VimsColors.teal,
+      icon: Icons.cleaning_services_rounded,
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      for (final a in _announcements) {
+        _clearedIds.add(_alertKey(a));
+      }
+      _hideOldAccepted = true;
+    });
+    await _persistCleared();
+    if (!mounted) return;
+    VimsSonner.success(context, 'Notifications cleared!');
+  }
+
+  Future<void> _dismissSingleAnnouncement(LiveAnnouncement a) async {
+    setState(() => _clearedIds.add(_alertKey(a)));
+    await _persistCleared();
+    if (!mounted) return;
+    VimsSonner.info(context, 'Notification cleared');
   }
 
   @override
@@ -48,11 +110,6 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
     if (widget.history != oldWidget.history && widget.history != null) {
       _announcements = widget.history!.liveAnnouncements;
     }
-  }
-
-  Future<void> _checkPushStatus() async {
-    final s = await getMobilePushStatus();
-    if (mounted) setState(() => _pushStatus = s);
   }
 
   Future<void> _refreshFeed() async {
@@ -90,65 +147,38 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
     }
   }
 
-  Future<void> _handleEnablePush() async {
-    if (_enablingPush) return;
-    setState(() => _enablingPush = true);
-    try {
-      final res = await enableMobilePush(
-        userId: widget.profile?.id ?? '',
-        email: widget.profile?.email ?? '',
-        eventId: widget.profile?.eventId ?? '',
-        role: 'attendee',
-      );
-      if (!mounted) return;
-      final status = (res['status'] ?? _pushStatus).toString();
-      setState(() => _pushStatus = status);
-      final msg = (res['message'] ?? 'Updated notification settings').toString();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    } finally {
-      if (mounted) setState(() => _enablingPush = false);
-    }
-  }
-
-  Future<void> _handleTestPush({int delaySeconds = 5}) async {
-    if (_sendingTest) return;
-    setState(() => _sendingTest = true);
-    try {
-      final res = await sendTestMobilePush(
-        delaySeconds: delaySeconds,
-        email: widget.profile?.email ?? '',
-      );
-      if (!mounted) return;
-      final msg = (res['message'] ??
-              (res['ok'] == true
-                  ? 'Test notification sent!'
-                  : 'Enable Mobile Alerts first to receive push notifications.'))
-          .toString();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    } finally {
-      if (mounted) setState(() => _sendingTest = false);
-    }
-  }
-
   Future<void> _respondRequest(ConnectionSummary c, String action) async {
+    if (_processingIds.contains(c.id)) return;
+    if (action == 'decline') {
+      final confirmed = await showVimsConfirmPopup(
+        context: context,
+        title: 'Decline Connection Request?',
+        message:
+            'Decline the connection request from ${c.fullName}? Your contact details will remain private.',
+        confirmLabel: 'Decline',
+        accentColor: VimsColors.rose,
+        icon: Icons.person_remove_outlined,
+      );
+      if (confirmed != true) return;
+    }
+
+    setState(() => _processingIds.add(c.id));
     try {
       await VimsApiService.respondConnection(c.id, action);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            action == 'accept'
-                ? 'Connected with ${c.fullName}!'
-                : 'Removed request from ${c.fullName}',
-          ),
-        ),
+      VimsSonner.show(
+        context,
+        action == 'accept'
+            ? 'Connected with ${c.fullName}!'
+            : 'Declined connection request from ${c.fullName}.',
+        tone: action == 'accept' ? SonnerTone.success : SonnerTone.warning,
       );
       await _refreshFeed();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
+      VimsSonner.error(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _processingIds.remove(c.id));
     }
   }
 
@@ -169,8 +199,12 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final incomingRequests =
         _connections.where((c) => c.status == 'PENDING' && c.isIncoming).toList();
-    final recentAccepted =
-        _connections.where((c) => c.status == 'ACCEPTED').take(8).toList();
+    final visibleAnnouncements =
+        _announcements.where((a) => !_clearedIds.contains(_alertKey(a))).toList();
+    final recentAccepted = _hideOldAccepted
+        ? const <ConnectionSummary>[]
+        : _connections.where((c) => c.status == 'ACCEPTED').take(8).toList();
+    final hasClearable = visibleAnnouncements.isNotEmpty || recentAccepted.isNotEmpty;
 
     return PopScope(
       canPop: false,
@@ -211,6 +245,19 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
                   ),
+                  if (hasClearable)
+                    TextButton.icon(
+                      onPressed: _clearAllNotifications,
+                      icon: const Icon(Icons.delete_sweep_rounded, size: 17),
+                      label: const Text(
+                        'Clear',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: VimsColors.gold,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                    ),
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.only(right: 14),
@@ -240,27 +287,23 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
             children: [
-              // ── Real Mobile Push Notifications Control Banner ──
-              _buildMobilePushCard(isDark),
-              const SizedBox(height: 18),
-
-              // ── Section 1: Connection Requests (Instagram Follow Requests style) ──
+              // ── Section 1: Requests (Accept / Decline directly here) ──
               if (incomingRequests.isNotEmpty) ...[
-                _sectionHeader('Connection Requests', '${incomingRequests.length} pending'),
+                _sectionHeader('Requests', '${incomingRequests.length}'),
                 const SizedBox(height: 8),
                 ...incomingRequests.map((c) => _buildRequestRow(c, isDark)),
                 const SizedBox(height: 18),
               ],
 
-              // ── Section 2: Today / Live Event Updates ──
+              // ── Section 2: Event Updates ──
               _sectionHeader(
-                'Live Event Updates',
-                _announcements.isEmpty ? '' : '${_announcements.length}',
+                'Event Updates',
+                visibleAnnouncements.isEmpty ? '' : '${visibleAnnouncements.length}',
               ),
               const SizedBox(height: 8),
-              if (_announcements.isEmpty)
+              if (visibleAnnouncements.isEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(18),
                     color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
@@ -272,27 +315,27 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.notifications_paused_outlined,
+                      Icon(Icons.notifications_none_rounded,
                           color: VimsColors.mutedDark, size: 22),
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'No live organiser updates yet. New alerts will pop up here and on your phone automatically.',
-                          style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
+                          'All caught up — no updates right now.',
+                          style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
                         ),
                       ),
                     ],
                   ),
                 )
               else
-                ..._announcements.asMap().entries.map(
+                ...visibleAnnouncements.asMap().entries.map(
                       (entry) => _buildAnnouncementRow(entry.value, entry.key == 0, isDark),
                     ),
 
-              // ── Section 3: Recent Connections Activity ──
+              // ── Section 3: Connected ──
               if (recentAccepted.isNotEmpty) ...[
                 const SizedBox(height: 20),
-                _sectionHeader('Recent Connections', 'Earlier'),
+                _sectionHeader('Connected', ''),
                 const SizedBox(height: 8),
                 ...recentAccepted.map((c) => _buildAcceptedActivityRow(c, isDark)),
               ],
@@ -321,149 +364,6 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
             ),
           ),
       ],
-    );
-  }
-
-  Widget _buildMobilePushCard(bool isDark) {
-    final isSubscribed = _pushStatus == 'subscribed';
-    final isIosNeedsPwa = _pushStatus == 'ios_needs_pwa';
-    final isDenied = _pushStatus == 'denied';
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isSubscribed
-              ? [
-                  VimsColors.teal.withValues(alpha: isDark ? 0.22 : 0.12),
-                  VimsColors.navy.withValues(alpha: isDark ? 0.65 : 0.08),
-                ]
-              : [
-                  VimsColors.navy.withValues(alpha: isDark ? 0.85 : 0.08),
-                  VimsColors.slateCardTop.withValues(alpha: isDark ? 0.90 : 0.04),
-                ],
-        ),
-        border: Border.all(
-          color: isSubscribed
-              ? VimsColors.emerald.withValues(alpha: 0.45)
-              : VimsColors.gold.withValues(alpha: 0.28),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isSubscribed
-                      ? VimsColors.emerald.withValues(alpha: 0.20)
-                      : VimsColors.gold.withValues(alpha: 0.18),
-                ),
-                child: Icon(
-                  isSubscribed
-                      ? Icons.notifications_active_rounded
-                      : Icons.notification_add_rounded,
-                  color: isSubscribed ? VimsColors.emerald : VimsColors.gold,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isSubscribed
-                          ? 'Live Mobile Push Active ✓'
-                          : isIosNeedsPwa
-                              ? 'Add to Home Screen for iPhone Alerts'
-                              : isDenied
-                                  ? 'Notifications Blocked in Browser'
-                                  : 'Enable Live Mobile Alerts',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isSubscribed
-                          ? 'You will receive real mobile alerts even when outside the app or screen is locked.'
-                          : isIosNeedsPwa
-                              ? 'In Safari tap Share → Add to Home Screen, open VIMS Events from Home Screen, then enable.'
-                              : isDenied
-                                  ? 'Open browser Site Settings → Notifications → Allow for this site.'
-                                  : 'Get instant alerts on your phone for organiser updates, requests & messages — in app or out.',
-                      style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              if (!isSubscribed)
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _enablingPush ? null : _handleEnablePush,
-                    icon: const Icon(Icons.notifications_active_outlined, size: 16),
-                    label: Text(
-                      _enablingPush ? 'Enabling…' : 'Enable Mobile Alerts',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                )
-              else ...[
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _sendingTest ? null : () => _handleTestPush(delaySeconds: 0),
-                    icon: const Icon(Icons.bolt_rounded, size: 16),
-                    label: const Text(
-                      'Test Now',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isDark ? VimsColors.sand : VimsColors.navy,
-                      side: BorderSide(color: VimsColors.teal.withValues(alpha: 0.55)),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _sendingTest ? null : () => _handleTestPush(delaySeconds: 5),
-                    icon: const Icon(Icons.phone_android_rounded, size: 16),
-                    label: Text(
-                      _sendingTest ? 'Sending…' : 'Background Test (5s)',
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: VimsColors.teal,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -523,16 +423,33 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
             ),
           ),
           const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: () => _respondRequest(c, 'accept'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: VimsColors.teal,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              minimumSize: Size.zero,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Confirm', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ElevatedButton(
+                onPressed: _processingIds.contains(c.id) ? null : () => _respondRequest(c, 'accept'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: VimsColors.teal,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  minimumSize: Size.zero,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Accept', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton(
+                onPressed: _processingIds.contains(c.id) ? null : () => _respondRequest(c, 'decline'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFF43F5E),
+                  side: BorderSide(color: VimsColors.rose.withValues(alpha: 0.45)),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                  minimumSize: Size.zero,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Decline', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+            ],
           ),
         ],
       ),
@@ -540,95 +457,109 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
   }
 
   Widget _buildAnnouncementRow(LiveAnnouncement a, bool isLatest, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: isDark
-            ? (isLatest ? VimsColors.teal.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.04))
-            : (isLatest ? VimsColors.teal.withValues(alpha: 0.07) : Colors.white),
-        border: Border.all(
-          color: isLatest
-              ? VimsColors.teal.withValues(alpha: 0.40)
-              : (isDark ? VimsColors.gold.withValues(alpha: 0.14) : VimsColors.sandBorder),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: VimsColors.teal.withValues(alpha: 0.18),
-                ),
-                child: const Icon(Icons.campaign_rounded, color: VimsColors.tealLight, size: 21),
-              ),
-              if (isLatest)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: VimsColors.tealLight,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark ? VimsColors.midnight : Colors.white,
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+    return VimsPressScale(
+      onTap: () => showAnnouncementFlashCardPopup(context, a),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: isDark
+              ? (isLatest ? VimsColors.teal.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.04))
+              : (isLatest ? VimsColors.teal.withValues(alpha: 0.07) : Colors.white),
+          border: Border.all(
+            color: isLatest
+                ? VimsColors.teal.withValues(alpha: 0.40)
+                : (isDark ? VimsColors.gold.withValues(alpha: 0.14) : VimsColors.sandBorder),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        a.title,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: VimsColors.teal.withValues(alpha: 0.18),
+                  ),
+                  child: const Icon(Icons.campaign_rounded, color: VimsColors.tealLight, size: 21),
+                ),
+                if (isLatest)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: VimsColors.tealLight,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark ? VimsColors.midnight : Colors.white,
+                          width: 1.5,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _relativeTime(a.sentAt),
-                      style: const TextStyle(fontSize: 10.5, color: VimsColors.mutedDark),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  a.body,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: isDark ? Colors.white.withValues(alpha: 0.80) : VimsColors.mutedLight,
-                    height: 1.35,
                   ),
-                ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          a.title,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _relativeTime(a.sentAt),
+                        style: const TextStyle(fontSize: 10.5, color: VimsColors.mutedDark),
+                      ),
+                      const SizedBox(width: 4),
+                      GestureDetector(
+                        onTap: () => _dismissSingleAnnouncement(a),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.close_rounded, size: 15, color: VimsColors.mutedDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    a.body,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: isDark ? Colors.white.withValues(alpha: 0.80) : VimsColors.mutedLight,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildAcceptedActivityRow(ConnectionSummary c, bool isDark) {
-    return InkWell(
-      onTap: widget.onOpenConnected,
-      borderRadius: BorderRadius.circular(16),
+    return VimsPressScale(
+      onTap: () => showConnectionFlashCardPopup(
+        context,
+        c,
+        onOpenFullProfile: widget.onOpenConnected,
+      ),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),

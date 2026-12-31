@@ -9,6 +9,7 @@ pub enum PortalShell {
 
 pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script: &str) -> Markup {
     let is_attendee = matches!(portal, PortalShell::Attendee(_));
+    let is_admin = matches!(portal, PortalShell::SuperAdmin(_));
     let show_back = !matches!(portal, PortalShell::Public);
     html! {
         (DOCTYPE)
@@ -22,14 +23,29 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
                     (PreEscaped(APP_CSS))
                 }
             }
-            body class="ios-canvas" {
-                div class="phone-shell" {
+            body class=(if is_admin { "ios-canvas admin-body" } else { "ios-canvas" }) {
+                div class=(if is_admin { "phone-shell admin-shell" } else { "phone-shell" }) {
                     header class="topbar ios-glass" {
-                        a href=(if is_attendee { "/home" } else { "/" }) class="brand" {
+                        a href=(if is_attendee { "/home" } else if is_admin { "/admin/overview" } else { "/" }) class="brand" {
                             img src="/assets/logo.png" alt="VIMS Events" class="brand-logo";
-                            span class="brand-name" {
-                                "VIMS " b { "Events" }
-                                span class="live-dot" {}
+                            @if is_admin {
+                                span class="brand-name" {
+                                    "VIMS " b style="color:#F43F5E;" { "Admin" }
+                                    span class="pill pill-red" style="font-size:9px;padding:2px 7px;margin-left:4px;" { "SUPER" }
+                                }
+                            } @else {
+                                span class="brand-name" {
+                                    "VIMS " b { "Events" }
+                                    span class="live-dot" {}
+                                }
+                            }
+                        }
+                        @if is_admin {
+                            nav class="admin-desktop-nav" aria-label="Admin navigation" {
+                                a href="/admin/overview" class=(if matches!(portal, PortalShell::SuperAdmin("overview")) { "adnav-link active" } else { "adnav-link" }) { "Analytics & Live" }
+                                a href="/admin/events" class=(if matches!(portal, PortalShell::SuperAdmin("events")) { "adnav-link active" } else { "adnav-link" }) { "Events & Requests" }
+                                a href="/admin/organisers" class=(if matches!(portal, PortalShell::SuperAdmin("organisers")) { "adnav-link active" } else { "adnav-link" }) { "Organisers & Users" }
+                                a href="/admin/audit" class=(if matches!(portal, PortalShell::SuperAdmin("audit")) { "adnav-link active" } else { "adnav-link" }) { "Governance & Audit" }
                             }
                         }
                         div class="top-actions" {
@@ -43,6 +59,14 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
                                 PortalShell::Organiser(_) => {
                                     button type="button" class="icon-btn" onclick="vimsToggleTheme()" title="Toggle Theme" { "◐" }
                                     a href="/organiser/account" class="icon-btn" title="Profile" { (svg_icon("user")) }
+                                }
+                                PortalShell::SuperAdmin(_) => {
+                                    button type="button" id="admin-notif-btn" class="icon-btn notif-btn" onclick="vimsToggleAdminNotifs()" title="Event Requests & Notifications" aria-label="Admin Notifications" {
+                                        (svg_icon("alerts"))
+                                        span id="admin-notif-badge" class="notif-badge hidden" { "0" }
+                                    }
+                                    button type="button" class="icon-btn" onclick="vimsToggleTheme()" title="Toggle Theme" { "◐" }
+                                    button type="button" class="icon-btn" onclick="vimsAdminLogout()" title="Sign Out" style="font-size:12px;font-weight:800;width:auto;padding:0 10px;" { "Exit" }
                                 }
                                 _ => {
                                     button type="button" class="icon-btn" onclick="vimsToggleTheme()" title="Toggle Theme" { "◐" }
@@ -58,6 +82,21 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
                                 button type="button" class="btn btn-outline" style="width:auto;padding:4px 10px;font-size:11px;" onclick="vimsToggleNotifications(false)" { "Close" }
                             }
                             div id="notif-items" class="stack" {
+                                p class="muted" style="margin:4px 0;" { "Loading notifications…" }
+                            }
+                        }
+                    }
+
+                    @if is_admin {
+                        div id="admin-notif-drawer" class="notif-drawer admin-notif-drawer hidden" {
+                            div class="space-between" style="margin-bottom:10px;" {
+                                div {
+                                    b style="font-size:14px;" { "Admin Request Notifications" }
+                                    div id="admin-notif-sub" class="muted" style="font-size:11px;" { "Event requests from organisers & platform alerts" }
+                                }
+                                button type="button" class="btn btn-outline" style="width:auto;padding:5px 10px;font-size:11px;" onclick="vimsToggleAdminNotifs(false)" { "Close" }
+                            }
+                            div id="admin-notif-items" class="stack" {
                                 p class="muted" style="margin:4px 0;" { "Loading notifications…" }
                             }
                         }
@@ -315,7 +354,7 @@ html.dark .topbar {
   border-bottom: 1px solid rgba(212, 180, 131, 0.16);
 }
 .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); font-weight: 800; font-size: 14.5px; letter-spacing: -0.02em; }
-.brand-logo { width: 32px; height: 32px; border-radius: 9px; object-fit: contain; display: block; }
+.brand-logo { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: block; border: 1.5px solid rgba(212, 180, 131, 0.48); background: #0A1628; }
 .brand-name { display: inline-flex; align-items: center; gap: 5px; }
 .brand-name b { color: var(--teal); font-weight: 800; }
 .live-dot { width: 6px; height: 6px; border-radius: 999px; background: #0F766E; display: inline-block; }
@@ -666,6 +705,87 @@ html.dark .tabs { background: rgba(255, 255, 255, 0.08); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; align-items: center; gap: 8px; }
 .space-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* ── RESPONSIVE ENTERPRISE SUPER ADMIN WORKSPACE ── */
+.admin-desktop-nav { display: none; align-items: center; gap: 6px; }
+.adnav-link {
+  text-decoration: none; color: var(--muted); font-size: 12px; font-weight: 800;
+  padding: 7px 12px; border-radius: 11px; transition: all 0.16s ease;
+}
+.adnav-link:hover { color: var(--text); background: var(--surface-soft); }
+.adnav-link.active { background: #0E1F3D; color: #F7F4EE; border: 1px solid rgba(212,180,131,0.35); }
+.admin-kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.admin-grid-2 { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.admin-grid-3 { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 860px) {
+  .phone-shell.admin-shell {
+    max-width: 1240px;
+    border-radius: 26px;
+    margin: 16px;
+    min-height: calc(100vh - 32px);
+  }
+  .phone-shell.admin-shell .topbar { border-top-left-radius: 26px; border-top-right-radius: 26px; padding: 0 22px; height: 62px; }
+  .phone-shell.admin-shell .content { padding: 20px 24px 48px; }
+  .phone-shell.admin-shell .admin-desktop-nav { display: flex; }
+  .phone-shell.admin-shell .curved-nav-root,
+  .phone-shell.admin-shell .floating-back { display: none; }
+  .admin-kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+  .admin-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .admin-notif-drawer { left: auto; right: 28px; transform: none; max-width: 440px; top: 72px; }
+}
+.kpi-tile {
+  background: var(--surface-soft); border: 1px solid var(--border);
+  border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 4px;
+  cursor: pointer; transition: transform .14s ease, border-color .16s ease;
+}
+.kpi-tile:hover { transform: translateY(-2px); border-color: var(--teal); }
+.kpi-tile .k-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.kpi-tile .k-num { font-size: 26px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.kpi-tile .k-sub { font-size: 11px; color: var(--muted); }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-btn {
+  border: 1px solid var(--border); background: var(--surface-soft); color: var(--muted);
+  border-radius: 999px; padding: 6px 12px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.chip-btn.active { background: #0D9488; color: #FFFFFF; border-color: #0D9488; }
+.btn-sm { width: auto; padding: 7px 11px; font-size: 11.5px; border-radius: 10px; }
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: 999px; background: #10B981; display: inline-block;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); animation: vimsPulse 1.8s infinite;
+}
+@keyframes vimsPulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+.bar-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.bar-track { width: 100%; height: 9px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; transition: width 0.45s ease; }
+.svg-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.admin-table th {
+  text-align: left; font-size: 10px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); padding: 10px 10px; border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.admin-table td { padding: 11px 10px; border-bottom: 1px solid rgba(148,163,184,0.12); vertical-align: middle; }
+.admin-table tr:hover td { background: rgba(255,255,255,0.025); }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 90; background: rgba(5, 9, 17, 0.76);
+  backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-card {
+  width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.live-ev-card {
+  background: linear-gradient(135deg, rgba(16,185,129,0.09) 0%, rgba(14,31,61,0.35) 100%);
+  border: 1px solid rgba(16,185,129,0.34); border-radius: 18px; padding: 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
 "#;
 
 const COMMON_JS: &str = r#"
@@ -863,4 +983,181 @@ function vimsConnectWs(onMsg) {
     return ws;
   } catch { return null; }
 }
+
+function vimsEsc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function vimsConfirmSignOut() {
+  let modal = document.getElementById('vims-signout-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'vims-signout-modal';
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = '<div class="modal-card stack" style="max-width:360px;">' +
+      '<h2 style="margin:0;font-size:17px;">Sign Out?</h2>' +
+      '<p class="muted" style="margin:0;font-size:13px;line-height:1.45;">Are you sure you want to sign out of VIMS Events? You will be taken back to the start screen.</p>' +
+      '<div class="grid-2" style="margin-top:6px;">' +
+        '<button type="button" class="btn btn-outline" id="vims-signout-cancel">Cancel</button>' +
+        '<button type="button" class="btn btn-danger" id="vims-signout-confirm">Sign Out</button>' +
+      '</div></div>';
+    modal.addEventListener('click', (ev) => { if (ev.target === modal) modal.classList.add('hidden'); });
+    document.body.appendChild(modal);
+    modal.querySelector('#vims-signout-cancel').addEventListener('click', () => modal.classList.add('hidden'));
+    modal.querySelector('#vims-signout-confirm').addEventListener('click', () => {
+      localStorage.removeItem('vims_rust_token');
+      localStorage.removeItem('vims_rust_role');
+      localStorage.removeItem('vims_rust_user');
+      try { sessionStorage.clear(); } catch {}
+      location.href = '/';
+    });
+  }
+  modal.classList.remove('hidden');
+}
+
+function vimsAdminLogout() {
+  vimsConfirmSignOut();
+}
+
+async function vimsDownloadFile(apiPath, fallbackName) {
+  try {
+    vimsToast('Preparing Excel export…');
+    const res = await fetch('/api/v1' + apiPath, {
+      headers: { Authorization: 'Bearer ' + vimsToken() },
+    });
+    if (!res.ok) throw new Error('Export failed (HTTP ' + res.status + ')');
+    const blob = await res.blob();
+    const cd = res.headers.get('content-disposition') || '';
+    const m = cd.match(/filename="?([^"]+)"?/i);
+    const fname = (m && m[1]) || fallbackName || 'vims-export.xlsx';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    vimsToast('Downloaded ' + fname);
+  } catch (e) {
+    vimsToast('Export error: ' + e.message);
+  }
+}
+
+async function vimsRefreshAdminNotifBadge() {
+  const badge = document.getElementById('admin-notif-badge');
+  if (!badge || !vimsToken()) return;
+  try {
+    const res = await vimsApi('/admin/notifications');
+    const total = (res.counts && res.counts.total) || 0;
+    if (total > 0) {
+      badge.textContent = total > 99 ? '99+' : String(total);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+    return res;
+  } catch {}
+}
+
+async function vimsToggleAdminNotifs(force) {
+  const drawer = document.getElementById('admin-notif-drawer');
+  if (!drawer) return;
+  const open = typeof force === 'boolean' ? force : drawer.classList.contains('hidden');
+  drawer.classList.toggle('hidden', !open);
+  if (!open) return;
+  const box = document.getElementById('admin-notif-items');
+  const sub = document.getElementById('admin-notif-sub');
+  box.innerHTML = '<p class="muted">Loading requests…</p>';
+  try {
+    const res = await vimsApi('/admin/notifications');
+    const c = res.counts || {};
+    if (sub) {
+      sub.textContent = `${c.eventRequests || 0} Event Requests · ${c.organiserApplications || 0} Org Apps · ${c.supportTickets || 0} Tickets · ${c.deletionRequests || 0} Deletions`;
+    }
+    const items = res.data || [];
+    if (!items.length) {
+      box.innerHTML = '<p class="muted" style="text-align:center;padding:18px 0;">All caught up — no pending organiser requests or alerts.</p>';
+      return;
+    }
+    box.innerHTML = items.map(n => {
+      if (n.type === 'event_request') {
+        return `<div class="list-row" style="flex-direction:column;align-items:stretch;">
+          <div class="space-between">
+            <span class="pill pill-warn">EVENT REQUEST</span>
+            <span class="muted" style="font-size:10px;">${String(n.startAt || '').slice(0, 10)}</span>
+          </div>
+          <b style="margin-top:4px;">${vimsEsc(n.eventName)}</b>
+          <div class="muted">${vimsEsc(n.organiserName)} (${vimsEsc(n.organisation)}) · ${vimsEsc(n.venue)}</div>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn btn-teal btn-sm" style="flex:1;" onclick="vimsQuickNotifAction('event_approve','${vimsEsc(n.id)}')">Approve &amp; Publish</button>
+            <button class="btn btn-danger btn-sm" onclick="vimsQuickNotifAction('event_reject','${vimsEsc(n.id)}')">Reject</button>
+          </div>
+        </div>`;
+      }
+      if (n.type === 'organiser_application') {
+        return `<div class="list-row" style="flex-direction:column;align-items:stretch;">
+          <span class="pill pill-gold" style="align-self:flex-start;">ORGANISER SIGN-UP</span>
+          <b style="margin-top:4px;">${vimsEsc(n.applicantName)} · ${vimsEsc(n.organisation)}</b>
+          <div class="muted">${vimsEsc(n.contactEmail)} · ${vimsEsc(n.contactMobile)}</div>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn btn-teal btn-sm" style="flex:1;" onclick="vimsQuickNotifAction('orgapp_approve','${vimsEsc(n.id)}')">Approve Organiser</button>
+            <button class="btn btn-danger btn-sm" onclick="vimsQuickNotifAction('orgapp_reject','${vimsEsc(n.id)}')">Reject</button>
+          </div>
+        </div>`;
+      }
+      if (n.type === 'deletion_request') {
+        return `<div class="list-row" style="flex-direction:column;align-items:stretch;">
+          <span class="pill pill-red" style="align-self:flex-start;">DPDP DELETION</span>
+          <b style="margin-top:4px;">${vimsEsc(n.requesterEmail)}</b>
+          <div class="muted">${vimsEsc(n.reason || 'Data erasure request')}</div>
+          <a href="/admin/audit" class="btn btn-outline btn-sm" style="margin-top:6px;">Review in Governance →</a>
+        </div>`;
+      }
+      return `<div class="list-row" style="flex-direction:column;align-items:stretch;">
+        <span class="pill pill-gold" style="align-self:flex-start;">SUPPORT TICKET</span>
+        <b style="margin-top:4px;">${vimsEsc(n.subject)}</b>
+        <div class="muted">${vimsEsc(n.organisation)} · ${vimsEsc(n.priority)}</div>
+        <a href="/admin/audit" class="btn btn-outline btn-sm" style="margin-top:6px;">Open Tickets →</a>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = `<p class="alert-err">${vimsEsc(e.message)}</p>`;
+  }
+}
+
+async function vimsQuickNotifAction(kind, id) {
+  try {
+    if (kind === 'event_approve') {
+      await vimsApi('/admin/events/' + id + '/approve', { method: 'POST', body: '{}' });
+      vimsToast('Event approved and published!');
+    } else if (kind === 'event_reject') {
+      const reason = prompt('Enter rejection reason (min 3 chars):', 'Event details need revision');
+      if (!reason || reason.trim().length < 3) return;
+      await vimsApi('/admin/events/' + id + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+      vimsToast('Event rejected.');
+    } else if (kind === 'orgapp_approve') {
+      await vimsApi('/admin/organiser-applications/' + id + '/approve', { method: 'PATCH' });
+      vimsToast('Organiser application approved!');
+    } else if (kind === 'orgapp_reject') {
+      const reason = prompt('Enter rejection reason (min 3 chars):', 'Insufficient organisation details');
+      if (!reason || reason.trim().length < 3) return;
+      await vimsApi('/admin/organiser-applications/' + id + '/reject', { method: 'PATCH', body: JSON.stringify({ reason: reason.trim() }) });
+      vimsToast('Application rejected.');
+    }
+    await vimsRefreshAdminNotifBadge();
+    await vimsToggleAdminNotifs(true);
+    if (typeof window.__vimsAdminReload === 'function') window.__vimsAdminReload();
+  } catch (e) {
+    vimsToast(e.message);
+  }
+}
+
+(function initAdminNotifPolling() {
+  if (!document.getElementById('admin-notif-badge')) return;
+  vimsRefreshAdminNotifBadge();
+  setInterval(vimsRefreshAdminNotifBadge, 20000);
+})();
 "#;

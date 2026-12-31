@@ -1216,10 +1216,7 @@ async function exportSavedExcel() {
 }
 
 function logoutAttendee() {
-  localStorage.removeItem('vims_rust_token');
-  localStorage.removeItem('vims_rust_role');
-  localStorage.removeItem('vims_rust_user');
-  location.href = '/e/techsummit-2026-demo';
+  vimsConfirmSignOut();
 }
 
 (async function loadProfile() {

@@ -1,22 +1,30 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import '../../data/models/vims_models.dart';
 import 'vims_theme.dart';
 
-/// Executive 3-Finish (Navy, Ivory, Obsidian) 3D Flip Digital Business Card
-/// Front = Clean, executive business card (ZERO QR)
-/// Back (tap to flip) = Scannable QR code
+/// Executive 3-Finish (Navy, Ivory, Obsidian) Digital Business Card.
+/// Clean Front (Zero QR, Zero share icon, Zero "Flip to share" text).
+/// Supports optional uploaded profile photo and smooth 3D half-flip flash-card animation.
 class FlipBusinessCard extends StatefulWidget {
   final AttendeeProfile profile;
   final String qrPayload;
   final CardFinish finish;
+  final Uint8List? avatarBytes;
+  final bool interactive;
+  final bool halfFlipOnTap;
+  final VoidCallback? onTapCard;
 
   const FlipBusinessCard({
     super.key,
     required this.profile,
-    required this.qrPayload,
+    this.qrPayload = '',
     required this.finish,
+    this.avatarBytes,
+    this.interactive = true,
+    this.halfFlipOnTap = true,
+    this.onTapCard,
   });
 
   @override
@@ -25,144 +33,161 @@ class FlipBusinessCard extends StatefulWidget {
 
 class _FlipBusinessCardState extends State<FlipBusinessCard>
     with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  bool _flipped = false;
+  late final AnimationController _flipCtrl;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _flipCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 620),
+      duration: const Duration(milliseconds: 520),
     );
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _flipCtrl.dispose();
     super.dispose();
   }
 
-  void _toggleFlip() {
-    setState(() => _flipped = !_flipped);
-    if (_flipped) {
-      _ctrl.forward();
-    } else {
-      _ctrl.reverse();
+  Future<void> _handleTap() async {
+    if (!widget.interactive) return;
+    if (widget.halfFlipOnTap && !_flipCtrl.isAnimating) {
+      await _flipCtrl.forward(from: 0.0);
+      if (!mounted) return;
     }
-  }
-
-  BoxDecoration _surfaceDecoration() {
-    switch (widget.finish) {
-      case CardFinish.ivory:
-        return BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFFDFBF7), Color(0xFFF4EFE3), Color(0xFFE9DFCA)],
-          ),
-          border: Border.all(color: const Color(0xFFC9B794), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: VimsColors.midnight.withValues(alpha: 0.18),
-              blurRadius: 30,
-              offset: const Offset(0, 14),
-            ),
-          ],
-        );
-      case CardFinish.obsidian:
-        return BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF0A0E17), Color(0xFF151E2E), Color(0xFF05080F)],
-          ),
-          border: Border.all(color: VimsColors.gold.withValues(alpha: 0.50), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.58),
-              blurRadius: 32,
-              offset: const Offset(0, 16),
-            ),
-          ],
-        );
-      case CardFinish.navy:
-        return BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF0C1D3B), Color(0xFF132C56), Color(0xFF081427)],
-          ),
-          border: Border.all(color: VimsColors.gold.withValues(alpha: 0.42), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: VimsColors.midnight.withValues(alpha: 0.52),
-              blurRadius: 32,
-              offset: const Offset(0, 16),
-            ),
-          ],
-        );
-    }
+    widget.onTapCard?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isIvory = widget.finish == CardFinish.ivory;
+    final front = _FlipBusinessCardFront(
+      profile: widget.profile,
+      finish: widget.finish,
+      avatarBytes: widget.avatarBytes,
+    );
+
+    if (!widget.interactive) {
+      return front;
+    }
+
+    final reduced = MediaQuery.disableAnimationsOf(context);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _handleTap,
+      child: AnimatedBuilder(
+        animation: _flipCtrl,
+        builder: (context, child) {
+          if (reduced || !widget.halfFlipOnTap) return child!;
+          // Smooth 3D flash-card half-flip (~42 deg peek tilt and spring return)
+          final wave = math.sin(_flipCtrl.value * math.pi);
+          final angle = wave * 0.74;
+          final liftScale = 1.0 - (wave * 0.025);
+          return Transform.scale(
+            scale: liftScale,
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0014)
+                ..rotateY(angle),
+              child: child,
+            ),
+          );
+        },
+        child: front,
+      ),
+    );
+  }
+}
+
+BoxDecoration _cardSurfaceDecoration(CardFinish finish) {
+  switch (finish) {
+    case CardFinish.ivory:
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFDFBF7), Color(0xFFF4EFE3), Color(0xFFE9DFCA)],
+        ),
+        border: Border.all(color: const Color(0xFFC9B794), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: VimsColors.midnight.withValues(alpha: 0.18),
+            blurRadius: 30,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      );
+    case CardFinish.obsidian:
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0A0E17), Color(0xFF151E2E), Color(0xFF05080F)],
+        ),
+        border: Border.all(color: VimsColors.gold.withValues(alpha: 0.50), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.58),
+            blurRadius: 32,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      );
+    case CardFinish.navy:
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0C1D3B), Color(0xFF132C56), Color(0xFF081427)],
+        ),
+        border: Border.all(color: VimsColors.gold.withValues(alpha: 0.42), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: VimsColors.midnight.withValues(alpha: 0.52),
+            blurRadius: 32,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      );
+  }
+}
+
+class _FlipBusinessCardFront extends StatelessWidget {
+  final AttendeeProfile profile;
+  final CardFinish finish;
+  final Uint8List? avatarBytes;
+
+  const _FlipBusinessCardFront({
+    required this.profile,
+    required this.finish,
+    this.avatarBytes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isIvory = finish == CardFinish.ivory;
     final primaryText = isIvory ? VimsColors.midnight : Colors.white;
     final secondaryText = isIvory ? VimsColors.royal : VimsColors.sand;
     final mutedText = isIvory
         ? VimsColors.navy.withValues(alpha: 0.78)
         : const Color(0xFFD5DFEC);
     final accentText = isIvory ? VimsColors.bronze : VimsColors.gold;
+    final p = profile;
 
-    return GestureDetector(
-      onTap: _toggleFlip,
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (context, _) {
-          final angle = CurvedAnimation(
-            parent: _ctrl,
-            curve: Curves.easeInOutCubic,
-          ).value * math.pi;
-          final showBack = angle > math.pi / 2;
-
-          return Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.identity()
-              ..setEntry(3, 2, 0.0012)
-              ..rotateY(angle),
-            child: showBack
-                ? Transform(
-                    alignment: Alignment.center,
-                    transform: Matrix4.identity()..rotateY(math.pi),
-                    child: _buildBack(primaryText, secondaryText, accentText),
-                  )
-                : _buildFront(primaryText, secondaryText, mutedText, accentText, isIvory),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildFront(
-    Color primaryText,
-    Color secondaryText,
-    Color mutedText,
-    Color accentText,
-    bool isIvory,
-  ) {
-    final p = widget.profile;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 268),
-      decoration: _surfaceDecoration(),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: const Cubic(0.22, 1, 0.36, 1),
+      constraints: const BoxConstraints(minHeight: 256),
+      decoration: _cardSurfaceDecoration(finish),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(23),
         child: Stack(
           children: [
-            // Subtle executive metallic corner glow
             Positioned(
               right: -36,
               top: -36,
@@ -180,7 +205,6 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                 ),
               ),
             ),
-            // Left vertical gold hairline accent bar
             Positioned(
               left: 0,
               top: 22,
@@ -201,22 +225,18 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 20, 18),
+              padding: const EdgeInsets.fromLTRB(22, 20, 20, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // Top Header: Company / Brand + Industry Pill
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Expanded(
                         child: Row(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(7),
-                              child: Image.asset('assets/logo.png', width: 26, height: 26),
-                            ),
+                            const VimsLogoBadge(size: 28),
                             const SizedBox(width: 9),
                             Flexible(
                               child: Text(
@@ -263,20 +283,25 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                   ),
                   const SizedBox(height: 22),
 
-                  // Identity Block: Executive Monogram + Name + Role & Company
                   Row(
                     children: [
                       Container(
-                        width: 50,
-                        height: 50,
+                        width: 54,
+                        height: 54,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: isIvory
-                                ? [VimsColors.navy, const Color(0xFF1B3B7A)]
-                                : [VimsColors.sand, VimsColors.gold],
+                          gradient: avatarBytes == null
+                              ? LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: isIvory
+                                      ? [VimsColors.navy, const Color(0xFF1B3B7A)]
+                                      : [VimsColors.sand, VimsColors.gold],
+                                )
+                              : null,
+                          border: Border.all(
+                            color: accentText.withValues(alpha: 0.45),
+                            width: 1.5,
                           ),
                           boxShadow: [
                             BoxShadow(
@@ -286,16 +311,24 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                             ),
                           ],
                         ),
+                        clipBehavior: Clip.antiAlias,
                         alignment: Alignment.center,
-                        child: Text(
-                          p.initials,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16.5,
-                            letterSpacing: 0.5,
-                            color: isIvory ? VimsColors.sand : VimsColors.midnight,
-                          ),
-                        ),
+                        child: avatarBytes != null
+                            ? Image.memory(
+                                avatarBytes!,
+                                width: 54,
+                                height: 54,
+                                fit: BoxFit.cover,
+                              )
+                            : Text(
+                                p.initials,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 17,
+                                  letterSpacing: 0.5,
+                                  color: isIvory ? VimsColors.sand : VimsColors.midnight,
+                                ),
+                              ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -343,7 +376,6 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                   ),
                   const SizedBox(height: 18),
 
-                  // Crisp Hairline Divider
                   Container(
                     height: 1,
                     decoration: BoxDecoration(
@@ -357,62 +389,12 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                   ),
                   const SizedBox(height: 13),
 
-                  // Structured Professional Contact Info (Clean Vector Icons, Zero QR)
                   if (p.phone.isNotEmpty)
                     _contactLine(Icons.phone_outlined, p.phone, accentText, mutedText),
                   if (p.email.isNotEmpty)
                     _contactLine(Icons.mail_outline_rounded, p.email, accentText, mutedText),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (p.city.isNotEmpty)
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Icon(Icons.location_on_outlined, size: 13.5, color: accentText),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  p.city,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: mutedText,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          color: accentText.withValues(alpha: isIvory ? 0.10 : 0.12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.flip_rounded, size: 12, color: accentText),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Flip for QR',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: accentText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                  if (p.city.isNotEmpty)
+                    _contactLine(Icons.location_on_outlined, p.city, accentText, mutedText),
                 ],
               ),
             ),
@@ -439,79 +421,6 @@ class _FlipBusinessCardState extends State<FlipBusinessCard>
                 fontWeight: FontWeight.w600,
                 color: textColor,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBack(Color primaryText, Color secondaryText, Color accentText) {
-    final p = widget.profile;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 268),
-      padding: const EdgeInsets.all(20),
-      decoration: _surfaceDecoration(),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: QrImageView(
-              data: widget.qrPayload,
-              version: QrVersions.auto,
-              size: 150,
-              eyeStyle: const QrEyeStyle(
-                eyeShape: QrEyeShape.square,
-                color: VimsColors.navy,
-              ),
-              dataModuleStyle: const QrDataModuleStyle(
-                dataModuleShape: QrDataModuleShape.square,
-                color: VimsColors.navy,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            p.fullName.isNotEmpty ? p.fullName : 'Business Card',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: primaryText,
-            ),
-          ),
-          if (p.designation.isNotEmpty || p.company.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                [p.designation, p.company].where((s) => s.isNotEmpty).join(' · '),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: secondaryText,
-                ),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Text(
-            'Scan to Connect · Tap card to flip back ↻',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: accentText,
             ),
           ),
         ],

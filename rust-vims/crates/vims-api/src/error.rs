@@ -17,6 +17,8 @@ pub enum AppError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("{0}")]
+    TooManyRequests(String),
     #[error("Database error: {0}")]
     Db(#[from] sqlx::Error),
     #[error("Internal error: {0}")]
@@ -31,6 +33,9 @@ impl IntoResponse for AppError {
             AppError::Forbidden(m) => (StatusCode::FORBIDDEN, "Forbidden", m),
             AppError::NotFound(m) => (StatusCode::NOT_FOUND, "Not Found", m),
             AppError::Conflict(m) => (StatusCode::CONFLICT, "Conflict", m),
+            AppError::TooManyRequests(m) => {
+                (StatusCode::TOO_MANY_REQUESTS, "Too Many Requests", m)
+            }
             AppError::Db(err) => {
                 tracing::error!(error = %err, "Database query failed");
                 match err {
@@ -46,7 +51,11 @@ impl IntoResponse for AppError {
             }
             AppError::Internal(m) => {
                 tracing::error!(error = %m, "Internal server error");
-                (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error", m)
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Internal Server Error",
+                    "An internal server error occurred".into(),
+                )
             }
         };
 

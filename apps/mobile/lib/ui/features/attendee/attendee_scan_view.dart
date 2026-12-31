@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../data/models/vims_models.dart';
 import '../../../data/services/browser_helper.dart';
 import '../../../data/services/vims_api_service.dart';
+import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
 class AttendeeScanView extends StatefulWidget {
@@ -31,11 +32,26 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
   void _handleDecodedQr(String raw) {
     final txt = raw.trim();
     if (txt.isEmpty) return;
+
+    // 1. Parse URL query params (`?event=<slug>`, `?portal=attendee&event=<slug>`, `?eventSlug=<slug>`)
+    final uri = Uri.tryParse(txt);
+    if (uri != null) {
+      final qp = uri.queryParameters;
+      final evParam = (qp['event'] ?? qp['eventSlug'] ?? qp['slug'] ?? '').trim();
+      if (evParam.isNotEmpty) {
+        widget.onOpenEventSlug(Uri.decodeComponent(evParam));
+        return;
+      }
+    }
+
+    // 2. Parse `/e/<slug>` path format
     final m = RegExp(r'/e/([^/?#]+)').firstMatch(txt);
     if (m != null && m.group(1) != null) {
       widget.onOpenEventSlug(Uri.decodeComponent(m.group(1)!));
       return;
     }
+
+    // 3. Fallback: plain event slug / code
     widget.onOpenEventSlug(txt);
   }
 
@@ -134,30 +150,25 @@ class _AttendeeScanViewState extends State<AttendeeScanView> {
     try {
       await VimsApiService.downloadContactsExcel(_activeCards);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Excel downloaded (${_activeCards.length} cards)!')),
-      );
+      VimsSonner.show(context, 'Excel downloaded (${_activeCards.length} cards)!');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
+      VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
   Future<void> _savePhone(List<ScannedCardDraft> cards, String filename) async {
     if (cards.isEmpty) return;
-    await VimsApiService.saveCardsToPhone(cards, filename);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          cards.length == 1
-              ? 'Saving ${cards.first.phoneDisplayName} to Contacts…'
-              : 'Saving all ${cards.length} contacts at once…',
-        ),
-      ),
-    );
+    try {
+      await VimsApiService.saveCardsToPhone(cards, filename);
+      if (!mounted) return;
+      VimsSonner.show(context, cards.length == 1
+                ? 'Saving ${cards.first.phoneDisplayName} to Contacts…'
+                : 'Saving all ${cards.length} contacts at once…');
+    } catch (e) {
+      if (!mounted) return;
+      VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+    }
   }
 
   @override
