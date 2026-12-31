@@ -231,7 +231,7 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
                       ),
                     ),
 
-                    // Inactive tab icons
+                    // Inactive tab icons + live notification count badge
                     for (int i = 0; i < count; i++)
                       Positioned(
                         left: i * cellW,
@@ -245,21 +245,36 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
                             opacity: i == widget.activeIndex ? 0.0 : 1.0,
                             duration: const Duration(milliseconds: 140),
                             child: Center(
-                              child: widget.items[i].isAnimatedScan
-                                  ? AnimatedQrCardIcon(
-                                      color: isDark
-                                          ? const Color(0xFF94A3B8)
-                                          : const Color(0xFF475569),
-                                      showCard: _showScanLabel,
-                                      size: 22,
-                                    )
-                                  : Icon(
-                                      widget.items[i].icon,
-                                      color: isDark
-                                          ? const Color(0xFF94A3B8)
-                                          : const Color(0xFF475569),
-                                      size: 22,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  widget.items[i].isAnimatedScan
+                                      ? AnimatedQrCardIcon(
+                                          color: isDark
+                                              ? const Color(0xFF94A3B8)
+                                              : const Color(0xFF475569),
+                                          showCard: _showScanLabel,
+                                          size: 22,
+                                        )
+                                      : Icon(
+                                          widget.items[i].icon,
+                                          color: isDark
+                                              ? const Color(0xFF94A3B8)
+                                              : const Color(0xFF475569),
+                                          size: 22,
+                                        ),
+                                  Positioned(
+                                    right: -10,
+                                    top: -7,
+                                    child: _NavBadgePill(
+                                      count: widget.items[i].badge,
+                                      borderColor: isDark
+                                          ? VimsColors.midnight
+                                          : Colors.white,
                                     ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -286,7 +301,7 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
                       ),
                     ),
 
-                    // Raised Warm Sand / Bronze floating orb
+                    // Raised Warm Sand / Bronze floating orb (+ live badge when active tab has pending requests)
                     Positioned(
                       left: orbX - _circleRadius,
                       top: orbTop,
@@ -294,48 +309,63 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
                       height: _circleRadius * 2,
                       child: GestureDetector(
                         onTap: () => widget.onTap(widget.activeIndex),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFFF2EBDA),
-                                VimsColors.sand,
-                                Color(0xFFC69B6D),
-                              ],
-                            ),
-                            border: Border.all(
-                              color: VimsColors.sand.withValues(alpha: 0.45),
-                              width: 2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFC69B6D).withValues(alpha: 0.48),
-                                blurRadius: 18,
-                                offset: const Offset(0, 6),
-                              ),
-                              BoxShadow(
-                                color: VimsColors.midnight.withValues(alpha: 0.30),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: activeItem.isAnimatedScan
-                                ? AnimatedQrCardIcon(
-                                    color: VimsColors.midnight,
-                                    showCard: _showScanLabel,
-                                    size: 23,
-                                  )
-                                : Icon(
-                                    activeItem.icon,
-                                    color: VimsColors.midnight,
-                                    size: 23,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFFF2EBDA),
+                                    VimsColors.sand,
+                                    Color(0xFFC69B6D),
+                                  ],
+                                ),
+                                border: Border.all(
+                                  color: VimsColors.sand.withValues(alpha: 0.45),
+                                  width: 2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFC69B6D).withValues(alpha: 0.48),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 6),
                                   ),
-                          ),
+                                  BoxShadow(
+                                    color: VimsColors.midnight.withValues(alpha: 0.30),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: activeItem.isAnimatedScan
+                                    ? AnimatedQrCardIcon(
+                                        color: VimsColors.midnight,
+                                        showCard: _showScanLabel,
+                                        size: 23,
+                                      )
+                                    : Icon(
+                                        activeItem.icon,
+                                        color: VimsColors.midnight,
+                                        size: 23,
+                                      ),
+                              ),
+                            ),
+                            Positioned(
+                              right: -4,
+                              top: -4,
+                              child: _NavBadgePill(
+                                count: activeItem.badge,
+                                borderColor: isDark
+                                    ? VimsColors.midnight
+                                    : Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -446,4 +476,59 @@ class _LiquidDipPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LiquidDipPainter old) =>
       old.dipX != dipX || old.isDark != isDark;
+}
+
+class _NavBadgePill extends StatelessWidget {
+  final int count;
+  final Color borderColor;
+
+  const _NavBadgePill({
+    required this.count,
+    required this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = count > 0;
+    final label = count > 99 ? '99+' : '$count';
+    return IgnorePointer(
+      child: AnimatedScale(
+        scale: visible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutBack,
+        child: AnimatedOpacity(
+          opacity: visible ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 160),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: VimsColors.rose,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: borderColor, width: 1.6),
+              boxShadow: [
+                BoxShadow(
+                  color: VimsColors.rose.withValues(alpha: 0.55),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+                height: 1.05,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

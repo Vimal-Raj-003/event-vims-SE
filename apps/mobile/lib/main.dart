@@ -60,7 +60,7 @@ class _VimsEventsFlutterAppState extends State<VimsEventsFlutterApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'VIMS Events',
+      title: 'VConnect',
       debugShowCheckedModeBanner: false,
       themeMode: _resolvedThemeMode,
       theme: buildVimsLightTheme(),
@@ -634,7 +634,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     final confirmed = await showVimsConfirmPopup(
       context: context,
       title: 'Sign Out?',
-      message: 'Are you sure you want to sign out of VIMS Events? You will be taken back to the start screen.',
+      message: 'Are you sure you want to sign out of VConnect? You will be taken back to the start screen.',
       confirmLabel: 'Sign Out',
       cancelLabel: 'Cancel',
       accentColor: VimsColors.rose,
@@ -812,9 +812,9 @@ class _VimsRootShellState extends State<_VimsRootShell> {
                                   color: isDark ? VimsColors.cream : VimsColors.midnight,
                                 ),
                                 children: [
-                                  const TextSpan(text: 'VIMS '),
+                                  const TextSpan(text: 'V'),
                                   TextSpan(
-                                    text: 'Events',
+                                    text: 'Connect',
                                     style: TextStyle(
                                       color: isDark ? VimsColors.tealLight : VimsColors.teal,
                                     ),
@@ -933,7 +933,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
             _showEventCheckIn = false;
             _attendeeTab = 0;
           });
-          VimsSonner.success(context, 'Welcome to VIMS Events!');
+          VimsSonner.success(context, 'Welcome to VConnect!');
           _syncRoleCapabilities();
           _loadAttendeeData();
           _wireLiveAlerts();
@@ -1055,12 +1055,22 @@ class _VimsRootShellState extends State<_VimsRootShell> {
           child: VimsLiquidNavBar(
             activeIndex: _attendeeTab,
             onTap: _selectAttendeeTab,
-            items: const [
-              LiquidNavItem(label: 'Home', icon: Icons.home_rounded),
-              LiquidNavItem(label: 'Events', icon: Icons.groups_rounded),
-              LiquidNavItem(label: 'Scan QR', icon: Icons.qr_code_2_rounded, isAnimatedScan: true),
-              LiquidNavItem(label: 'Connected', icon: Icons.people_alt_rounded),
-              LiquidNavItem(label: 'Profile', icon: Icons.person_rounded),
+            items: [
+              const LiquidNavItem(label: 'Home', icon: Icons.home_rounded),
+              const LiquidNavItem(label: 'Events', icon: Icons.groups_rounded),
+              const LiquidNavItem(
+                label: 'Scan QR',
+                icon: Icons.qr_code_2_rounded,
+                isAnimatedScan: true,
+              ),
+              LiquidNavItem(
+                label: 'Connected',
+                icon: Icons.people_alt_rounded,
+                badge: (_history?.connections ?? const [])
+                    .where((c) => c.status == 'PENDING' && c.isIncoming)
+                    .length,
+              ),
+              const LiquidNavItem(label: 'Profile', icon: Icons.person_rounded),
             ],
           ),
         ),

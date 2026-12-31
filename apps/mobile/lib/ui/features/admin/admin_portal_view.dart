@@ -63,6 +63,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   String _eventFilter = 'ALL'; // ALL | PENDING | LIVE | REJECTED
 
   final Set<String> _processingIds = <String>{};
+  int? _lastPendingCount;
 
   Map<String, dynamic>? _overview;
   Map<String, dynamic>? _analytics;
@@ -101,7 +102,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
 
   void _startAutoRefresh() {
     _autoRefreshTimer?.cancel();
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (mounted && widget.session?.role == 'super_admin') {
         _loadAll(silent: true);
       }
@@ -155,16 +156,43 @@ class _AdminPortalViewState extends State<AdminPortalView> {
       if (!mounted) return;
       final analytics = results[5] as Map<String, dynamic>;
       final adminAtts = results[6] as List<Map<String, dynamic>>;
+      final nextEvents = results[1] as List<Map<String, dynamic>>;
+      final nextOrgApps = results[3] as List<Map<String, dynamic>>;
+      final nextPendingEvents =
+          nextEvents.where((e) => (e['status'] ?? '') == 'PENDING_APPROVAL').length;
+      final nextPendingOrgApps = nextOrgApps
+          .where((a) => (a['status'] ?? '').toString().toUpperCase() == 'PENDING')
+          .length;
+      final nextPendingTotal = nextPendingEvents + nextPendingOrgApps;
+      final prevPending = _lastPendingCount;
+      _lastPendingCount = nextPendingTotal;
+
       setState(() {
         _overview = results[0] as Map<String, dynamic>;
-        _events = results[1] as List<Map<String, dynamic>>;
+        _events = nextEvents;
         _organisers = results[2] as List<Map<String, dynamic>>;
-        _orgApps = results[3] as List<Map<String, dynamic>>;
+        _orgApps = nextOrgApps;
         _users = results[4] as List<Map<String, dynamic>>;
         _adminAttendees = adminAtts;
         if (analytics.isNotEmpty) _analytics = analytics;
         _loadError = null;
       });
+
+      if (prevPending != null && nextPendingTotal > prevPending && mounted) {
+        final added = nextPendingTotal - prevPending;
+        VimsSonner.info(
+          context,
+          '$added new approval request${added > 1 ? 's' : ''} received ($nextPendingTotal pending)',
+          actionLabel: 'Review',
+          onAction: () {
+            if (!mounted) return;
+            setState(() {
+              _showNotificationsPage = false;
+              _tab = 2;
+            });
+          },
+        );
+      }
     } catch (e) {
       if (mounted && !silent) {
         setState(() => _loadError = e.toString().replaceFirst('Exception: ', ''));
@@ -179,6 +207,14 @@ class _AdminPortalViewState extends State<AdminPortalView> {
     final targetEmail = (user['email'] ?? '').toString().trim().toLowerCase();
     return myEmail.isNotEmpty && targetEmail == myEmail;
   }
+
+  List<Map<String, dynamic>> get _nonAdminUsers => _users.where((u) {
+        final caps = (u['capabilities'] as Map?) ?? const {};
+        final role = (u['defaultPortal'] ?? u['role'] ?? '').toString().toUpperCase();
+        return caps['admin'] != true &&
+            !role.contains('ADMIN') &&
+            !_isCurrentAdminUser(u);
+      }).toList();
 
   String _formatDateLabel(dynamic raw) {
     if (raw == null) return '—';
@@ -736,7 +772,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
     pushVimsPage(
       context,
       VimsAccountPage(
-        name: 'VIMS Super Admin',
+        name: 'VConnect Super Admin',
         email: widget.session?.email ?? 'admin@vims.events',
         subtitle: 'Platform Governance',
         roleLabel: 'Super Admin Console',
@@ -1058,12 +1094,16 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                   );
                 }
               },
-              items: const [
-                LiquidNavItem(label: 'Home', icon: Icons.home_rounded),
-                LiquidNavItem(label: 'Organisers', icon: Icons.groups_rounded),
-                LiquidNavItem(label: 'Approvals', icon: Icons.verified_rounded),
-                LiquidNavItem(label: 'Events', icon: Icons.event_note_rounded),
-                LiquidNavItem(label: 'Exports', icon: Icons.download_rounded),
+              items: [
+                const LiquidNavItem(label: 'Home', icon: Icons.home_rounded),
+                const LiquidNavItem(label: 'Organisers', icon: Icons.groups_rounded),
+                LiquidNavItem(
+                  label: 'Approvals',
+                  icon: Icons.verified_rounded,
+                  badge: totalPendingCount,
+                ),
+                const LiquidNavItem(label: 'Events', icon: Icons.event_note_rounded),
+                const LiquidNavItem(label: 'Exports', icon: Icons.download_rounded),
               ],
             ),
           ),
@@ -1104,7 +1144,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                           color: isDark ? VimsColors.cream : VimsColors.midnight,
                         ),
                         children: const [
-                          TextSpan(text: 'VIMS '),
+                          TextSpan(text: 'VConnect '),
                           TextSpan(text: 'Admin', style: TextStyle(color: Color(0xFFF43F5E))),
                         ],
                       ),
@@ -1286,7 +1326,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                       _tab = 1;
                       _peopleSubTab = 0;
                     })),
-            _kpi('USERS', '${_users.length}', Colors.white,
+            _kpi('USERS', '${_nonAdminUsers.length}', Colors.white,
                 subtitle: '${stats['totalAttendees'] ?? 0} attendees',
                 onTap: () => setState(() {
                       _tab = 1;
@@ -1328,7 +1368,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                 }),
                 icon: const Icon(Icons.manage_accounts_rounded, size: 16),
                 label: Text(
-                  'Users (${_users.length})',
+                  'Users (${_nonAdminUsers.length})',
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                 ),
@@ -1590,7 +1630,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
       children: [
         _buildSegmentedToggle(
           leftLabel: 'Organisers (${_organisers.length})',
-          rightLabel: 'Users (${_users.length})',
+          rightLabel: 'Users (${_nonAdminUsers.length})',
           activeIndex: _peopleSubTab,
           onSelect: (idx) => setState(() => _peopleSubTab = idx),
           isDark: isDark,
@@ -1798,17 +1838,15 @@ class _AdminPortalViewState extends State<AdminPortalView> {
 
   Widget _buildUsersManagementCard(bool isDark) {
     final q = _userSearch.trim().toLowerCase();
-    final filtered = _users.where((u) {
+    final filtered = _nonAdminUsers.where((u) {
       final status = (u['status'] ?? 'ACTIVE').toString().toUpperCase();
       if (_userStatusFilter != 'ALL' && status != _userStatusFilter) return false;
 
       final caps = (u['capabilities'] as Map?) ?? const {};
       final isAttendee = caps['attendee'] == true;
       final isOrganiser = caps['organiser'] == true;
-      final isAdmin = caps['admin'] == true;
       if (_userRoleFilter == 'ATTENDEE' && !isAttendee) return false;
       if (_userRoleFilter == 'ORGANISER' && !isOrganiser) return false;
-      if (_userRoleFilter == 'ADMIN' && !isAdmin) return false;
 
       if (q.isEmpty) return true;
       return (u['fullName'] ?? '').toString().toLowerCase().contains(q) ||
@@ -1858,7 +1896,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: VimsColors.mutedDark)),
           const SizedBox(height: 6),
           Row(
-            children: ['ALL', 'ATTENDEE', 'ORGANISER', 'ADMIN'].map((r) {
+            children: ['ALL', 'ATTENDEE', 'ORGANISER'].map((r) {
               final active = _userRoleFilter == r;
               return Expanded(
                 child: Padding(
@@ -1880,9 +1918,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                             ? 'All'
                             : r == 'ATTENDEE'
                                 ? 'Attendee'
-                                : r == 'ORGANISER'
-                                    ? 'Organiser'
-                                    : 'Admin',
+                                : 'Organiser',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
