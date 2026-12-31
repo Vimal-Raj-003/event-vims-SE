@@ -109,7 +109,7 @@ async function dispatchWebPush(payload, filterFn) {
         await webpush.sendNotification(
           entry.subscription,
           JSON.stringify({
-            title: payload.title || 'VIMS Events',
+            title: payload.title || 'VConnect',
             body: payload.body || 'You have a new live notification',
             url: payload.url || '/?open=notifications',
             tag: payload.tag || `vims-${Date.now()}`,
@@ -177,7 +177,7 @@ self.addEventListener('activate', function(event) {
 });
 
 self.addEventListener('push', function(event) {
-  var data = { title: 'VIMS Events', body: 'New live event update', url: '/?open=notifications', tag: 'vims-alert' };
+  var data = { title: 'VConnect', body: 'New live event update', url: '/?open=notifications', tag: 'vims-alert' };
   try {
     if (event.data) {
       var parsed = event.data.json();
@@ -284,7 +284,7 @@ const PUSH_CLIENT_JS = `
       return JSON.stringify({
         ok: false,
         status: 'ios_needs_pwa',
-        message: 'On iPhone, tap Share → Add to Home Screen, open VIMS Events from Home Screen, then tap Enable Live Alerts.'
+        message: 'On iPhone, tap Share → Add to Home Screen, open VConnect from Home Screen, then tap Enable Live Alerts.'
       });
     }
 
@@ -344,7 +344,7 @@ const PUSH_CLIENT_JS = `
         body: JSON.stringify({
           delaySeconds: Number(delaySeconds || 0),
           email: email || '',
-          title: 'VIMS Events · Live Alert',
+          title: 'VConnect · Live Alert',
           body: delaySeconds > 0
             ? 'Background push works! Even outside the app, live alerts reach your phone.'
             : 'Live mobile push is working on your device!'
@@ -364,7 +364,7 @@ const PUSH_CLIENT_JS = `
         var regs = await navigator.serviceWorker.getRegistrations();
         var reg = regs.find(function(r) { return r.active && r.active.scriptURL.indexOf('vims-push-sw.js') !== -1; });
         if (reg && reg.showNotification) {
-          await reg.showNotification(title || 'VIMS Events', {
+          await reg.showNotification(title || 'VConnect', {
             body: body || '',
             icon: '/assets/assets/logo.png',
             badge: '/assets/assets/logo.png',
@@ -375,7 +375,7 @@ const PUSH_CLIENT_JS = `
           return;
         }
       }
-      new Notification(title || 'VIMS Events', { body: body || '', icon: '/assets/assets/logo.png' });
+      new Notification(title || 'VConnect', { body: body || '', icon: '/assets/assets/logo.png' });
     } catch (_) {}
   }
 
@@ -494,7 +494,7 @@ async function handlePushApi(req, res, urlPath) {
       ? (s) => !s.email || s.email === targetEmail
       : null;
     const payload = {
-      title: body.title || 'VIMS Events · Live Alert',
+      title: body.title || 'VConnect · Live Alert',
       body: body.body || 'Real mobile push notification delivered!',
       url: '/?open=notifications',
       tag: `vims-test-${Date.now()}`,
@@ -592,7 +592,7 @@ function triggerPushFromApiMutation(method, urlPath, reqBodyBuf, statusCode) {
     const text = String(parsed.body || 'Sent you a message').slice(0, 120);
     dispatchWebPush(
       {
-        title: 'New Message · VIMS Events',
+        title: 'New Message · VConnect',
         body: text,
         url: '/?open=notifications',
         tag: `chat-${peerId}`,
@@ -1025,6 +1025,6 @@ server.on('upgrade', (req, clientSocket, head) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(
-    `VIMS Events Flutter UI + Push Proxy listening on http://0.0.0.0:${PORT} -> API http://${API_HOST}:${API_PORT}`,
+    `VConnect Flutter UI + Push Proxy listening on http://0.0.0.0:${PORT} -> API http://${API_HOST}:${API_PORT}`,
   );
 });

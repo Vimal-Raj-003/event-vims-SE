@@ -260,7 +260,7 @@ class _AttendeeHomeViewState extends State<AttendeeHomeView> {
             ),
             const SizedBox(height: 14),
             Text(
-              widget.profile?.eventName ?? 'VIMS Events',
+              widget.profile?.eventName ?? 'VConnect',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white,
@@ -431,7 +431,7 @@ class _AttendeeHomeViewState extends State<AttendeeHomeView> {
         VimsFlashCardItem(
           id: 'empty_notif',
           tag: 'LIVE',
-          title: widget.profile?.eventName ?? 'VIMS Events',
+          title: widget.profile?.eventName ?? 'VConnect',
           subtitle: 'All caught up — new alerts appear here.',
           metricValue: '0',
           metricLabel: 'NEW',

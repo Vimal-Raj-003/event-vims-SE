@@ -464,7 +464,7 @@ async fn attendee_send_otp(
         dispatch_email.as_deref(),
         dispatch_phone.as_deref(),
         &otp,
-        "Enter this 6-digit code to verify your identity for VIMS Events.",
+        "Enter this 6-digit code to verify your identity for VConnect.",
     )
     .await;
 

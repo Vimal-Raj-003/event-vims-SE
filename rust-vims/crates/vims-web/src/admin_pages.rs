@@ -1371,7 +1371,7 @@ function renderGovTab() {
     <div class="admin-grid-2">
       <div class="stack">
         <h3>Platform Settings</h3>
-        <div class="field"><label>Platform Name</label><input id="st-name" class="input" value="${vimsEsc(s.platformName || 'VIMS Events')}"/></div>
+        <div class="field"><label>Platform Name</label><input id="st-name" class="input" value="${vimsEsc(s.platformName || 'VConnect')}"/></div>
         <div class="field"><label>Support Email</label><input id="st-email" class="input" value="${vimsEsc(s.supportEmail || 'admin@vims.events')}"/></div>
         <div class="field"><label>Data Retention (Months)</label><input id="st-ret" type="number" class="input" value="${s.retentionMonths || 12}"/></div>
         <label class="settings-row"><span>Allow Organiser Self-Signup</span><input id="st-signup" type="checkbox" ${s.allowOrganiserSelfSignup?'checked':''}/></label>

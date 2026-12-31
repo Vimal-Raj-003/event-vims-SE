@@ -17,7 +17,7 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover";
-                title { (title) " · VIMS Events" }
+                title { (title) " · VConnect" }
                 link rel="icon" type="image/png" href="/assets/logo.png";
                 style {
                     (PreEscaped(APP_CSS))
@@ -27,15 +27,15 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
                 div class=(if is_admin { "phone-shell admin-shell" } else { "phone-shell" }) {
                     header class="topbar ios-glass" {
                         a href=(if is_attendee { "/home" } else if is_admin { "/admin/overview" } else { "/" }) class="brand" {
-                            img src="/assets/logo.png" alt="VIMS Events" class="brand-logo";
+                            img src="/assets/logo.png" alt="VConnect" class="brand-logo";
                             @if is_admin {
                                 span class="brand-name" {
-                                    "VIMS " b style="color:#F43F5E;" { "Admin" }
+                                    "VConnect " b style="color:#F43F5E;" { "Admin" }
                                     span class="pill pill-red" style="font-size:9px;padding:2px 7px;margin-left:4px;" { "SUPER" }
                                 }
                             } @else {
                                 span class="brand-name" {
-                                    "VIMS " b { "Events" }
+                                    "V" b { "Connect" }
                                     span class="live-dot" {}
                                 }
                             }
@@ -998,7 +998,7 @@ function vimsConfirmSignOut() {
     modal.className = 'modal-backdrop';
     modal.innerHTML = '<div class="modal-card stack" style="max-width:360px;">' +
       '<h2 style="margin:0;font-size:17px;">Sign Out?</h2>' +
-      '<p class="muted" style="margin:0;font-size:13px;line-height:1.45;">Are you sure you want to sign out of VIMS Events? You will be taken back to the start screen.</p>' +
+      '<p class="muted" style="margin:0;font-size:13px;line-height:1.45;">Are you sure you want to sign out of VConnect? You will be taken back to the start screen.</p>' +
       '<div class="grid-2" style="margin-top:6px;">' +
         '<button type="button" class="btn btn-outline" id="vims-signout-cancel">Cancel</button>' +
         '<button type="button" class="btn btn-danger" id="vims-signout-confirm">Sign Out</button>' +

@@ -87,7 +87,7 @@ pub async fn send_otp_email(
 
     let html = format!(
         r#"<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#F7F4EE;border-radius:16px;color:#0E1F3D;">
-          <h2 style="margin:0 0 8px 0;font-size:20px;color:#0E1F3D;">VIMS Events</h2>
+          <h2 style="margin:0 0 8px 0;font-size:20px;color:#0E1F3D;">VConnect</h2>
           <p style="margin:0 0 18px 0;font-size:14px;color:#475569;">{heading}</p>
           <div style="background:#0E1F3D;color:#E6DEC8;font-size:32px;font-weight:800;letter-spacing:10px;text-align:center;padding:18px 16px;border-radius:12px;">{otp}</div>
           <p style="margin:18px 0 0 0;font-size:12px;color:#64748B;">This verification code expires in 10 minutes. If you did not request this code, you can safely ignore this email.</p>
@@ -97,7 +97,7 @@ pub async fn send_otp_email(
     let msg = match Message::builder()
         .from(from_mb)
         .to(to_mb)
-        .subject("Your VIMS Events verification code")
+        .subject("Your VConnect verification code")
         .header(ContentType::TEXT_HTML)
         .body(html)
     {
@@ -158,7 +158,7 @@ pub async fn send_otp_sms(state: &AppState, phone: &str, otp: &str) -> bool {
         cfg.twilio_from_number.as_deref(),
     ) {
         let url = format!("https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json");
-        let body = format!("Your VIMS Events verification code is {otp}. Valid for 10 minutes.");
+        let body = format!("Your VConnect verification code is {otp}. Valid for 10 minutes.");
         match state
             .http
             .post(&url)

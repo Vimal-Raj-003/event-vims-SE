@@ -477,7 +477,7 @@ class _SonnerToastCardState extends State<_SonnerToastCard>
         return (
           accent: isDark ? VimsColors.gold : VimsColors.royal,
           icon: Icons.auto_awesome_rounded,
-          defaultTitle: 'VIMS Events',
+          defaultTitle: 'VConnect',
         );
     }
   }

@@ -1,12 +1,12 @@
 {
-  "name": "VIMS Events",
-  "short_name": "VIMS Events",
+  "name": "VConnect",
+  "short_name": "VConnect",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#050911",
   "theme_color": "#0E1F3D",
-  "description": "VIMS Events — Smart Event Networking, Visiting Card Scanner & Live Event Updates",
+  "description": "VConnect — Smart Event Networking, Visiting Card Scanner & Live Event Updates",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

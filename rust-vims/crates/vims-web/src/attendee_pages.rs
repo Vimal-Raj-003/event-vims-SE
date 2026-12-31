@@ -1049,8 +1049,8 @@ async fn attendee_profile_page() -> Markup {
                     div id="card-front-face" class="flip-face flip-front finish-navy" {
                         div class="space-between" {
                             div class="row" {
-                                img src="/assets/logo.png" alt="VIMS Events" style="width:28px;height:28px;border-radius:8px;object-fit:contain;";
-                                span class="card-sub" style="font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#E6DEC8;" { "VIMS EVENTS" }
+                                img src="/assets/logo.png" alt="VConnect" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1.2px solid rgba(212,180,131,0.5);";
+                                span class="card-sub" style="font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#E6DEC8;" { "VCONNECT" }
                             }
                             span id="card-industry" class="pill pill-gold" { "" }
                         }

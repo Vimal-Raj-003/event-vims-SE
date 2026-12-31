@@ -2782,7 +2782,7 @@ async fn get_settings(
     }
 
     Ok(Json(serde_json::json!({
-        "platformName": "VIMS Event Networking",
+        "platformName": "VConnect",
         "supportEmail": "admin@vims.events",
         "retentionMonths": 12,
         "allowOrganiserSelfSignup": true,
@@ -2815,7 +2815,7 @@ async fn update_settings(
             (id, platform_name, support_email, retention_months, allow_organiser_self_signup,
              card_to_card_qr_enabled, cross_event_networking_enabled, multi_language_enabled,
              updated_by_admin_id, created_at, updated_at)
-           VALUES ('default', COALESCE($1,'VIMS Event Networking'), COALESCE($2,'admin@vims.events'),
+           VALUES ('default', COALESCE($1,'VConnect'), COALESCE($2,'admin@vims.events'),
                    COALESCE($3,12), COALESCE($4,true), COALESCE($5,false), COALESCE($6,false),
                    COALESCE($7,false), $8, NOW(), NOW())
            ON CONFLICT (id) DO UPDATE SET

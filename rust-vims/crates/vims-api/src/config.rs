@@ -192,8 +192,8 @@ impl Config {
                     }
                 })
             })
-            .or_else(|| mail_user.as_ref().map(|u| format!("VIMS Events <{u}>")))
-            .unwrap_or_else(|| "VIMS Events <noreply@vims.events>".to_string());
+            .or_else(|| mail_user.as_ref().map(|u| format!("VConnect <{u}>")))
+            .unwrap_or_else(|| "VConnect <noreply@vims.events>".to_string());
 
         Self {
             app_env,

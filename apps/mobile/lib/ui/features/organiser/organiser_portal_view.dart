@@ -1101,9 +1101,9 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                           color: isDark ? VimsColors.cream : VimsColors.midnight,
                         ),
                         children: [
-                          const TextSpan(text: 'VIMS '),
+                          const TextSpan(text: 'V'),
                           TextSpan(
-                            text: 'Events',
+                            text: 'Connect',
                             style: TextStyle(color: isDark ? VimsColors.tealLight : VimsColors.teal),
                           ),
                         ],
@@ -2411,7 +2411,7 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
         boxBg = Colors.white.withValues(alpha: 0.06);
     }
 
-    final hostName = (org['organisation'] ?? org['name'] ?? 'VIMS Events').toString().trim();
+    final hostName = (org['organisation'] ?? org['name'] ?? 'VConnect').toString().trim();
     final hostEmail = (org['email'] ?? '').toString().trim();
     final eventTitle = _toTitleCase((activeEv['name'] ?? 'Event Invitation').toString());
     final rawDesc = (activeEv['description'] ?? '').toString().trim();
@@ -3459,7 +3459,7 @@ class _OrganiserRegistrationPageState extends State<OrganiserRegistrationPage> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Welcome to VIMS Organiser Studio!',
+            'Welcome to VConnect Organiser Studio!',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
@@ -3539,10 +3539,10 @@ class _OrganiserProfileCardPageState extends State<OrganiserProfileCardPage> {
       email: (widget.org['email'] ?? widget.fallbackEmail).toString(),
       phone: (widget.org['mobile'] ?? '').toString(),
       designation: 'Event Organiser',
-      company: (widget.org['organisation'] ?? 'VIMS Events').toString(),
+      company: (widget.org['organisation'] ?? 'VConnect').toString(),
       industry: 'Events & Networking',
-      city: 'VIMS Organiser',
-      eventName: (widget.org['organisation'] ?? 'VIMS Events').toString(),
+      city: 'VConnect Organiser',
+      eventName: (widget.org['organisation'] ?? 'VConnect').toString(),
       eventSlug: '',
       eventVenue: '',
       profileCompleted: true,
@@ -3603,7 +3603,7 @@ class _OrganiserProfileCardPageState extends State<OrganiserProfileCardPage> {
               finish: _finish,
               onTapCard: () {
                 final shareText =
-                    '${cardProfile.fullName} · ${cardProfile.company}\nEmail: ${cardProfile.email}\nPhone: ${cardProfile.phone}\nVIMS Events: $qrPayload';
+                    '${cardProfile.fullName} · ${cardProfile.company}\nEmail: ${cardProfile.email}\nPhone: ${cardProfile.phone}\nVConnect: $qrPayload';
                 Clipboard.setData(ClipboardData(text: shareText));
                 VimsSonner.success(context, 'Contact card copied!');
               },
@@ -3629,7 +3629,7 @@ class _OrganiserProfileCardPageState extends State<OrganiserProfileCardPage> {
                 child: ElevatedButton.icon(
                   onPressed: () {
                     final shareText =
-                        '${cardProfile.fullName} · ${cardProfile.company}\nEmail: ${cardProfile.email}\nPhone: ${cardProfile.phone}\nVIMS Events: $qrPayload';
+                        '${cardProfile.fullName} · ${cardProfile.company}\nEmail: ${cardProfile.email}\nPhone: ${cardProfile.phone}\nVConnect: $qrPayload';
                     Clipboard.setData(ClipboardData(text: shareText));
                     VimsSonner.show(context, 'Organiser contact card details copied!');
                   },

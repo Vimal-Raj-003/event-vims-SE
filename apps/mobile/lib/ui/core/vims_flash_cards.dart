@@ -1087,7 +1087,7 @@ Future<void> showBusinessFlashCardPopup(
         const SizedBox(height: 16),
         _infoRow(
           Icons.event_available_rounded,
-          profile.eventName.isNotEmpty ? profile.eventName : 'VIMS Events',
+          profile.eventName.isNotEmpty ? profile.eventName : 'VConnect',
           accent,
         ),
         if (profile.eventVenue.isNotEmpty)

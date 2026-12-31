@@ -240,7 +240,7 @@ class _FlipBusinessCardFront extends StatelessWidget {
                             const SizedBox(width: 9),
                             Flexible(
                               child: Text(
-                                (p.company.isNotEmpty ? p.company : 'VIMS EVENTS').toUpperCase(),
+                                (p.company.isNotEmpty ? p.company : 'VCONNECT').toUpperCase(),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

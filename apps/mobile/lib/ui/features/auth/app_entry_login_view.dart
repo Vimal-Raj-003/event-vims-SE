@@ -270,7 +270,7 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
               otp: otp,
             );
       if (!mounted) return;
-      VimsSonner.success(context, 'Welcome to VIMS Events!');
+      VimsSonner.success(context, 'Welcome to VConnect!');
       await _completeSession(res, _pendingIdentifier);
     } catch (e) {
       if (mounted) {
@@ -408,7 +408,7 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
                             ),
                             const SizedBox(width: 7),
                             const Text(
-                              'VIMS EVENTS',
+                              'VCONNECT',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
@@ -436,7 +436,7 @@ class _AppEntryLoginViewState extends State<AppEntryLoginView> {
                               ),
                             ),
                             const Text(
-                              ' to VIMS Events',
+                              ' to VConnect',
                               style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w800,

@@ -103,7 +103,7 @@ void connectLiveAlertsSocket(
           try {
             final msg = jsonDecode(raw.toString());
             if (msg is Map) {
-              final title = (msg['title'] ?? 'VIMS Events').toString();
+              final title = (msg['title'] ?? 'VConnect').toString();
               final body = (msg['body'] ?? msg['message'] ?? '').toString();
               final type = (msg['type'] ?? 'general').toString();
               if (title.isNotEmpty || body.isNotEmpty) {

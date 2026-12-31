@@ -39,7 +39,7 @@ async fn landing_page() -> Markup {
     let body = html! {
         div class="hero-card" {
             span class="pill pill-live" { "LIVE EVENT NETWORKING" }
-            h2 style="margin-top:10px;font-size:21px;" { "VIMS Events" }
+            h2 style="margin-top:10px;font-size:21px;" { "VConnect" }
             p class="muted" style="color:#CBD5E1;margin:0 0 14px;" {
                 "Smart event check-in, business networking, visiting card scanning & live organiser alerts."
             }

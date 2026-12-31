@@ -146,7 +146,7 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
       if (p.phone.isNotEmpty) 'Phone: ${p.phone}',
       if (p.email.isNotEmpty) 'Email: ${p.email}',
       if (p.city.isNotEmpty) 'Location: ${p.city}',
-      'Connect with me on VIMS Events: $url',
+      'Connect with me on VConnect: $url',
     ];
     return lines.join('\n');
   }
@@ -451,7 +451,7 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
             ),
             const SizedBox(height: 14),
             Text(
-              p.eventName.isNotEmpty ? p.eventName : 'VIMS Events',
+              p.eventName.isNotEmpty ? p.eventName : 'VConnect',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -847,7 +847,7 @@ class _AttendeeSettingsPageState extends State<AttendeeSettingsPage> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
                 const Text(
-                  'Choose how VIMS Events looks across your device.',
+                  'Choose how VConnect looks across your device.',
                   style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
                 ),
                 const SizedBox(height: 12),

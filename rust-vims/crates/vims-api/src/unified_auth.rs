@@ -513,7 +513,7 @@ async fn unified_login(
             Some(&user.email),
             user.mobile.as_deref(),
             &otp,
-            "Please verify your email address to activate your VIMS Events account.",
+            "Please verify your email address to activate your VConnect account.",
         )
         .await;
         return Ok(Json(serde_json::json!({
@@ -587,7 +587,7 @@ async fn request_login_otp(
         Some(&user.email),
         user.mobile.as_deref(),
         &otp,
-        "Use this 6-digit one-time code to sign in to VIMS Events.",
+        "Use this 6-digit one-time code to sign in to VConnect.",
     )
     .await;
 
@@ -790,7 +790,7 @@ async fn unified_register(
         Some(&email),
         Some(mobile),
         &otp,
-        "Welcome to VIMS Events! Enter this 6-digit code to verify your email and activate your account.",
+        "Welcome to VConnect! Enter this 6-digit code to verify your email and activate your account.",
     )
     .await;
 
@@ -898,7 +898,7 @@ async fn unified_resend_otp(
         Some(&email),
         user.as_ref().and_then(|u| u.mobile.as_deref()),
         &otp,
-        "Here is your fresh 6-digit VIMS Events verification code.",
+        "Here is your fresh 6-digit VConnect verification code.",
     )
     .await;
 
@@ -956,7 +956,7 @@ async fn forgot_password(
         Some(&user.email),
         user.mobile.as_deref(),
         &otp,
-        "Use this 6-digit code to reset your VIMS Events password.",
+        "Use this 6-digit code to reset your VConnect password.",
     )
     .await;
 
