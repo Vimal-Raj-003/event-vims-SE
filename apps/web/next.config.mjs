@@ -54,12 +54,17 @@ const nextConfig = {
     ];
   },
   async rewrites() {
-    if (process.env.NODE_ENV === "production") return [];
-    const rustBackend = process.env.RUST_API_URL || "http://127.0.0.1:3002";
-    return [
-      { source: "/api/v1/:path*", destination: `${rustBackend}/api/v1/:path*` },
-      { source: "/uploads/:path*", destination: `${rustBackend}/uploads/:path*` },
-    ];
+    const rustBackend =
+      process.env.API_INTERNAL_URL ||
+      process.env.INTERNAL_API_URL ||
+      process.env.RUST_API_URL ||
+      (process.env.NODE_ENV === "production" ? "http://api:3002" : "http://127.0.0.1:3002");
+    return {
+      afterFiles: [
+        { source: "/api/v1/:path*", destination: `${rustBackend}/api/v1/:path*` },
+        { source: "/uploads/:path*", destination: `${rustBackend}/uploads/:path*` },
+      ],
+    };
   },
 };
 
