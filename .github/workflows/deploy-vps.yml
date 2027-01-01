@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: deploy-vps
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy:
@@ -88,43 +88,34 @@ jobs:
       - name: Build Next.js web image (vimsse-web)
         run: docker compose build web
 
-      - name: Free ports 3010 / 4010 from stale containers or processes
+      - name: Check VIMS ports 4010 / 4020 are available
         run: |
           set -u
-          free_port() {
+          # Only ports owned by this app are touched. Port 3010 belongs to another service on this VPS
+          # and is never modified. nginx routes /api -> 127.0.0.1:4010 and / -> 127.0.0.1:4020.
+          check_port() {
             local port="$1"
-
-            # 1) Any Docker container (from any compose project) publishing this host port.
+            # Remove stale containers from *other* compose projects that grabbed our port.
             for id in $(docker ps -aq --filter "publish=${port}"); do
-              echo "Removing container $(docker inspect -f '{{.Name}}' "$id") that publishes port ${port}"
-              docker rm -f "$id" >/dev/null
+              name=$(docker inspect -f '{{.Name}}' "$id" | sed 's#^/##')
+              project=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$id" 2>/dev/null || true)
+              if [ "$project" != "vimsse" ]; then
+                echo "Removing stale container ${name} (project='${project}') publishing port ${port}"
+                docker rm -f "$id" >/dev/null
+              fi
             done
-
-            # 2) Any non-Docker process still listening on this port (e.g. an old Node/PM2 app).
-            if ss -ltnH "( sport = :${port} )" | grep -q .; then
-              echo "Port ${port} is still held by a host process:"
+            # Never kill host processes automatically; fail with a clear message instead.
+            if ss -ltnH "( sport = :${port} )" | grep -q . && [ -z "$(docker ps -q --filter "publish=${port}")" ]; then
+              echo "::error::Port ${port} is held by a non-Docker process. Stop it on the VPS and re-run:"
               ss -ltnpH "( sport = :${port} )" || true
-              if command -v pm2 >/dev/null 2>&1; then
-                echo "PM2 processes:"; pm2 ls || true
-              fi
-              for pid in $(ss -ltnpH "( sport = :${port} )" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
-                echo "Stopping PID ${pid}: $(ps -o user=,cmd= -p "$pid" || true)"
-                kill "$pid" 2>/dev/null || sudo -n kill "$pid" 2>/dev/null || true
-              done
-              sleep 5
-              if ss -ltnH "( sport = :${port} )" | grep -q .; then
-                echo "::error::Port ${port} is still in use (process respawned or owned by another user)."
-                ss -ltnpH "( sport = :${port} )" || true
-                echo "Stop that service on the VPS (e.g. 'pm2 delete <name>' or 'sudo systemctl stop <unit>') and re-run."
-                exit 1
-              fi
+              exit 1
             fi
-            echo "Port ${port} is free."
+            echo "Port ${port} OK."
           }
-          free_port 3010
-          free_port 4010
+          check_port 4010
+          check_port 4020
 
-      - name: Start containers (API :4010 + Web :3010)
+      - name: Start containers (API :4010 + Web :4020)
         run: |
           docker compose up -d --no-build --force-recreate --remove-orphans
           docker compose ps
@@ -142,16 +133,16 @@ jobs:
           docker compose logs api --tail 150
           exit 1
 
-      - name: Verify Next.js web is responding (127.0.0.1:3010)
+      - name: Verify Next.js web is responding (127.0.0.1:4020)
         run: |
           for i in $(seq 1 30); do
-            if curl -fs http://127.0.0.1:3010/ > /dev/null; then
-              echo "Web healthy on port 3010 after $((i*3)) seconds"
+            if curl -fs http://127.0.0.1:4020/ > /dev/null; then
+              echo "Web healthy on port 4020 after $((i*3)) seconds"
               exit 0
             fi
             sleep 3
           done
-          echo "::error::Web never became healthy on port 3010"
+          echo "::error::Web never became healthy on port 4020"
           docker compose logs web --tail 150
           exit 1
 
@@ -179,8 +170,8 @@ jobs:
           df -h / || true
           echo "===== Kernel OOM kills (if readable) ====="
           (dmesg 2>/dev/null || sudo -n dmesg 2>/dev/null) | grep -iE 'out of memory|oom-kill|killed process' | tail -20 || true
-          echo "===== Listeners on 3010 / 4010 ====="
-          ss -ltnp 2>/dev/null | grep -E ':(3010|4010)\b' || echo "none"
+          echo "===== Listeners on 4010 / 4020 ====="
+          ss -ltnp 2>/dev/null | grep -E ':(4010|4020)\b' || echo "none"
           echo "===== Containers ====="
           docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
           echo "===== Compose logs ====="
@@ -190,5 +181,5 @@ jobs:
         run: |
           echo "Deployment complete: ${{ steps.tagimg.outputs.sha }}"
           echo "  -> Website + App API: https://se.vimsenterprise.com"
-          echo "  -> Local Ports: Web 127.0.0.1:3010 | Rust API 127.0.0.1:4010"
+          echo "  -> Local Ports: Web 127.0.0.1:4020 | Rust API 127.0.0.1:4010"
           docker compose ps
