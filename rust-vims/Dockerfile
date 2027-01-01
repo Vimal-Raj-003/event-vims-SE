@@ -1,5 +1,5 @@
 # Multi-stage production Dockerfile for VIMS Events Rust Axum API
-FROM rust:1.85-slim-bookworm AS builder
+FROM rust:slim-bookworm AS builder
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libs
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
+ENV CARGO_BUILD_JOBS=2
 RUN cargo build --release -p vims-api
 
 FROM debian:bookworm-slim AS runtime
