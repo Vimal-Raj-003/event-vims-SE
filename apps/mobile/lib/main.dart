@@ -143,6 +143,16 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         setState(() => _showNotificationsPage = true);
       }
     });
+    listenNativeDeepLinks((slug) {
+      if (!mounted || slug.isEmpty) return;
+      setState(() {
+        _portal = 'attendee';
+        _activeSlug = slug;
+        _showNotificationsPage = false;
+        _showLoginsDirect = false;
+        _showEventCheckIn = true;
+      });
+    });
     _restoreSession();
   }
 

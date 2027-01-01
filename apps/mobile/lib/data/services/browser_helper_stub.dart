@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/services.dart';
 
 const String _envApiBase = String.fromEnvironment(
   'VIMS_API_BASE',
@@ -20,6 +21,58 @@ String detectWebOrigin() => _envWebOrigin;
 void resetBrowserUrlToRoot() {}
 
 String? detectInitialEventSlug() => null;
+
+/// Extracts the event slug from any Event QR URL (https://.../e/<slug>, ?event=<slug>,
+/// or vimsevents://e/<slug> / vconnect://e/<slug>).
+String? extractEventSlugFromUrl(String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return null;
+
+  final qSlug = uri.queryParameters['event']?.trim();
+  if (qSlug != null && qSlug.isNotEmpty) return qSlug;
+
+  // Custom scheme: vimsevents://e/<slug> -> host == 'e', pathSegments == ['<slug>']
+  if ((uri.scheme == 'vimsevents' || uri.scheme == 'vconnect') &&
+      uri.host.toLowerCase() == 'e' &&
+      uri.pathSegments.isNotEmpty) {
+    final s = uri.pathSegments.first.trim();
+    return s.isEmpty ? null : s;
+  }
+
+  // Standard HTTPS/HTTP App Link: https://<domain>/e/<slug>
+  final segs = uri.pathSegments;
+  final idx = segs.indexOf('e');
+  if (idx != -1 && idx + 1 < segs.length) {
+    final s = segs[idx + 1].trim();
+    return s.isEmpty ? null : s;
+  }
+  return null;
+}
+
+const MethodChannel _deepLinkChannel = MethodChannel('com.vimsevents/deep_links');
+
+/// Listens for native Android/iOS App Link & Deep Link Event QR launches (both cold start & warm start).
+void listenNativeDeepLinks(void Function(String slug) onEventSlug) {
+  void handleRaw(dynamic raw) {
+    if (raw is! String || raw.trim().isEmpty) return;
+    final slug = extractEventSlugFromUrl(raw);
+    if (slug != null && slug.isNotEmpty) {
+      onEventSlug(slug);
+    }
+  }
+
+  _deepLinkChannel.setMethodCallHandler((call) async {
+    if (call.method == 'onLink') {
+      handleRaw(call.arguments);
+    }
+  });
+
+  _deepLinkChannel.invokeMethod<String>('getInitialLink').then((raw) {
+    handleRaw(raw);
+  }).catchError((_) {});
+}
 
 String? detectInitialPortal() => null;
 

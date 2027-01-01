@@ -32,6 +32,24 @@ String? detectInitialEventSlug() {
   return null;
 }
 
+String? extractEventSlugFromUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null) return null;
+  final qSlug = uri.queryParameters['event']?.trim();
+  if (qSlug != null && qSlug.isNotEmpty) return qSlug;
+  final segs = uri.pathSegments;
+  final idx = segs.indexOf('e');
+  if (idx != -1 && idx + 1 < segs.length) {
+    final s = segs[idx + 1].trim();
+    return s.isEmpty ? null : s;
+  }
+  return null;
+}
+
+void listenNativeDeepLinks(void Function(String slug) onEventSlug) {
+  // On Web, initial Event QR URLs are handled via detectInitialEventSlug().
+}
+
 String? detectInitialPortal() {
   final uri = Uri.tryParse(web.window.location.href);
   if (uri == null) return null;
