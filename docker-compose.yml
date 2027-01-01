@@ -37,30 +37,27 @@ services:
     image: vimsse-web:latest
     build:
       context: .
-      dockerfile: apps/mobile/Dockerfile
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://se.vimsenterprise.com/api/v1
     container_name: vimsse-web
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3010:3003"
+      - "127.0.0.1:3010:3000"
     environment:
       NODE_ENV: production
-      FLUTTER_PORT: 3003
-      VIMS_API_HOST: api
-      VIMS_API_PORT: 3002
-      ALLOWED_ORIGINS: https://se.vimsenterprise.com
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_URL: https://se.vimsenterprise.com/api/v1
+      API_INTERNAL_URL: http://api:3002
+      INTERNAL_API_URL: http://api:3002
+      RUST_API_URL: http://api:3002
       ANDROID_APP_SHA256: ${ANDROID_APP_SHA256:-}
       IOS_APP_ID: ${IOS_APP_ID:-}
     depends_on:
       - api
-    volumes:
-      - vimsse_push_data:/app/.push-data
     networks:
       - vimsse_net
-
-volumes:
-  vimsse_push_data:
 
 networks:
   vimsse_net:

@@ -32,11 +32,13 @@ pub fn router() -> Router<AppState> {
         .route("/logout", post(logout))
         .route("/me", get(unified_me))
         .route("/switch-portal", post(switch_portal))
+        .route("/events/{event_id}/join", post(join_event_authenticated))
         .route(
             "/organiser-application",
             get(get_my_organiser_application).post(apply_organiser),
         )
         // Legacy Next.js Attendee & Organiser Auth endpoints
+        .route("/attendee/check-registration", post(legacy_check_registration))
         .route("/attendee/request-otp", post(legacy_attendee_request_otp))
         .route("/attendee/quick-onboard", post(legacy_quick_onboard))
         .route("/organiser/forgot-password", post(forgot_password))
@@ -1147,6 +1149,35 @@ async fn unified_me(
     let latest_att = latest_attendee_for_user(&state, &user).await;
     let org_app = latest_org_app(&state, &user.id).await;
 
+    let active_event_id = auth
+        .event_id
+        .or_else(|| latest_att.as_ref().map(|(_, e)| e.clone()));
+    let att_id = latest_att.as_ref().map(|(a, _)| a.clone());
+    let user_obj = serde_json::json!({
+        "id": auth.sub,
+        "userId": user.id,
+        "name": user.full_name,
+        "fullName": user.full_name,
+        "email": user.email,
+        "mobile": user.mobile,
+        "adminLoginId": user.admin_login_id,
+        "role": legacy_role,
+        "status": user.status,
+        "emailVerified": user.email_verified,
+        "defaultPortal": user.default_portal,
+        "organiserId": user.organiser_id,
+        "superAdminId": user.super_admin_id,
+        "attendeeId": att_id,
+        "eventId": active_event_id,
+        "activeEventId": active_event_id,
+        "capabilities": {
+            "attendee": user.can_attend,
+            "organiser": user.can_organise,
+            "admin": user.is_admin,
+        },
+        "organiserApplication": org_app,
+    });
+
     Ok(Json(serde_json::json!({
         "id": auth.sub,
         "userId": user.id,
@@ -1162,15 +1193,181 @@ async fn unified_me(
         "redirectTo": redirect_to,
         "organiserId": user.organiser_id,
         "superAdminId": user.super_admin_id,
-        "attendeeId": latest_att.as_ref().map(|(a, _)| a.clone()),
-        "activeEventId": auth.event_id.or_else(|| latest_att.as_ref().map(|(_, e)| e.clone())),
+        "attendeeId": att_id,
+        "activeEventId": active_event_id,
         "capabilities": {
             "attendee": user.can_attend,
             "organiser": user.can_organise,
             "admin": user.is_admin,
         },
         "organiserApplication": org_app,
+        "user": user_obj,
     })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyCheckRegReq {
+    event_id: String,
+    identifier: String,
+}
+
+async fn legacy_check_registration(
+    State(state): State<AppState>,
+    Json(req): Json<LegacyCheckRegReq>,
+) -> AppResult<Json<serde_json::Value>> {
+    let ident = req.identifier.trim().to_lowercase();
+    if ident.is_empty() {
+        return Err(AppError::BadRequest("Email or mobile is required.".into()));
+    }
+    state
+        .rate_limiter
+        .check("attendee_check", &ident, 20, std::time::Duration::from_secs(300))?;
+
+    let ev = sqlx::query(
+        "SELECT id, name FROM events WHERE (id = $1 OR slug = $1) AND status = 'PUBLISHED' LIMIT 1",
+    )
+    .bind(req.event_id.trim())
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Published event not found.".into()))?;
+    let ev_id: String = ev.get("id");
+    let ev_name: String = ev.get("name");
+
+    let digits: String = ident.chars().filter(|c| c.is_ascii_digit()).collect();
+    let tail10 = if digits.len() >= 10 {
+        digits[digits.len() - 10..].to_string()
+    } else {
+        digits
+    };
+
+    let existing = sqlx::query(
+        "SELECT profile_completed FROM attendees
+         WHERE event_id = $1
+           AND (LOWER(email) = $2 OR ($3 <> '' AND RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = $3))
+         LIMIT 1",
+    )
+    .bind(&ev_id)
+    .bind(&ident)
+    .bind(&tail10)
+    .fetch_optional(&state.db)
+    .await?;
+
+    if let Some(r) = existing {
+        return Ok(Json(serde_json::json!({
+            "registered": true,
+            "event": { "id": ev_id, "name": ev_name },
+            "attendee": {
+                "email": if ident.contains('@') { ident } else { String::new() },
+                "profileCompleted": r.get::<bool, _>("profile_completed"),
+            }
+        })));
+    }
+
+    Ok(Json(serde_json::json!({
+        "registered": false,
+        "event": { "id": ev_id, "name": ev_name },
+    })))
+}
+
+async fn join_event_authenticated(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    axum::extract::Path(event_id_or_slug): axum::extract::Path<String>,
+) -> AppResult<Json<serde_json::Value>> {
+    let user = ensure_unified_user_for_auth(&state, &auth).await?;
+    if user.status == "BLOCKED" || user.status == "SUSPENDED" {
+        return Err(AppError::Forbidden("Account is suspended or blocked.".into()));
+    }
+
+    let ev = sqlx::query(
+        r#"SELECT id, name, slug, expected_count,
+                  (SELECT COUNT(*) FROM attendees a WHERE a.event_id = events.id) AS att_count
+           FROM events
+           WHERE (id = $1 OR slug = $1) AND status = 'PUBLISHED'
+           LIMIT 1"#,
+    )
+    .bind(event_id_or_slug.trim())
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Published event not found.".into()))?;
+
+    let ev_id: String = ev.get("id");
+    let ev_name: String = ev.get("name");
+    let ev_slug: String = ev.get("slug");
+
+    let existing = sqlx::query(
+        "SELECT id, profile_completed FROM attendees
+         WHERE event_id = $1 AND (user_id = $2 OR LOWER(email) = LOWER($3))
+         LIMIT 1",
+    )
+    .bind(&ev_id)
+    .bind(&user.id)
+    .bind(&user.email)
+    .fetch_optional(&state.db)
+    .await?;
+
+    let (att_id, profile_completed) = if let Some(row) = existing {
+        let aid: String = row.get("id");
+        let _ = sqlx::query("UPDATE attendees SET user_id = COALESCE(user_id, $1), last_active_at = NOW() WHERE id = $2")
+            .bind(&user.id)
+            .bind(&aid)
+            .execute(&state.db)
+            .await;
+        (aid, row.get::<bool, _>("profile_completed"))
+    } else {
+        let att_count: i64 = ev.get("att_count");
+        let cap: Option<i32> = ev.get("expected_count");
+        if let Some(c) = cap.filter(|&n| n > 0) {
+            if att_count >= c as i64 {
+                return Err(AppError::Conflict("This event has reached its maximum capacity.".into()));
+            }
+        }
+        let mut parts = user.full_name.trim().splitn(2, ' ');
+        let first = parts.next().unwrap_or("Attendee").to_string();
+        let last = parts.next().unwrap_or("").to_string();
+        let aid = generate_id("att_");
+        sqlx::query(
+            r#"INSERT INTO attendees
+                (id, event_id, user_id, first_name, last_name, email, phone, designation, company,
+                 business_type, industry, city, role, registered_at, last_active_at,
+                 is_paused, consent_given, consented_at, profile_completed, profile_completed_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, 'Attendee', 'Independent',
+                       'B2B', 'General', '', 'ATTENDEE', NOW(), NOW(),
+                       false, true, NOW(), true, NOW())"#,
+        )
+        .bind(&aid)
+        .bind(&ev_id)
+        .bind(&user.id)
+        .bind(&first)
+        .bind(&last)
+        .bind(&user.email)
+        .bind(user.mobile.as_deref().unwrap_or(""))
+        .execute(&state.db)
+        .await?;
+        (aid, true)
+    };
+
+    let mut session = build_session_response(&state, &user, Some(ev_id.clone())).await?;
+    record_login_activity(
+        &state,
+        Some(&user.id),
+        &user.full_name,
+        &user.email,
+        user.mobile.as_deref().unwrap_or(""),
+        "attendee",
+        "EVENT_QR_JOIN",
+        Some(&ev_slug),
+    )
+    .await;
+
+    if let Some(obj) = session.as_object_mut() {
+        obj.insert("attendeeId".into(), serde_json::json!(att_id));
+        obj.insert("eventId".into(), serde_json::json!(ev_id));
+        obj.insert("eventName".into(), serde_json::json!(ev_name));
+        obj.insert("profileCompleted".into(), serde_json::json!(profile_completed));
+    }
+    Ok(Json(session))
 }
 
 async fn get_my_organiser_application(

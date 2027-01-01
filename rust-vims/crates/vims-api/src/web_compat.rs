@@ -28,6 +28,8 @@ pub fn router() -> Router<AppState> {
         .route("/realtime/stream", get(sse_stream))
         // Public stats, QR resolution & preview
         .route("/public/stats", get(public_stats))
+        .route("/public/events/active", get(public_events_active))
+        .route("/public/events/by-slug/{slug}", get(public_event_by_slug))
         .route("/qr/{short_hash}", get(resolve_qr))
         .route(
             "/public/events/{event_id}/preview-attendees",
@@ -77,6 +79,8 @@ pub fn router() -> Router<AppState> {
         .route("/events/{event_id}/suggestions", get(event_suggestions))
         .route("/events/{event_id}/activities", get(event_activities))
         .route("/events/{event_id}/invite-attendee", post(invite_attendee))
+        .route("/events/{event_id}/export", get(crate::organiser::export_event_members_excel))
+        .route("/events/{event_id}/attendees/import-template", get(download_import_template))
         .route("/organisers/me", get(get_organiser_me).patch(update_organiser_me))
 }
 
@@ -169,6 +173,150 @@ async fn public_stats(State(state): State<AppState>) -> AppResult<Json<serde_jso
         "connections": connections,
         "organisers": organisers,
     })))
+}
+
+fn compute_event_bucket(start_at: NaiveDateTime, end_at: NaiveDateTime) -> &'static str {
+    let now = Utc::now().naive_utc();
+    if end_at < now {
+        "PAST"
+    } else if start_at > now {
+        "UPCOMING"
+    } else {
+        "LIVE"
+    }
+}
+
+async fn public_events_active(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        r#"SELECT e.id, e.slug, e.name, e.description, e.venue, e.start_at, e.end_at,
+                  e.registration_url, o.organisation,
+                  (SELECT COUNT(*) FROM attendees a WHERE a.event_id = e.id) AS attendee_count
+           FROM events e
+           JOIN organisers o ON o.id = e.organiser_id
+           WHERE e.status = 'PUBLISHED'
+           ORDER BY (NOW() BETWEEN e.start_at AND e.end_at) DESC, e.start_at DESC
+           LIMIT 50"#,
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let list: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            let start_at: NaiveDateTime = r.get("start_at");
+            let end_at: NaiveDateTime = r.get("end_at");
+            serde_json::json!({
+                "id": r.get::<String, _>("id"),
+                "slug": r.get::<String, _>("slug"),
+                "name": r.get::<String, _>("name"),
+                "description": r.get::<String, _>("description"),
+                "venue": r.get::<String, _>("venue"),
+                "startAt": start_at,
+                "endAt": end_at,
+                "bucket": compute_event_bucket(start_at, end_at),
+                "organisation": r.get::<String, _>("organisation"),
+                "registrationUrl": r.get::<Option<String>, _>("registration_url"),
+                "attendeeCount": r.get::<i64, _>("attendee_count"),
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!(list)))
+}
+
+async fn public_event_by_slug(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> AppResult<Json<serde_json::Value>> {
+    let r = sqlx::query(
+        r#"SELECT e.id, e.slug, e.name, e.description, e.venue, e.start_at, e.end_at,
+                  e.registration_url, o.organisation,
+                  (SELECT COUNT(*) FROM attendees a WHERE a.event_id = e.id) AS attendee_count
+           FROM events e
+           JOIN organisers o ON o.id = e.organiser_id
+           WHERE (e.slug = $1 OR e.short_hash = $1 OR e.id = $1) AND e.status = 'PUBLISHED'
+           LIMIT 1"#,
+    )
+    .bind(slug.trim())
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Published event not found".into()))?;
+
+    let start_at: NaiveDateTime = r.get("start_at");
+    let end_at: NaiveDateTime = r.get("end_at");
+    Ok(Json(serde_json::json!({
+        "id": r.get::<String, _>("id"),
+        "slug": r.get::<String, _>("slug"),
+        "name": r.get::<String, _>("name"),
+        "description": r.get::<String, _>("description"),
+        "venue": r.get::<String, _>("venue"),
+        "startAt": start_at,
+        "endAt": end_at,
+        "bucket": compute_event_bucket(start_at, end_at),
+        "organisation": r.get::<String, _>("organisation"),
+        "registrationUrl": r.get::<Option<String>, _>("registration_url"),
+        "attendeeCount": r.get::<i64, _>("attendee_count"),
+    })))
+}
+
+async fn download_import_template(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(event_id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    security::assert_owns_event(&state.db, &user, &event_id).await?;
+    let buf = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+        let mut wb = rust_xlsxwriter::Workbook::new();
+        let hdr = rust_xlsxwriter::Format::new()
+            .set_bold()
+            .set_font_color(rust_xlsxwriter::Color::White)
+            .set_background_color(rust_xlsxwriter::Color::RGB(0x0E1F3D));
+        let ws = wb.add_worksheet();
+        ws.set_name("Attendees")?;
+        let cols = [
+            ("First Name", 18.0),
+            ("Last Name", 18.0),
+            ("Email", 28.0),
+            ("Phone", 18.0),
+            ("Company", 24.0),
+            ("Designation", 22.0),
+            ("Industry", 18.0),
+            ("City", 16.0),
+            ("Category", 16.0),
+        ];
+        for (idx, (name, width)) in cols.iter().enumerate() {
+            ws.write_string_with_format(0, idx as u16, *name, &hdr)?;
+            ws.set_column_width(idx as u16, *width)?;
+        }
+        ws.write_string(1, 0, "Aarav")?;
+        ws.write_string(1, 1, "Sharma")?;
+        ws.write_string(1, 2, "aarav@example.com")?;
+        ws.write_string(1, 3, "+919876543210")?;
+        ws.write_string(1, 4, "Acme Tech")?;
+        ws.write_string(1, 5, "Founder")?;
+        ws.write_string(1, 6, "SaaS & Cloud")?;
+        ws.write_string(1, 7, "Chennai")?;
+        ws.write_string(1, 8, "Attendee")?;
+        wb.save_to_buffer()
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"attendees-import-template.xlsx\"".to_string(),
+            ),
+        ],
+        buf,
+    ))
 }
 
 async fn resolve_qr(

@@ -99,8 +99,8 @@ export function BulkImportAttendeesModal({
       setFile(null);
       return;
     }
-    if (!/\.xlsx$/i.test(picked.name)) {
-      setErrorBanner("Only .xlsx files are accepted. Re-export from Excel/Sheets.");
+    if (!/\.(xlsx|csv)$/i.test(picked.name)) {
+      setErrorBanner("Only .xlsx or .csv files are accepted. Re-export from Excel/Sheets.");
       setFile(null);
       return;
     }
@@ -132,8 +132,8 @@ export function BulkImportAttendeesModal({
       const apiErr = e.response?.data ?? e;
       const code = apiErr.code;
       const map: Record<string, string> = {
-        NO_FILE: "No file selected. Choose an .xlsx file and try again.",
-        INVALID_FILE_TYPE: "Only .xlsx files are accepted. Re-export from Excel/Sheets.",
+        NO_FILE: "No file selected. Choose an .xlsx or .csv file and try again.",
+        INVALID_FILE_TYPE: "Only .xlsx or .csv files are accepted. Re-export from Excel/Sheets.",
         FILE_TOO_LARGE: "File is too large. Max 5 MB. Split your list and try again.",
         INVALID_TEMPLATE: apiErr.details?.missing?.length
           ? `Headers don't match the template. Missing: ${apiErr.details.missing.join(", ")}.${
@@ -205,7 +205,7 @@ export function BulkImportAttendeesModal({
         {step === "upload" && (
           <>
             <p className="text-sm text-muted-foreground mt-1 mb-4">
-              Step 2 of 2 — Upload your filled .xlsx file. Max 1000 rows · 5 MB.
+              Step 2 of 2 — Upload your filled .xlsx or .csv file. Max 1000 rows · 5 MB.
             </p>
             <div
               onClick={() => fileInputRef.current?.click()}
@@ -217,7 +217,7 @@ export function BulkImportAttendeesModal({
               className="cursor-pointer rounded-xl border-2 border-dashed border-border bg-muted/30 px-6 py-10 text-center hover:bg-muted/50 transition-colors"
             >
               <p className="text-sm font-medium text-foreground">
-                {file ? file.name : "📎 Drag .xlsx here, or click to browse"}
+                {file ? file.name : "📎 Drag .xlsx or .csv here, or click to browse"}
               </p>
               {file && (
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -227,7 +227,7 @@ export function BulkImportAttendeesModal({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="hidden"
                 onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
               />

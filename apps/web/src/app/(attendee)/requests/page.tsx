@@ -63,6 +63,26 @@ export default function NotificationsPage() {
   const [unreadThreads, setUnreadThreads] = useState<UnreadThreadSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [clearingAll, setClearingAll] = useState(false);
+
+  async function handleClearNotifications() {
+    if (clearingAll) return;
+    setClearingAll(true);
+    try {
+      await apiClient.patch("/notifications/read-all").catch(() => {});
+      try {
+        localStorage.removeItem("vims:announcements");
+      } catch {
+        // ignore storage errors
+      }
+      setChatNotifs([]);
+      setUpdates([]);
+      window.dispatchEvent(new Event("vims:chat-sync"));
+      showToast("Notifications cleared");
+    } finally {
+      setClearingAll(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -190,9 +210,19 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Notifications</h1>
         <div className="flex items-center gap-2">
+          {(chatNotifs.length > 0 || updates.length > 0) && (
+            <button
+              type="button"
+              disabled={clearingAll}
+              onClick={handleClearNotifications}
+              className="rounded-full border border-[#DFD7C4] dark:border-white/15 bg-white dark:bg-white/10 px-3 py-1 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            >
+              {clearingAll ? "Clearing…" : "Clear"}
+            </button>
+          )}
           <Link
             href="/chats"
             className="rounded-full bg-[#0D9488] px-3 py-1 text-xs font-extrabold text-white"

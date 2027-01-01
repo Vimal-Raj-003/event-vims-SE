@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiClient, clearStoredTokens } from "@/lib/api-client";
+import { apiClient, clearStoredTokens, getStoredTokens, setStoredTokens } from "@/lib/api-client";
 import { usePublicAppOrigin } from "@/lib/public-origin";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { GlassCard, type CardFinish } from "@/components/GlassCard";
@@ -30,13 +30,14 @@ const FINISH_OPTIONS: { key: CardFinish; label: string; swatch: string }[] = [
 
 export default function OrganiserProfilePage() {
   const router = useRouter();
-  const { user, logout } = useAuthStore();
+  const { user, login, logout } = useAuthStore();
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [finish, setFinish] = useState<CardFinish>("navy");
   const [shareOpen, setShareOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [switchingToAttendee, setSwitchingToAttendee] = useState(false);
 
   const EMPTY_ORG_CARD: OrganiserCardData = {
     firstName: "",
@@ -146,6 +147,68 @@ export default function OrganiserProfilePage() {
       setSaving(false);
       setEditing(false);
       showToast("Organiser profile updated");
+    }
+  }
+
+  async function handleSwitchToAttendee() {
+    if (switchingToAttendee) return;
+    setSwitchingToAttendee(true);
+    try {
+      const { data } = await apiClient.post<{
+        accessToken?: string;
+        role?: string;
+        user?: {
+          id: string;
+          userId?: string;
+          name?: string;
+          email?: string;
+          mobile?: string;
+          eventId?: string | null;
+          canAttend?: boolean;
+          canOrganise?: boolean;
+        };
+      }>("/auth/switch-portal", { portal: "attendee" });
+
+      if (data?.accessToken) {
+        const existingRefresh = getStoredTokens()?.refreshToken ?? "";
+        setStoredTokens({
+          accessToken: data.accessToken,
+          refreshToken: existingRefresh,
+        });
+        login(
+          {
+            id: data.user?.id ?? user?.id ?? "",
+            userId: data.user?.userId ?? user?.userId,
+            email: data.user?.email ?? user?.email ?? "",
+            name: data.user?.name ?? user?.name ?? "",
+            mobile: data.user?.mobile ?? user?.mobile,
+            organisation: user?.organisation,
+            organiserId: user?.organiserId,
+            eventId: data.user?.eventId ?? user?.eventId,
+            attendeeId: data.user?.id ?? user?.attendeeId,
+            role: "attendee",
+            capabilities: {
+              attendee: true,
+              organiser: true,
+              admin: Boolean(user?.capabilities?.admin || user?.role === "super-admin"),
+            },
+          },
+          data.accessToken,
+          existingRefresh,
+          true,
+        );
+      }
+      try {
+        localStorage.setItem("vims:organiser_as_attendee", "1");
+      } catch {
+        // ignore
+      }
+      showToast("Switched to Attendee Mode");
+      router.push("/home");
+    } catch {
+      showToast("Could not switch to Attendee Mode");
+    } finally {
+      setSwitchingToAttendee(false);
     }
   }
 
@@ -341,12 +404,14 @@ export default function OrganiserProfilePage() {
             Switch Mode &amp; Portals
           </p>
           <div className="grid grid-cols-2 gap-2">
-            <Link
-              href="/home"
-              className="rounded-xl bg-[#0D9488]/12 border border-[#0D9488]/30 py-2.5 text-center text-xs font-extrabold text-[#0D9488] dark:text-[#5EEAD4]"
+            <button
+              type="button"
+              disabled={switchingToAttendee}
+              onClick={handleSwitchToAttendee}
+              className="rounded-xl bg-[#0D9488]/12 border border-[#0D9488]/30 py-2.5 text-center text-xs font-extrabold text-[#0D9488] dark:text-[#5EEAD4] disabled:opacity-50"
             >
-              Attendee Mode →
-            </Link>
+              {switchingToAttendee ? "Switching…" : "Attendee Mode →"}
+            </button>
             <Link
               href="/"
               className="rounded-xl border border-border bg-[#FBF9F5] dark:bg-white/5 py-2.5 text-center text-xs font-bold text-foreground"

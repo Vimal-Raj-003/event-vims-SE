@@ -54,6 +54,7 @@ const CONNECTED_PORTALS = [
 ];
 
 const MORE_MENU_ITEMS = [
+  { href: "/admin/live-logins", label: "Live Logins", desc: "Real-time web & mobile logins and live DB activity" },
   { href: "/admin/settings", label: "Platform Settings", desc: "Configuration, feature flags & system controls" },
   { href: "/admin/audit-log", label: "Audit Log", desc: "Full platform approval, edit & deletion history" },
   { href: "/admin/events/new", label: "Create Event", desc: "Publish a new event directly with live QR" },
@@ -127,6 +128,16 @@ const SIDEBAR_MAIN: NavItem[] = [
 
 const SIDEBAR_SYSTEM: NavItem[] = [
   {
+    href: "/admin/live-logins",
+    label: "Live Logins",
+    match: (p) => p.startsWith("/admin/live-logins"),
+    icon: (
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+      </svg>
+    ),
+  },
+  {
     href: "/admin/settings",
     label: "Settings",
     match: (p) => p.startsWith("/admin/settings"),
@@ -165,6 +176,7 @@ function getPageTitle(pathname: string, statusQuery: string | null): string {
   if (pathname.startsWith("/admin/exports")) return "Export Center";
   if (pathname.startsWith("/admin/deletion-requests")) return "Deletion Requests";
   if (pathname.startsWith("/admin/support-tickets")) return "Support Tickets";
+  if (pathname.startsWith("/admin/live-logins")) return "Live Logins";
   if (pathname.startsWith("/admin/audit-log")) return "Audit Log";
   if (pathname.startsWith("/admin/settings")) return "Platform Settings";
   return "VIMS Admin";

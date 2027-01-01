@@ -281,13 +281,18 @@ function AuthenticatedAttendeeLayout({ children }: { children: React.ReactNode }
     return () => window.removeEventListener("storage", syncAnnouncements);
   }, [pathname]);
 
+  const pendingConnRequests = analytics?.connections?.pending ?? 0;
   const unreadNotifs =
     pathname === "/requests"
       ? 0
-      : (analytics?.connections?.pending ?? 0) +
+      : pendingConnRequests +
         extraAnnouncements +
         Math.max(unreadDbNotifs, unreadChatCount);
-  const navTabs: LiquidNavTab[] = TABS;
+  const navTabs: LiquidNavTab[] = TABS.map((t) =>
+    t.href === "/connections" && pendingConnRequests > 0
+      ? { ...t, badge: pendingConnRequests }
+      : t,
+  );
   const profileWithMeta = profile as
     | { firstName?: string; lastName?: string; designation?: string; event?: { name: string }; profileCompleted?: boolean }
     | null

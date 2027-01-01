@@ -183,9 +183,9 @@ async function resolveGoogleMapsUrl(rawUrl: string): Promise<PlaceResult | null>
       finalUrl.match(/[?&]query=(-?\d+\.\d+),(-?\d+\.\d+)/);
 
     const placeMatch = finalUrl.match(/\/maps\/place\/([^/@?]+)/);
-    const placeFromPath = placeMatch ? decodeURIComponent(placeMatch[1].replace(/\+/g, " ")) : "";
+    const placeFromPath = placeMatch?.[1] ? decodeURIComponent(placeMatch[1].replace(/\+/g, " ")) : "";
 
-    if (coordMatch) {
+    if (coordMatch?.[1] && coordMatch?.[2]) {
       const lat = coordMatch[1];
       const lon = coordMatch[2];
       const rev = await reverseGeocode(lat, lon);

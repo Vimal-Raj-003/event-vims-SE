@@ -36,7 +36,7 @@ export function to24HourString(v: Time12Value): string {
 
 export function parseTime12String(raw: string): Time12Value {
   const m = raw.match(/(\d{1,2})\s*:\s*(\d{2})\s*(AM|PM)/i);
-  if (m) {
+  if (m && m[1] && m[2] && m[3]) {
     const hNum = Math.min(12, Math.max(1, parseInt(m[1], 10)));
     const minNum = Math.min(59, Math.max(0, parseInt(m[2], 10)));
     return {

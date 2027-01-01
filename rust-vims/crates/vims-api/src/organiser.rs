@@ -619,7 +619,7 @@ async fn import_event_members(
     })))
 }
 
-async fn export_event_members_excel(
+pub(crate) async fn export_event_members_excel(
     State(state): State<AppState>,
     user: AuthUser,
     Path(event_id): Path<String>,

@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: "standalone",
   reactStrictMode: true,
   experimental: {
     proxyTimeout: 120000,
@@ -38,7 +39,7 @@ const nextConfig = {
               "media-src 'self' blob:",
               "worker-src 'self' blob: https://cdn.jsdelivr.net",
               "frame-src 'self' https://maps.google.com https://www.google.com",
-              `connect-src 'self' https://api.se.vimsenterprise.com wss://api.se.vimsenterprise.com https://cdn.jsdelivr.net data: blob:${
+              `connect-src 'self' https://se.vimsenterprise.com wss://se.vimsenterprise.com https://cdn.jsdelivr.net data: blob:${
                 process.env.NODE_ENV !== "production"
                   ? " http://localhost:3002 http://127.0.0.1:3002 ws://localhost:3002 ws://127.0.0.1:3002"
                   : ""

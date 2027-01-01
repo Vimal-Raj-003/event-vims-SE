@@ -7,8 +7,9 @@ export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token") ?? "";
   const upstreamBase = (
     process.env.INTERNAL_API_URL ||
+    process.env.API_INTERNAL_URL ||
     process.env.RUST_API_URL ||
-    "http://127.0.0.1:4000"
+    "http://127.0.0.1:3002"
   ).replace(/\/$/, "");
 
   const upstreamUrl = `${upstreamBase}/api/v1/realtime/stream?token=${encodeURIComponent(token)}`;
