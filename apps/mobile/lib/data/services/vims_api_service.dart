@@ -256,7 +256,24 @@ class VimsApiService {
       Uri.parse('$base/events/$eventIdOrSlug/register'),
       headers: await _headers(),
     );
-    return Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
+    final data = Map<String, dynamic>.from(_decodeOrThrow(res) as Map);
+    final freshToken = (data['accessToken'] ?? '').toString().trim();
+    if (freshToken.isNotEmpty) {
+      final current = await loadSession();
+      if (current != null) {
+        await saveSession(
+          VimsUserSession(
+            token: freshToken,
+            role: current.role,
+            email: current.email,
+            name: current.name,
+            eventId: (data['eventId'] ?? current.eventId)?.toString(),
+            eventSlug: (data['slug'] ?? current.eventSlug)?.toString(),
+          ),
+        );
+      }
+    }
+    return data;
   }
 
   static Future<List<DirectoryMember>> listEventAttendees(String eventId, {String q = ''}) async {

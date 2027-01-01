@@ -153,10 +153,13 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
 
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 0, 10, bottomInset > 0 ? bottomInset : 10),
-      child: SizedBox(
-        height: totalHeight,
-        width: double.infinity,
-        child: LayoutBuilder(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: SizedBox(
+            height: totalHeight,
+            width: double.infinity,
+            child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final cellW = width / count;
@@ -374,6 +377,8 @@ class _VimsLiquidNavBarState extends State<VimsLiquidNavBar>
               },
             );
           },
+        ),
+          ),
         ),
       ),
     );

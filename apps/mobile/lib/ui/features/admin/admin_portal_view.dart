@@ -8,6 +8,7 @@ import '../../core/liquid_nav_bar.dart';
 import '../../core/vims_glass_auth.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 import 'admin_live_logins_page.dart';
@@ -17,6 +18,8 @@ import 'admin_live_logins_page.dart';
 /// Bottom 5 Tabs: Home (Overview) | Organisers | Approvals | Events | Audit
 class AdminPortalView extends StatefulWidget {
   final VimsUserSession? session;
+  final bool isDark;
+  final ValueChanged<bool>? onToggleDark;
   final ValueChanged<VimsUserSession> onLoggedIn;
   final VoidCallback onLogout;
   final VoidCallback onSwitchPortal;
@@ -25,6 +28,8 @@ class AdminPortalView extends StatefulWidget {
   const AdminPortalView({
     super.key,
     required this.session,
+    this.isDark = true,
+    this.onToggleDark,
     required this.onLoggedIn,
     required this.onLogout,
     required this.onSwitchPortal,
@@ -42,6 +47,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   bool _showNotificationsPage = false;
   bool _busy = false;
   bool _refreshing = false;
+  bool _hasLoadedOnce = false;
   String? _error;
   String? _loadError;
   bool _obscurePass = true;
@@ -85,6 +91,33 @@ class _AdminPortalViewState extends State<AdminPortalView> {
     if (widget.session?.role == 'super_admin') {
       _loadAll();
       _startAutoRefresh();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminPortalView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final wasAdmin = oldWidget.session?.role == 'super_admin';
+    final isAdmin = widget.session?.role == 'super_admin';
+    final tokenChanged = oldWidget.session?.token != widget.session?.token;
+    if (isAdmin && (!wasAdmin || tokenChanged)) {
+      _hasLoadedOnce = false;
+      _overview = null;
+      _loadError = null;
+      _loadAll();
+      _startAutoRefresh();
+    } else if (wasAdmin && !isAdmin) {
+      _autoRefreshTimer?.cancel();
+      _hasLoadedOnce = false;
+      _overview = null;
+      _analytics = null;
+      _events = [];
+      _organisers = [];
+      _orgApps = [];
+      _users = [];
+      _adminAttendees = [];
+      _lastPendingCount = null;
+      _loadError = null;
     }
   }
 
@@ -137,6 +170,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   }
 
   Future<void> _loadAll({bool silent = false}) async {
+    if (widget.session?.role != 'super_admin') return;
     if (!silent) {
       setState(() {
         _refreshing = true;
@@ -175,6 +209,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         _users = results[4] as List<Map<String, dynamic>>;
         _adminAttendees = adminAtts;
         if (analytics.isNotEmpty) _analytics = analytics;
+        _hasLoadedOnce = true;
         _loadError = null;
       });
 
@@ -194,7 +229,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         );
       }
     } catch (e) {
-      if (mounted && !silent) {
+      if (mounted && (!silent || !_hasLoadedOnce)) {
         setState(() => _loadError = e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
@@ -778,6 +813,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         roleLabel: 'Super Admin Console',
         badgeColor: VimsColors.rose,
         currentPortal: 'super_admin',
+        onToggleDark: widget.onToggleDark,
         onSelectPortal: (next) {
           if (widget.onSelectPortal != null) {
             widget.onSelectPortal!(next);
@@ -1023,8 +1059,44 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               color: VimsColors.gold,
               child: ListView(
                 controller: _mainScrollCtrl,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
                 children: [
+                  if (_tab != 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey('admin-back-to-overview'),
+                          onPressed: () => setState(() => _tab = 0),
+                          icon: Icon(
+                            Icons.chevron_left_rounded,
+                            size: 18,
+                            color: isDark ? VimsColors.sand : VimsColors.navy,
+                          ),
+                          label: Text(
+                            'Back to Overview',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: isDark ? VimsColors.sand : VimsColors.navy,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            backgroundColor: isDark
+                                ? Colors.white.withValues(alpha: 0.06)
+                                : Colors.white.withValues(alpha: 0.85),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              side: BorderSide(color: VimsColors.gold.withValues(alpha: 0.28)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_loadError != null)
                     Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -1058,26 +1130,6 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               ),
             ),
           ),
-          if (_tab != 0)
-            Positioned(
-              left: 16,
-              bottom: 98,
-              child: GestureDetector(
-                onTap: () => setState(() => _tab = 0),
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isDark
-                        ? const Color(0xFF14223A).withValues(alpha: 0.92)
-                        : Colors.white.withValues(alpha: 0.92),
-                    border: Border.all(color: VimsColors.gold.withValues(alpha: 0.28)),
-                  ),
-                  child: const Icon(Icons.chevron_left_rounded, size: 24),
-                ),
-              ),
-            ),
           Positioned(
             left: 0,
             right: 0,
@@ -1130,49 +1182,64 @@ class _AdminPortalViewState extends State<AdminPortalView> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              GestureDetector(
-                onTap: () => signedIn ? setState(() => _tab = 0) : widget.onSwitchPortal(),
-                child: Row(
-                  children: [
-                    const VimsLogoBadge(size: 30),
-                    const SizedBox(width: 8),
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: isDark ? VimsColors.cream : VimsColors.midnight,
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: () => signedIn ? setState(() => _tab = 0) : widget.onSwitchPortal(),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const VimsLogoBadge(size: 30),
+                        const SizedBox(width: 8),
+                        RichText(
+                          text: TextSpan(
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: isDark ? VimsColors.cream : VimsColors.midnight,
+                            ),
+                            children: const [
+                              TextSpan(text: 'VConnect '),
+                              TextSpan(text: 'Admin', style: TextStyle(color: Color(0xFFF43F5E))),
+                            ],
+                          ),
                         ),
-                        children: const [
-                          TextSpan(text: 'VConnect '),
-                          TextSpan(text: 'Admin', style: TextStyle(color: Color(0xFFF43F5E))),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        color: VimsColors.rose.withValues(alpha: 0.20),
-                        border: Border.all(color: VimsColors.rose.withValues(alpha: 0.50)),
-                      ),
-                      child: const Text(
-                        'SUPER',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: Color(0xFFFB7185),
+                        const SizedBox(width: 7),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: VimsColors.rose.withValues(alpha: 0.20),
+                            border: Border.all(color: VimsColors.rose.withValues(alpha: 0.50)),
+                          ),
+                          child: const Text(
+                            'SUPER',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: Color(0xFFFB7185),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-              if (signedIn)
-                Row(
-                  children: [
+              const SizedBox(width: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onToggleDark != null)
+                    VimsThemeToggleButton(
+                      isDark: isDark,
+                      onToggleDark: widget.onToggleDark!,
+                    ),
+                  if (signedIn) ...[
+                    const SizedBox(width: 2),
                     TextButton.icon(
                       onPressed: () => pushVimsPage(context, const AdminLiveLoginsPage()),
                       icon: const Icon(Icons.bolt_rounded, size: 15, color: VimsColors.emerald),
@@ -1231,7 +1298,8 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                       ),
                     ),
                   ],
-                ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1249,6 +1317,12 @@ class _AdminPortalViewState extends State<AdminPortalView> {
   ) {
     final activeOrgs = _organisers.where((o) => (o['status'] ?? 'ACTIVE') == 'ACTIVE').length;
     final totalPending = pendingEvents.length + pendingOrgApps.length;
+    final kpiLoading = !_hasLoadedOnce && _overview == null && _loadError == null;
+    final kpiPrimaryText = isDark ? Colors.white : VimsColors.navy;
+    final kpiPendingColor = isDark ? VimsColors.amber : const Color(0xFFB45309);
+    final kpiLiveColor = isDark ? VimsColors.tealLight : VimsColors.teal;
+    final mutedTone = isDark ? VimsColors.mutedDark : const Color(0xFF475569);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1266,17 +1340,17 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                       borderRadius: BorderRadius.circular(999),
                       color: VimsColors.emerald.withValues(alpha: 0.14),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.circle, size: 7, color: VimsColors.emerald),
-                        SizedBox(width: 5),
+                        const Icon(Icons.circle, size: 7, color: VimsColors.emerald),
+                        const SizedBox(width: 5),
                         Text('SUPER ADMIN CONSOLE',
                             style: TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.7,
-                                color: VimsColors.sand)),
+                                color: isDark ? VimsColors.sand : VimsColors.navy)),
                       ],
                     ),
                   ),
@@ -1295,14 +1369,25 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               const Text('Platform Governance',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               const SizedBox(height: 3),
-              const Text('Review organiser applications, approve events & govern user accounts.',
-                  style: TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
+              Text('Review organiser applications, approve events & govern user accounts.',
+                  style: TextStyle(fontSize: 12, color: mutedTone)),
+              if (kpiLoading) ...[
+                const SizedBox(height: 10),
+                const ClipRRect(
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    color: VimsColors.gold,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // 4 Governance KPIs (Exact match to Screenshot 4!)
+        // 4 Governance KPIs (High-contrast across both Light and Dark themes)
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
@@ -1311,27 +1396,51 @@ class _AdminPortalViewState extends State<AdminPortalView> {
           crossAxisSpacing: 10,
           childAspectRatio: 1.65,
           children: [
-            _kpi('PENDING', '$totalPending', VimsColors.amber,
-                subtitle: '${pendingEvents.length} events · ${pendingOrgApps.length} org apps',
-                onTap: () => setState(() {
-                      _tab = 2;
-                      _approvalsSubTab = pendingOrgApps.isNotEmpty && pendingEvents.isEmpty ? 1 : 0;
-                    })),
-            _kpi('LIVE EVENTS', '$liveCount', VimsColors.tealLight,
-                subtitle: 'of ${stats['totalEvents'] ?? _events.length} total',
-                onTap: () => setState(() => _tab = 3)),
-            _kpi('ORGANISERS', '${stats['totalOrganisers'] ?? _organisers.length}', Colors.white,
-                subtitle: '$activeOrgs active',
-                onTap: () => setState(() {
-                      _tab = 1;
-                      _peopleSubTab = 0;
-                    })),
-            _kpi('USERS', '${_nonAdminUsers.length}', Colors.white,
-                subtitle: '${stats['totalAttendees'] ?? 0} attendees',
-                onTap: () => setState(() {
-                      _tab = 1;
-                      _peopleSubTab = 1;
-                    })),
+            _kpi(
+              'PENDING',
+              kpiLoading ? '…' : '$totalPending',
+              kpiPendingColor,
+              isDark: isDark,
+              subtitle: kpiLoading
+                  ? 'Loading…'
+                  : '${pendingEvents.length} events · ${pendingOrgApps.length} org apps',
+              onTap: () => setState(() {
+                _tab = 2;
+                _approvalsSubTab = pendingOrgApps.isNotEmpty && pendingEvents.isEmpty ? 1 : 0;
+              }),
+            ),
+            _kpi(
+              'LIVE EVENTS',
+              kpiLoading ? '…' : '$liveCount',
+              kpiLiveColor,
+              isDark: isDark,
+              subtitle: kpiLoading
+                  ? 'Loading…'
+                  : 'of ${stats['totalEvents'] ?? _events.length} total',
+              onTap: () => setState(() => _tab = 3),
+            ),
+            _kpi(
+              'ORGANISERS',
+              kpiLoading ? '…' : '${stats['totalOrganisers'] ?? _organisers.length}',
+              kpiPrimaryText,
+              isDark: isDark,
+              subtitle: kpiLoading ? 'Loading…' : '$activeOrgs active',
+              onTap: () => setState(() {
+                _tab = 1;
+                _peopleSubTab = 0;
+              }),
+            ),
+            _kpi(
+              'USERS',
+              kpiLoading ? '…' : '${_nonAdminUsers.length}',
+              kpiPrimaryText,
+              isDark: isDark,
+              subtitle: kpiLoading ? 'Loading…' : '${stats['totalAttendees'] ?? 0} attendees',
+              onTap: () => setState(() {
+                _tab = 1;
+                _peopleSubTab = 1;
+              }),
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -1422,14 +1531,18 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Event Requests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                Text('Accept to create event & generate QR',
-                    style: TextStyle(fontSize: 11, color: VimsColors.mutedDark)),
-              ],
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Event Requests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  Text('Accept to create event & generate QR',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: VimsColors.mutedDark)),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               decoration: BoxDecoration(
@@ -1444,11 +1557,15 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         ),
         const SizedBox(height: 10),
         if (pendingEvents.isEmpty)
-          const VimsGlassCard(
-            child: Center(
-              child: Text('No pending requests right now',
-                  style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark)),
-            ),
+          VimsEmptyStateCard(
+            compact: true,
+            icon: Icons.verified_rounded,
+            accentColor: VimsColors.emerald,
+            title: 'No pending event requests',
+            subtitle: 'All submitted organiser events have been reviewed.',
+            actionLabel: 'View Platform Events',
+            actionIcon: Icons.event_note_rounded,
+            onAction: () => setState(() => _tab = 3),
           )
         else
           ...pendingEvents.take(3).map((e) => _buildPendingRequestCard(e, isDark)),
@@ -1457,7 +1574,11 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Platform Events', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            const Expanded(
+              child: Text('Platform Events',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            ),
             TextButton(
               onPressed: () => setState(() => _tab = 3),
               child: const Text('View All →', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
@@ -1768,6 +1889,8 @@ class _AdminPortalViewState extends State<AdminPortalView> {
           else
             ...list.map((o) {
               final suspended = (o['status'] ?? 'ACTIVE').toString().toUpperCase() == 'SUSPENDED';
+              final emailText = (o['email'] ?? '').toString();
+              final statusColor = suspended ? const Color(0xFFF43F5E) : VimsColors.emerald;
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
@@ -1776,56 +1899,118 @@ class _AdminPortalViewState extends State<AdminPortalView> {
                   color: isDark ? Colors.white.withValues(alpha: 0.04) : VimsColors.cream,
                   border: Border.all(color: VimsColors.gold.withValues(alpha: 0.16)),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text((o['name'] ?? '').toString(),
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                          Text('${o['organisation'] ?? ''} · ${o['eventCount'] ?? 0} events',
-                              style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark)),
-                          Text((o['email'] ?? '').toString(),
-                              style: const TextStyle(fontSize: 11, color: VimsColors.tealLight)),
-                        ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (o['name'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: statusColor.withValues(alpha: 0.16),
+                          ),
+                          child: Text(
+                            suspended ? 'SUSPENDED' : 'ACTIVE',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${o['organisation'] ?? ''} · ${o['eventCount'] ?? 0} events',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: isDark ? VimsColors.mutedDark : const Color(0xFF475569),
                       ),
                     ),
-                    TextButton(
-                      onPressed: () async {
-                        try {
-                          await VimsApiService.toggleAdminOrganiser(
-                            o['id'].toString(),
-                            suspended ? 'ACTIVE' : 'SUSPENDED',
-                          );
-                          _loadAll(silent: true);
-                        } catch (e) {
-                          if (mounted) {
-                            VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
-                          }
-                        }
-                      },
+                    const SizedBox(height: 3),
+                    Tooltip(
+                      message: emailText,
                       child: Text(
-                        suspended ? 'Activate' : 'Suspend',
+                        emailText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: suspended ? VimsColors.emerald : const Color(0xFFF43F5E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? VimsColors.tealLight : VimsColors.teal,
                         ),
                       ),
                     ),
-                    IconButton(
-                      onPressed: () => _openEditOrganiserDialog(o),
-                      tooltip: 'Edit Organiser',
-                      icon: const Icon(Icons.edit_outlined, size: 19, color: VimsColors.sand),
-                    ),
-                    IconButton(
-                      onPressed: () => _confirmDeleteOrganiser(o),
-                      tooltip: 'Delete Organiser',
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        size: 20,
-                        color: Color(0xFFF43F5E),
-                      ),
+                    const SizedBox(height: 8),
+                    Divider(height: 1, color: VimsColors.gold.withValues(alpha: 0.14)),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () async {
+                            try {
+                              await VimsApiService.toggleAdminOrganiser(
+                                o['id'].toString(),
+                                suspended ? 'ACTIVE' : 'SUSPENDED',
+                              );
+                              _loadAll(silent: true);
+                            } catch (e) {
+                              if (mounted) {
+                                VimsSonner.show(context, e.toString().replaceFirst('Exception: ', ''));
+                              }
+                            }
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            suspended ? 'Activate' : 'Suspend',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: suspended ? VimsColors.emerald : const Color(0xFFF43F5E),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: () => _openEditOrganiserDialog(o),
+                          tooltip: 'Edit Organiser',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 19,
+                            color: isDark ? VimsColors.sand : VimsColors.navy,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => _confirmDeleteOrganiser(o),
+                          tooltip: 'Delete Organiser',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                            color: Color(0xFFF43F5E),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1979,17 +2164,24 @@ class _AdminPortalViewState extends State<AdminPortalView> {
           ),
           const SizedBox(height: 12),
           if (_refreshing && _users.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-            )
+            const VimsListSkeleton(count: 4, showAvatar: false, showTrailingPill: true)
           else if (filtered.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('No users match the current search and filters.',
-                    style: TextStyle(color: VimsColors.mutedDark)),
-              ),
+            VimsEmptyStateCard(
+              compact: true,
+              icon: Icons.manage_search_rounded,
+              accentColor: VimsColors.gold,
+              title: 'No matching users',
+              subtitle: 'No accounts matched your current search or role/status filters.',
+              actionLabel: 'Reset Filters',
+              actionIcon: Icons.refresh_rounded,
+              onAction: () {
+                _userSearchCtrl.clear();
+                setState(() {
+                  _userSearch = '';
+                  _userRoleFilter = 'ALL';
+                  _userStatusFilter = 'ALL';
+                });
+              },
             )
           else
             ...filtered.map((u) => _buildUserRowCard(u, isDark)),
@@ -2081,11 +2273,19 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               ],
             ),
             const SizedBox(height: 3),
-            Text(
-              (u['email'] ?? '').toString(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: VimsColors.tealLight),
+            Tooltip(
+              message: (u['email'] ?? '').toString(),
+              child: Text(
+                (u['email'] ?? '').toString(),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? VimsColors.tealLight : VimsColors.teal,
+                ),
+              ),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -2171,11 +2371,15 @@ class _AdminPortalViewState extends State<AdminPortalView> {
               style: TextStyle(fontSize: 12, color: VimsColors.mutedDark)),
           const SizedBox(height: 12),
           if (pendingEvents.isEmpty)
-            const VimsGlassCard(
-              child: Center(
-                child: Text('No pending event requests right now.',
-                    style: TextStyle(color: VimsColors.mutedDark)),
-              ),
+            VimsEmptyStateCard(
+              compact: true,
+              icon: Icons.verified_rounded,
+              accentColor: VimsColors.emerald,
+              title: 'All event requests reviewed',
+              subtitle: 'New event submissions from organisers will appear here for approval.',
+              actionLabel: 'Browse All Events',
+              actionIcon: Icons.event_note_rounded,
+              onAction: () => setState(() => _tab = 3),
             )
           else
             ...pendingEvents.map((e) => _buildPendingRequestCard(e, isDark)),
@@ -2243,22 +2447,27 @@ class _AdminPortalViewState extends State<AdminPortalView> {
           ),
           const SizedBox(height: 12),
           if (_refreshing && _orgApps.isEmpty)
-            const VimsGlassCard(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-              ),
-            )
+            const VimsListSkeleton(count: 3, showAvatar: true, showTrailingPill: true)
           else if (filteredApps.isEmpty)
-            VimsGlassCard(
-              child: Center(
-                child: Text(
-                  _appStatusFilter == 'PENDING'
-                      ? 'No pending organiser applications right now.'
-                      : 'No organiser applications found for this filter.',
-                  style: const TextStyle(color: VimsColors.mutedDark),
-                ),
-              ),
+            VimsEmptyStateCard(
+              compact: true,
+              icon: Icons.assignment_turned_in_rounded,
+              accentColor: VimsColors.emerald,
+              title: _appStatusFilter == 'PENDING'
+                  ? 'No pending organiser applications'
+                  : 'No applications in this filter',
+              subtitle: _appStatusFilter == 'PENDING'
+                  ? 'You are all caught up on organiser onboarding requests.'
+                  : 'Switch to All to inspect past approved or rejected applications.',
+              actionLabel: _appStatusFilter != 'ALL' ? 'Show All Applications' : 'Refresh',
+              actionIcon: Icons.refresh_rounded,
+              onAction: () {
+                if (_appStatusFilter != 'ALL') {
+                  setState(() => _appStatusFilter = 'ALL');
+                } else {
+                  _loadAll();
+                }
+              },
             )
           else
             ...filteredApps.map((a) => _buildOrganiserAppCard(a, isDark)),
@@ -2450,7 +2659,7 @@ class _AdminPortalViewState extends State<AdminPortalView> {
     final orgCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final mobileCtrl = TextEditingController(text: '+91');
-    final passCtrl = TextEditingController(text: 'Organiser@2026');
+    final passCtrl = TextEditingController();
     final ok = await showVimsGlassDialog<bool>(
       context: context,
       builder: (ctx) => VimsPopupSurface(
@@ -3600,7 +3809,15 @@ class _AdminPortalViewState extends State<AdminPortalView> {
     );
   }
 
-  Widget _kpi(String label, String val, Color color, {String subtitle = '', VoidCallback? onTap}) {
+  Widget _kpi(
+    String label,
+    String val,
+    Color color, {
+    bool isDark = true,
+    String subtitle = '',
+    VoidCallback? onTap,
+  }) {
+    final labelColor = isDark ? VimsColors.mutedDark : const Color(0xFF475569);
     return VimsGlassCard(
       radius: 18,
       padding: const EdgeInsets.all(13),
@@ -3610,14 +3827,14 @@ class _AdminPortalViewState extends State<AdminPortalView> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: const TextStyle(
-                  fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: VimsColors.mutedDark)),
+              style: TextStyle(
+                  fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: labelColor)),
           Text(val, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: color)),
           if (subtitle.isNotEmpty)
             Text(subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10.5, color: VimsColors.mutedDark)),
+                style: TextStyle(fontSize: 10.5, color: labelColor)),
         ],
       ),
     );

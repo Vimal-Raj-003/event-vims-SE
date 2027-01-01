@@ -1,10 +1,17 @@
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-use axum::http::{header, HeaderValue, Method};
+use axum::{
+    body::Body,
+    extract::State,
+    http::{header, HeaderName, HeaderValue, Method, Request},
+    middleware::Next,
+    response::Response,
+};
 use sqlx::{PgPool, Row};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -12,6 +19,7 @@ use crate::{
     auth::{AuthUser, JwtClaims},
     config::Config,
     error::{AppError, AppResult},
+    state::AppState,
 };
 
 /// Sliding-window in-memory rate limiter keyed by `(bucket, identifier)`.
@@ -371,4 +379,136 @@ pub fn build_cors_layer(cfg: &Config) -> CorsLayer {
             header::ORIGIN,
         ])
         .allow_credentials(true)
+}
+
+/// M-01: Consistent HTTP security headers for both `/api/*` and `vims-web` HTML routes.
+/// - Emits HSTS ONLY in production over HTTPS (`x-forwarded-proto: https` or `https://` `FRONTEND_URL`).
+/// - Uses a strict `default-src 'none'` CSP for API JSON endpoints and a tailored CSP for `vims-web` HTML pages.
+pub async fn security_headers_middleware(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let is_api = req.uri().path().starts_with("/api/");
+    let is_https = req
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|raw| {
+            raw.split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("https")
+        })
+        .unwrap_or(false)
+        || state.config.frontend_url.starts_with("https://");
+    let emit_hsts = state.config.is_production() && is_https;
+
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(self), microphone=(), geolocation=(), payment=()"),
+    );
+
+    let csp = if is_api {
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    } else {
+        // vims-web uses inline <style>/<script> in layout.rs; non-self script/object/frame sources remain blocked.
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    };
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(csp),
+    );
+
+    if emit_hsts {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
+
+    res
+}
+
+/// M-02: Neutralises spreadsheet formula injection (CSV/Excel DDE & formula evaluation).
+/// Prefixes any cell starting with `=`, `+`, `-`, `@`, `\t`, `\r` (or leading whitespace
+/// followed by `=`, `+`, `-`, `@`) with a single quote (`'`), while preserving a plain
+/// single placeholder hyphen (`"-"`) and normal text unchanged.
+pub fn sanitize_excel_cell(value: &str) -> Cow<'_, str> {
+    if value.is_empty() || value == "-" {
+        return Cow::Borrowed(value);
+    }
+    let first = value.chars().next();
+    let starts_dangerous = matches!(first, Some('=' | '+' | '-' | '@' | '\t' | '\r'));
+    let trimmed_starts_dangerous = if !starts_dangerous {
+        let trimmed = value.trim_start_matches([' ', '\t', '\r', '\n']);
+        !trimmed.is_empty()
+            && trimmed != "-"
+            && matches!(trimmed.chars().next(), Some('=' | '+' | '-' | '@'))
+    } else {
+        false
+    };
+
+    if starts_dangerous || trimmed_starts_dangerous {
+        let mut out = String::with_capacity(value.len() + 1);
+        out.push('\'');
+        out.push_str(value);
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(value)
+    }
+}
+
+#[cfg(test)]
+mod excel_formula_tests {
+    use super::sanitize_excel_cell;
+
+    #[test]
+    fn m02_neutralises_all_dangerous_formula_prefixes() {
+        let cases = [
+            ("=CMD|' /C calc'!A0", "'=CMD|' /C calc'!A0"),
+            ("=HYPERLINK(\"http://evil.test\",\"Click\")", "'=HYPERLINK(\"http://evil.test\",\"Click\")"),
+            ("+1+1", "'+1+1"),
+            ("+91 98765 43210", "'+91 98765 43210"),
+            ("-2+3+cmd|' /C calc'!A0", "'-2+3+cmd|' /C calc'!A0"),
+            ("@SUM(1+1)*cmd|' /C calc'!A0", "'@SUM(1+1)*cmd|' /C calc'!A0"),
+            ("\t=1+1", "'\t=1+1"),
+            ("\r=1+1", "'\r=1+1"),
+            ("  =1+1", "'  =1+1"),
+            (" \t@SUM(A1:A2)", "' \t@SUM(A1:A2)"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(sanitize_excel_cell(input).as_ref(), expected, "Failed for input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn m02_preserves_normal_values_and_single_hyphen_placeholder() {
+        for safe in [
+            "",
+            "-",
+            "Priya Sharma",
+            "Acme Tech Pvt. Ltd.",
+            "priya@acmetech.com",
+            "9876543210",
+            "12 Anna Salai, Chennai - 600002",
+            "VP - Engineering",
+            "hello@world.com",
+        ] {
+            assert_eq!(sanitize_excel_cell(safe).as_ref(), safe, "Unexpectedly mutated safe value: {safe:?}");
+        }
+    }
 }

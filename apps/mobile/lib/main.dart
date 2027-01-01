@@ -694,6 +694,7 @@ class _VimsRootShellState extends State<_VimsRootShell> {
                 ? VimsColors.gold
                 : VimsColors.teal,
         currentPortal: _portal,
+        onToggleDark: widget.onToggleDark,
         onSelectPortal: (next) {
           setState(() {
             _portal = next;
@@ -723,6 +724,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
       return VimsPhoneCanvas(
         child: OrganiserPortalView(
           session: _session,
+          isDark: isDark,
+          onToggleDark: widget.onToggleDark,
           onLoggedIn: (s) {
             setState(() => _session = s);
             _syncRoleCapabilities();
@@ -749,6 +752,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
       return VimsPhoneCanvas(
         child: AdminPortalView(
           session: _session,
+          isDark: isDark,
+          onToggleDark: widget.onToggleDark,
           onLoggedIn: (s) => setState(() => _session = s),
           onLogout: _logout,
           onSwitchPortal: _openPortalSwitcher,
@@ -844,38 +849,47 @@ class _VimsRootShellState extends State<_VimsRootShell> {
                           ],
                         ),
                       ),
-                      if (isAttendeeSignedIn)
-                        IconButton(
-                          onPressed: _openNotificationsPage,
-                          tooltip: 'Notifications',
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              const Icon(Icons.notifications_none_rounded, size: 23),
-                              if (unreadCount > 0)
-                                Positioned(
-                                  right: -3,
-                                  top: -3,
-                                  child: Container(
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: VimsColors.rose,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      unreadCount > 9 ? '9+' : '$unreadCount',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          VimsThemeToggleButton(
+                            isDark: isDark,
+                            onToggleDark: widget.onToggleDark,
+                          ),
+                          if (isAttendeeSignedIn)
+                            IconButton(
+                              onPressed: _openNotificationsPage,
+                              tooltip: 'Notifications',
+                              icon: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  const Icon(Icons.notifications_none_rounded, size: 23),
+                                  if (unreadCount > 0)
+                                    Positioned(
+                                      right: -3,
+                                      top: -3,
+                                      child: Container(
+                                        padding:
+                                            const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: VimsColors.rose,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          unreadCount > 9 ? '9+' : '$unreadCount',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -892,6 +906,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     if (_portal == 'organiser') {
       return OrganiserPortalView(
         session: _session,
+        isDark: isDark,
+        onToggleDark: widget.onToggleDark,
         onLoggedIn: (s) => setState(() => _session = s),
         onLogout: _logout,
         onSwitchPortal: _openPortalSwitcher,
@@ -900,6 +916,8 @@ class _VimsRootShellState extends State<_VimsRootShell> {
     if (_portal == 'super_admin') {
       return AdminPortalView(
         session: _session,
+        isDark: isDark,
+        onToggleDark: widget.onToggleDark,
         onLoggedIn: (s) => setState(() => _session = s),
         onLogout: _logout,
         onSwitchPortal: _openPortalSwitcher,
@@ -996,8 +1014,18 @@ class _VimsRootShellState extends State<_VimsRootShell> {
         },
       ),
       AttendeeConnectedView(
+        events: _history?.events ?? const [],
         scrollController: _connectedScrollCtrl,
         onConnectionsChanged: _loadAttendeeData,
+        onGoEvents: () {
+          setState(() => _eventsSubTab = 0);
+          _selectAttendeeTab(1);
+        },
+        onGoDiscover: () {
+          setState(() => _eventsSubTab = 1);
+          _selectAttendeeTab(1);
+        },
+        onGoScan: () => _selectAttendeeTab(2),
       ),
       AttendeeProfileView(
         profile: _profile,

@@ -26,6 +26,9 @@ pub struct Config {
     pub fast2sms_api_key: Option<String>,
     pub msg91_auth_key: Option<String>,
     pub msg91_template_id: Option<String>,
+    // Optional Super Admin credential bootstrap from env/secret (never hardcoded in git)
+    pub super_admin_email: String,
+    pub super_admin_password: Option<String>,
 }
 
 /// Resilient `.env` line parser that handles unquoted values containing spaces
@@ -127,6 +130,9 @@ impl Config {
 
         let database_url = non_empty_env("DATABASE_URL")
             .expect("DATABASE_URL environment variable is required");
+        if let Err(msg) = validate_database_url(&database_url, is_prod) {
+            panic!("{msg}");
+        }
         let jwt_secret = non_empty_env("JWT_SECRET")
             .expect("JWT_SECRET environment variable is required (no hardcoded fallback allowed)");
         if jwt_secret.len() < 32 {
@@ -218,6 +224,10 @@ impl Config {
             fast2sms_api_key: non_empty_env("FAST2SMS_API_KEY"),
             msg91_auth_key: non_empty_env("MSG91_AUTH_KEY"),
             msg91_template_id: non_empty_env("MSG91_TEMPLATE_ID"),
+            super_admin_email: non_empty_env("SUPER_ADMIN_EMAIL")
+                .unwrap_or_else(|| "admin@vims.events".to_string())
+                .to_lowercase(),
+            super_admin_password: non_empty_env("SUPER_ADMIN_PASSWORD"),
         }
     }
 
@@ -235,5 +245,83 @@ impl Config {
             && self.twilio_from_number.is_some())
             || self.fast2sms_api_key.is_some()
             || (self.msg91_auth_key.is_some() && self.msg91_template_id.is_some())
+    }
+}
+
+/// Validates PostgreSQL connection string requirements for H-04:
+/// - In production (`APP_ENV=production`), refuses the `postgres` superuser runtime account
+///   and requires TLS (`sslmode=require`, `verify-ca`, or `verify-full`).
+/// - In development, allows local non-SSL connections so local dev/tests continue working.
+pub fn validate_database_url(database_url: &str, is_prod: bool) -> Result<(), String> {
+    let trimmed = database_url.trim();
+    if trimmed.is_empty() {
+        return Err("DATABASE_URL must not be empty".to_string());
+    }
+    if !is_prod {
+        return Ok(());
+    }
+
+    // Extract username from postgres://user[:pass]@host/...
+    if let Some(after_scheme) = trimmed
+        .strip_prefix("postgres://")
+        .or_else(|| trimmed.strip_prefix("postgresql://"))
+    {
+        if let Some((userinfo, _rest)) = after_scheme.split_once('@') {
+            let db_user = userinfo.split(':').next().unwrap_or("").trim();
+            if db_user.eq_ignore_ascii_case("postgres") {
+                return Err(
+                    "Refusing to start in production using PostgreSQL superuser 'postgres'. \
+                     Provision least-privilege role 'vims_app' via rust-vims/scripts/provision_least_privilege_db_user.sql \
+                     and update DATABASE_URL."
+                        .to_string(),
+                );
+            }
+        }
+    }
+
+    // Enforce SSL mode in production query string
+    let query = trimmed.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let ssl_mode = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("sslmode"))
+        .map(|(_, v)| v.trim().to_ascii_lowercase());
+
+    match ssl_mode.as_deref() {
+        Some("require") | Some("verify-ca") | Some("verify-full") => Ok(()),
+        _ => Err(
+            "Production DATABASE_URL must require SSL (sslmode=require, verify-ca, or verify-full)."
+                .to_string(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod db_config_tests {
+    use super::validate_database_url;
+
+    #[test]
+    fn h04_production_rejects_postgres_superuser_and_missing_ssl() {
+        let super_url = "postgresql://postgres:secret@db.internal:5432/event_vims_se?sslmode=require";
+        assert!(validate_database_url(super_url, true).is_err());
+
+        let no_ssl = "postgresql://vims_app:secret@db.internal:5432/event_vims_se";
+        assert!(validate_database_url(no_ssl, true).is_err());
+
+        let disable_ssl = "postgresql://vims_app:secret@db.internal:5432/event_vims_se?sslmode=disable";
+        assert!(validate_database_url(disable_ssl, true).is_err());
+
+        let prefer_ssl = "postgresql://vims_app:secret@db.internal:5432/event_vims_se?sslmode=prefer";
+        assert!(validate_database_url(prefer_ssl, true).is_err());
+    }
+
+    #[test]
+    fn h04_production_accepts_vims_app_with_strict_ssl_and_dev_allows_local() {
+        for mode in ["require", "verify-ca", "verify-full"] {
+            let ok_url = format!("postgresql://vims_app:secret@db.internal:5432/event_vims_se?sslmode={mode}");
+            assert!(validate_database_url(&ok_url, true).is_ok(), "Expected ok for sslmode={mode}");
+        }
+        let dev_url = "postgresql://postgres:dev@127.0.0.1:5434/event_vims_se";
+        assert!(validate_database_url(dev_url, false).is_ok());
     }
 }

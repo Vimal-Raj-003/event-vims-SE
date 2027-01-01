@@ -15,7 +15,7 @@ mod ws;
 mod security_tests;
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
-use axum::{extract::DefaultBodyLimit, routing::get, Json, Router};
+use axum::{extract::DefaultBodyLimit, middleware, routing::get, Json, Router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::broadcast;
 use tower_http::{compression::CompressionLayer, trace::TraceLayer};
@@ -49,6 +49,10 @@ pub fn build_app(state: AppState) -> Router {
         .route("/ws", get(ws::ws_handler))
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(CompressionLayer::new())
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::security_headers_middleware,
+        ))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -80,6 +84,22 @@ async fn main() {
         .expect("Failed to connect to PostgreSQL (check DATABASE_URL)");
 
     let _ = unified_auth::ensure_login_activity_table(&db).await;
+
+    if let Some(ref sa_password) = cfg.super_admin_password {
+        if sa_password.len() >= 8 {
+            if let Err(e) = unified_auth::sync_super_admin_from_env(
+                &db,
+                &cfg.super_admin_email,
+                sa_password,
+            )
+            .await
+            {
+                tracing::error!(error = %e, "Failed syncing Super Admin account from env");
+            }
+        } else {
+            tracing::warn!("Ignoring SUPER_ADMIN_PASSWORD shorter than 8 characters");
+        }
+    }
 
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(110))

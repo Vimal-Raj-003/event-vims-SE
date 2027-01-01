@@ -22,8 +22,8 @@ async fn admin_login_page() -> Markup {
             }
         }
         div class="card stack" {
-            div class="field" { label { "Admin Email" } input id="sa-email" class="input" type="email" value="admin@vims.events"; }
-            div class="field" { label { "Password" } input id="sa-pass" class="input" type="password" value="Admin@2026"; }
+            div class="field" { label { "Admin Email" } input id="sa-email" class="input" type="email" placeholder="admin@vims.events"; }
+            div class="field" { label { "Password" } input id="sa-pass" class="input" type="password" placeholder="Enter admin password"; }
             button type="button" class="btn btn-gold" onclick="saLogin()" { "Sign In to Admin Console →" }
             div id="sa-err" class="alert-err hidden" {}
         }
@@ -263,11 +263,11 @@ function renderTrendSvg(regTrend, connTrend) {
 
   const xLabels = days.map((d, i) => {
     if (days.length > 7 && i % 2 !== 0 && i !== days.length - 1) return '';
-    return `<text x="${xAt(i).toFixed(1)}" y="${H - 8}" fill="#94A3B8" font-size="9" text-anchor="middle">${d.slice(5)}</text>`;
+    return `<text x="${xAt(i).toFixed(1)}" y="${H - 8}" fill="#94A3B8" font-size="9" text-anchor="middle">${vimsEsc(String(d || '').slice(5))}</text>`;
   }).join('');
 
-  const rDots = rVals.map((v, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.5" fill="#14B8A6"><title>${days[i]}: ${v} attendees</title></circle>`).join('');
-  const cDots = cVals.map((v, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.2" fill="#D4B483"><title>${days[i]}: ${v} connections</title></circle>`).join('');
+  const rDots = rVals.map((v, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.5" fill="#14B8A6"><title>${vimsEsc(days[i])}: ${Number(v)} attendees</title></circle>`).join('');
+  const cDots = cVals.map((v, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.2" fill="#D4B483"><title>${vimsEsc(days[i])}: ${Number(v)} connections</title></circle>`).join('');
 
   return `<svg class="svg-chart" viewBox="0 0 ${W} ${H}">
     <defs>
@@ -326,7 +326,7 @@ function renderStatusDonut(a) {
       ${legend}
       <div class="space-between" style="border-top:1px solid var(--border);padding-top:6px;font-size:11.5px;">
         <span class="muted">Open Tickets / DPDP Deletions</span>
-        <b>${a.openSupportTickets || 0} / ${a.pendingDeletionRequests || 0}</b>
+        <b>${Number(a.openSupportTickets || 0)} / ${Number(a.pendingDeletionRequests || 0)}</b>
       </div>
     </div>
   </div>`;
@@ -341,7 +341,7 @@ function renderOrganiserChart(list) {
     return `<div class="bar-row">
       <div class="space-between" style="font-size:12px;">
         <span><b>${vimsEsc(o.organisation || o.name)}</b> <span class="muted">(${vimsEsc(o.name)})</span></span>
-        <span class="muted"><b style="color:var(--gold);">${o.eventCount}</b> ev · <b style="color:var(--teal);">${o.attendeeCount}</b> att · <b>${o.connectionCount}</b> conn</span>
+        <span class="muted"><b style="color:var(--gold);">${Number(o.eventCount || 0)}</b> ev · <b style="color:var(--teal);">${Number(o.attendeeCount || 0)}</b> att · <b>${Number(o.connectionCount || 0)}</b> conn</span>
       </div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:linear-gradient(90deg,#0D9488,#D4B483);"></div></div>
     </div>`;
@@ -375,19 +375,24 @@ function renderIndustriesChart(list) {
     return `<div class="bar-row">
       <div class="space-between" style="font-size:12px;">
         <b>${vimsEsc(x.industry)}</b>
-        <span class="muted">${x.count} (${pct}%)</span>
+        <span class="muted">${Number(x.count || 0)} (${pct}%)</span>
       </div>
       <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, pct)}%;background:${palette[idx % palette.length]};"></div></div>
     </div>`;
   }).join('');
 }
 
+function safeQrDataUrl(url) {
+  return (typeof url === 'string' && url.startsWith('data:image/')) ? vimsEsc(url) : '';
+}
+
 async function openEventQrModal(evId) {
   try {
-    const q = await vimsApi('/admin/events/' + evId + '/qr', { method: 'POST' });
-    openOvModal('Event QR · ' + q.name, `
+    const q = await vimsApi('/admin/events/' + encodeURIComponent(evId) + '/qr', { method: 'POST' });
+    const safeImg = safeQrDataUrl(q.qrDataUrl);
+    openOvModal('Event QR · ' + (q.name || ''), `
       <div class="qr-box">
-        <img src="${q.qrDataUrl}" alt="Event QR" style="width:200px;height:200px;"/>
+        ${safeImg ? `<img src="${safeImg}" alt="Event QR" style="width:200px;height:200px;"/>` : '<p class="muted">QR unavailable</p>'}
         <div style="color:#0A1628;font-weight:800;font-size:13px;">${vimsEsc(q.name)}</div>
         <div style="color:#5C6B82;font-size:11px;">${vimsEsc(q.venue)}</div>
       </div>
@@ -397,10 +402,10 @@ async function openEventQrModal(evId) {
 }
 
 function openBroadcastModal(evId, evName) {
-  openOvModal('Broadcast Live Alert · ' + evName, `
+  openOvModal('Broadcast Live Alert · ' + (evName || ''), `
     <div class="field"><label>Alert Title</label><input id="bc-title" class="input" placeholder="e.g. Keynote starting in Hall A"/></div>
     <div class="field"><label>Message Body</label><textarea id="bc-body" class="input" rows="3" placeholder="Message to all attendees of this event…"></textarea></div>
-    <button type="button" class="btn btn-teal" onclick="sendAdminBroadcast('${vimsEsc(evId)}')">Send Live Broadcast →</button>
+    <button type="button" class="btn btn-teal" data-ov-action="send-broadcast" data-event-id="${vimsEsc(evId)}">Send Live Broadcast →</button>
   `);
 }
 
@@ -418,18 +423,19 @@ async function sendAdminBroadcast(evId) {
 function exportSelectedEvent() {
   const id = document.getElementById('export-event-select').value;
   if (!id) { vimsToast('Please select an event first.'); return; }
-  vimsDownloadFile('/admin/export/event/' + id, 'vims-event-report.xlsx');
+  vimsDownloadFile('/admin/export/event/' + encodeURIComponent(id), 'vims-event-report.xlsx');
 }
 
 async function ovDecideEvent(id, action) {
+  const encId = encodeURIComponent(id);
   try {
     if (action === 'approve') {
-      await vimsApi('/admin/events/' + id + '/approve', { method: 'POST', body: '{}' });
+      await vimsApi('/admin/events/' + encId + '/approve', { method: 'POST', body: '{}' });
       vimsToast('Event approved & published!');
     } else {
       const reason = prompt('Enter rejection reason (min 3 chars):', 'Please update event schedule/details');
       if (!reason || reason.trim().length < 3) return;
-      await vimsApi('/admin/events/' + id + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+      await vimsApi('/admin/events/' + encId + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
       vimsToast('Event rejected.');
     }
     initSaOverview();
@@ -471,19 +477,19 @@ async function initSaOverview() {
       return `<div class="live-ev-card">
         <div class="space-between">
           <span class="pill pill-live">${e.isHappeningNow ? '● HAPPENING NOW' : '● LIVE'}</span>
-          <span class="muted" style="font-size:10.5px;">${String(e.startAt || '').slice(0, 10)}</span>
+          <span class="muted" style="font-size:10.5px;">${vimsEsc(String(e.startAt || '').slice(0, 10))}</span>
         </div>
         <b style="font-size:14.5px;">${vimsEsc(e.name)}</b>
         <div class="muted">${vimsEsc(e.organisation)} (${vimsEsc(e.organiserName)}) · ${vimsEsc(e.venue)}</div>
         <div class="space-between" style="font-size:11.5px;margin-top:2px;">
-          <span><b style="color:var(--teal);">${e.attendeeCount}</b> attendees · <b>${e.checkedInCount}</b> checked-in</span>
-          <span><b style="color:var(--gold);">${e.connectionCount}</b> conns</span>
+          <span><b style="color:var(--teal);">${Number(e.attendeeCount || 0)}</b> attendees · <b>${Number(e.checkedInCount || 0)}</b> checked-in</span>
+          <span><b style="color:var(--gold);">${Number(e.connectionCount || 0)}</b> conns</span>
         </div>
         <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, pct)}%;background:#10B981;"></div></div>
         <div class="row" style="flex-wrap:wrap;margin-top:4px;">
-          <button type="button" class="btn btn-gold btn-sm" style="flex:1;" onclick="vimsDownloadFile('/admin/export/event/${vimsEsc(e.id)}','vims-${vimsEsc(e.slug)}.xlsx')">Export .xlsx</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="openEventQrModal('${vimsEsc(e.id)}')">QR</button>
-          <button type="button" class="btn btn-teal btn-sm" onclick="openBroadcastModal('${vimsEsc(e.id)}','${vimsEsc(e.name)}')">Alert</button>
+          <button type="button" class="btn btn-gold btn-sm" style="flex:1;" data-ov-action="export-event" data-event-id="${vimsEsc(e.id)}" data-event-slug="${vimsEsc(e.slug)}">Export .xlsx</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ov-action="qr" data-event-id="${vimsEsc(e.id)}">QR</button>
+          <button type="button" class="btn btn-teal btn-sm" data-ov-action="broadcast" data-event-id="${vimsEsc(e.id)}" data-event-name="${vimsEsc(e.name)}">Alert</button>
         </div>
       </div>`;
     }).join('') : '<p class="muted">No live published events right now.</p>';
@@ -495,11 +501,11 @@ async function initSaOverview() {
       <div class="list-row" style="flex-wrap:wrap;">
         <div style="flex:1;min-width:220px;">
           <div class="row"><span class="pill pill-warn">EVENT REQUEST</span><b>${vimsEsc(e.name)}</b></div>
-          <div class="muted" style="margin-top:3px;">Organiser: <b>${vimsEsc(e.organiserName)}</b> (${vimsEsc(e.organisation)}) · ${vimsEsc(e.venue)} · ${String(e.startAt || '').slice(0, 16).replace('T', ' ')}</div>
+          <div class="muted" style="margin-top:3px;">Organiser: <b>${vimsEsc(e.organiserName)}</b> (${vimsEsc(e.organisation)}) · ${vimsEsc(e.venue)} · ${vimsEsc(String(e.startAt || '').slice(0, 16).replace('T', ' '))}</div>
         </div>
         <div class="row">
-          <button class="btn btn-teal btn-sm" onclick="ovDecideEvent('${vimsEsc(e.id)}','approve')">Approve &amp; Publish</button>
-          <button class="btn btn-danger btn-sm" onclick="ovDecideEvent('${vimsEsc(e.id)}','reject')">Reject</button>
+          <button type="button" class="btn btn-teal btn-sm" data-ov-action="decide-event" data-event-id="${vimsEsc(e.id)}" data-decision="approve">Approve &amp; Publish</button>
+          <button type="button" class="btn btn-danger btn-sm" data-ov-action="decide-event" data-event-id="${vimsEsc(e.id)}" data-decision="reject">Reject</button>
         </div>
       </div>
     `).join('') : '<p class="muted" style="margin:4px 0;">No pending event requests from organisers right now.</p>';
@@ -514,7 +520,7 @@ async function initSaOverview() {
     // Export dropdown
     const sel = document.getElementById('export-event-select');
     sel.innerHTML = __ovEvents.length
-      ? __ovEvents.map(e => `<option value="${vimsEsc(e.id)}">${vimsEsc(e.name)} — ${vimsEsc(e.organisation)} (${e.attendeeCount} attendees)</option>`).join('')
+      ? __ovEvents.map(e => `<option value="${vimsEsc(e.id)}">${vimsEsc(e.name)} — ${vimsEsc(e.organisation)} (${Number(e.attendeeCount || 0)} attendees)</option>`).join('')
       : '<option value="">No events available</option>';
   } catch (e) {
     if (String(e.message).includes('401') || String(e.message).includes('Unauthorized')) {
@@ -524,6 +530,25 @@ async function initSaOverview() {
     }
   }
 }
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-ov-action]');
+  if (!btn) return;
+  const act = btn.dataset.ovAction;
+  const id = btn.dataset.eventId || '';
+  if (act === 'export-event') {
+    const safeSlug = String(btn.dataset.eventSlug || 'event').replace(/[^a-zA-Z0-9_-]/g, '');
+    vimsDownloadFile('/admin/export/event/' + encodeURIComponent(id), 'vims-' + (safeSlug || 'event') + '.xlsx');
+  } else if (act === 'qr') {
+    openEventQrModal(id);
+  } else if (act === 'broadcast') {
+    openBroadcastModal(id, btn.dataset.eventName || '');
+  } else if (act === 'send-broadcast') {
+    sendAdminBroadcast(id);
+  } else if (act === 'decide-event') {
+    ovDecideEvent(id, btn.dataset.decision || '');
+  }
+});
 
 window.__vimsAdminReload = initSaOverview;
 initSaOverview();
@@ -648,16 +673,16 @@ function openEditEventModal(id) {
   if (!e) return;
   const st = String(e.startAt || '').slice(0, 16);
   const en = String(e.endAt || '').slice(0, 16);
-  openEvModal('Edit Event · ' + e.name, `
+  openEvModal('Edit Event · ' + (e.name || ''), `
     <div class="field"><label>Organiser</label><select id="ee-org" class="input">${orgSelectOptions(e.organiserId)}</select></div>
     <div class="field"><label>Event Name</label><input id="ee-name" class="input" value="${vimsEsc(e.name)}"/></div>
     <div class="field"><label>Venue</label><input id="ee-venue" class="input" value="${vimsEsc(e.venue)}"/></div>
     <div class="grid-2">
-      <div class="field"><label>Start</label><input id="ee-start" type="datetime-local" class="input" value="${st}"/></div>
-      <div class="field"><label>End</label><input id="ee-end" type="datetime-local" class="input" value="${en}"/></div>
+      <div class="field"><label>Start</label><input id="ee-start" type="datetime-local" class="input" value="${vimsEsc(st)}"/></div>
+      <div class="field"><label>End</label><input id="ee-end" type="datetime-local" class="input" value="${vimsEsc(en)}"/></div>
     </div>
     <div class="grid-2">
-      <div class="field"><label>Expected Count</label><input id="ee-cap" type="number" class="input" value="${e.expectedCount || ''}"/></div>
+      <div class="field"><label>Expected Count</label><input id="ee-cap" type="number" class="input" value="${vimsEsc(e.expectedCount || '')}"/></div>
       <div class="field"><label>Status</label>
         <select id="ee-status" class="input">
           ${['PUBLISHED','PENDING_APPROVAL','DRAFT','REJECTED'].map(s => `<option value="${s}" ${e.status===s?'selected':''}>${s}</option>`).join('')}
@@ -665,7 +690,7 @@ function openEditEventModal(id) {
       </div>
     </div>
     <div class="field"><label>Description</label><textarea id="ee-desc" class="input" rows="3">${vimsEsc(e.description || '')}</textarea></div>
-    <button type="button" class="btn btn-teal" onclick="submitEditEvent('${vimsEsc(e.id)}')">Save Changes</button>
+    <button type="button" class="btn btn-teal" data-ev-action="submit-edit" data-event-id="${vimsEsc(e.id)}">Save Changes</button>
   `);
 }
 
@@ -681,7 +706,7 @@ async function submitEditEvent(id) {
     description: document.getElementById('ee-desc').value.trim(),
   };
   try {
-    await vimsApi('/admin/events/' + id, { method: 'PATCH', body: JSON.stringify(payload) });
+    await vimsApi('/admin/events/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(payload) });
     closeEvModal();
     vimsToast('Event updated!');
     loadSaEvents();
@@ -689,28 +714,28 @@ async function submitEditEvent(id) {
 }
 
 async function openEventAttendeesModal(evId, evName) {
-  openEvModal('Event Attendees · ' + evName, '<p class="muted">Loading attendees…</p>');
+  openEvModal('Event Attendees · ' + (evName || ''), '<p class="muted">Loading attendees…</p>');
   try {
     const res = await vimsApi('/admin/attendees?eventId=' + encodeURIComponent(evId) + '&pageSize=200');
     const list = res.data || [];
     const rows = list.length ? list.map(a => `
       <div class="list-row" style="flex-wrap:wrap;">
         <div style="flex:1;min-width:180px;">
-          <b>${vimsEsc(a.fullName)}</b> <span class="pill ${a.isPaused?'pill-warn':'pill-live'}">${a.role}</span>
+          <b>${vimsEsc(a.fullName)}</b> <span class="pill ${a.isPaused?'pill-warn':'pill-live'}">${vimsEsc(a.role)}</span>
           <div class="muted">${vimsEsc(a.email)} · ${vimsEsc(a.phone || '')}</div>
           <div class="muted">${vimsEsc(a.designation)} @ ${vimsEsc(a.company)} (${vimsEsc(a.city)})</div>
         </div>
         <div class="row">
-          <button class="btn btn-outline btn-sm" onclick="toggleAttPause('${vimsEsc(a.id)}',${!a.isPaused},'${vimsEsc(evId)}','${vimsEsc(evName)}')">${a.isPaused?'Resume':'Pause'}</button>
-          <button class="btn btn-danger btn-sm" onclick="removeAtt('${vimsEsc(a.id)}','${vimsEsc(evId)}','${vimsEsc(evName)}')">Delete</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ev-action="toggle-att-pause" data-att-id="${vimsEsc(a.id)}" data-next-pause="${a.isPaused ? '0' : '1'}" data-event-id="${vimsEsc(evId)}" data-event-name="${vimsEsc(evName)}">${a.isPaused?'Resume':'Pause'}</button>
+          <button type="button" class="btn btn-danger btn-sm" data-ev-action="remove-att" data-att-id="${vimsEsc(a.id)}" data-event-id="${vimsEsc(evId)}" data-event-name="${vimsEsc(evName)}">Delete</button>
         </div>
       </div>
     `).join('') : '<p class="muted">No attendees registered for this event yet.</p>';
 
     document.getElementById('ev-modal-body').innerHTML = `
       <div class="row" style="flex-wrap:wrap;">
-        <button class="btn btn-gold btn-sm" onclick="vimsDownloadFile('/admin/export/event/${vimsEsc(evId)}','vims-event-report.xlsx')">Export Organiser + Attendees .xlsx</button>
-        <button class="btn btn-outline btn-sm" onclick="document.getElementById('add-att-box').classList.toggle('hidden')">+ Add Attendee</button>
+        <button type="button" class="btn btn-gold btn-sm" data-ev-action="export-event" data-event-id="${vimsEsc(evId)}" data-event-slug="report">Export Organiser + Attendees .xlsx</button>
+        <button type="button" class="btn btn-outline btn-sm" data-ev-action="toggle-add-att">+ Add Attendee</button>
       </div>
       <div id="add-att-box" class="card stack hidden" style="padding:12px;">
         <b style="font-size:13px;">Add Attendee to Event</b>
@@ -726,7 +751,7 @@ async function openEventAttendeesModal(evId, evName) {
           <input id="na-co" class="input" placeholder="Company"/>
           <input id="na-dg" class="input" placeholder="Designation"/>
         </div>
-        <button class="btn btn-teal btn-sm" onclick="submitAddAttendee('${vimsEsc(evId)}','${vimsEsc(evName)}')">Save Attendee</button>
+        <button type="button" class="btn btn-teal btn-sm" data-ev-action="submit-add-att" data-event-id="${vimsEsc(evId)}" data-event-name="${vimsEsc(evName)}">Save Attendee</button>
       </div>
       <div class="stack" style="max-height:46vh;overflow-y:auto;">${rows}</div>
     `;
@@ -746,7 +771,7 @@ async function submitAddAttendee(evId, evName) {
   };
   if (!payload.firstName || !payload.email) { vimsToast('First name and email required.'); return; }
   try {
-    await vimsApi('/admin/events/' + evId + '/attendees', { method: 'POST', body: JSON.stringify(payload) });
+    await vimsApi('/admin/events/' + encodeURIComponent(evId) + '/attendees', { method: 'POST', body: JSON.stringify(payload) });
     vimsToast('Attendee added!');
     openEventAttendeesModal(evId, evName);
     loadSaEvents();
@@ -755,7 +780,7 @@ async function submitAddAttendee(evId, evName) {
 
 async function toggleAttPause(attId, pause, evId, evName) {
   try {
-    await vimsApi('/admin/attendees/' + attId + '/pause', { method: 'PATCH', body: JSON.stringify({ isPaused: pause }) });
+    await vimsApi('/admin/attendees/' + encodeURIComponent(attId) + '/pause', { method: 'PATCH', body: JSON.stringify({ isPaused: pause }) });
     vimsToast(pause ? 'Attendee paused' : 'Attendee resumed');
     openEventAttendeesModal(evId, evName);
   } catch (e) { vimsToast(e.message); }
@@ -764,7 +789,7 @@ async function toggleAttPause(attId, pause, evId, evName) {
 async function removeAtt(attId, evId, evName) {
   if (!confirm('Permanently delete this attendee from the event?')) return;
   try {
-    await vimsApi('/admin/attendees/' + attId, { method: 'DELETE' });
+    await vimsApi('/admin/attendees/' + encodeURIComponent(attId), { method: 'DELETE' });
     vimsToast('Attendee deleted.');
     openEventAttendeesModal(evId, evName);
     loadSaEvents();
@@ -772,14 +797,15 @@ async function removeAtt(attId, evId, evName) {
 }
 
 async function decideEvent(id, action) {
+  const encId = encodeURIComponent(id);
   try {
     if (action === 'approve') {
-      await vimsApi('/admin/events/' + id + '/approve', { method: 'POST', body: '{}' });
+      await vimsApi('/admin/events/' + encId + '/approve', { method: 'POST', body: '{}' });
       vimsToast('Event approved & published!');
     } else {
       const reason = prompt('Enter rejection reason (min 3 chars):', 'Event details incomplete');
       if (!reason || reason.trim().length < 3) return;
-      await vimsApi('/admin/events/' + id + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+      await vimsApi('/admin/events/' + encId + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
       vimsToast('Event rejected.');
     }
     loadSaEvents();
@@ -790,21 +816,22 @@ async function decideEvent(id, action) {
 async function deleteEventItem(id, name) {
   if (!confirm(`Archive / Delete event "${name}"?`)) return;
   try {
-    await vimsApi('/admin/events/' + id, { method: 'DELETE' });
+    await vimsApi('/admin/events/' + encodeURIComponent(id), { method: 'DELETE' });
     vimsToast('Event deleted/archived.');
     loadSaEvents();
   } catch (e) { vimsToast(e.message); }
 }
 
 async function decideOrgApp(id, action) {
+  const encId = encodeURIComponent(id);
   try {
     if (action === 'approve') {
-      await vimsApi('/admin/organiser-applications/' + id + '/approve', { method: 'PATCH' });
+      await vimsApi('/admin/organiser-applications/' + encId + '/approve', { method: 'PATCH' });
       vimsToast('Organiser application approved!');
     } else {
       const reason = prompt('Rejection reason (min 3 chars):', 'Verification pending');
       if (!reason || reason.trim().length < 3) return;
-      await vimsApi('/admin/organiser-applications/' + id + '/reject', { method: 'PATCH', body: JSON.stringify({ reason: reason.trim() }) });
+      await vimsApi('/admin/organiser-applications/' + encId + '/reject', { method: 'PATCH', body: JSON.stringify({ reason: reason.trim() }) });
       vimsToast('Organiser application rejected.');
     }
     loadSaEvents();
@@ -814,9 +841,10 @@ async function decideOrgApp(id, action) {
 
 async function showEvQr(id) {
   try {
-    const q = await vimsApi('/admin/events/' + id + '/qr', { method: 'POST' });
-    openEvModal('Event QR · ' + q.name, `
-      <div class="qr-box"><img src="${q.qrDataUrl}" style="width:200px;height:200px;"/></div>
+    const q = await vimsApi('/admin/events/' + encodeURIComponent(id) + '/qr', { method: 'POST' });
+    const safeImg = (typeof q.qrDataUrl === 'string' && q.qrDataUrl.startsWith('data:image/')) ? vimsEsc(q.qrDataUrl) : '';
+    openEvModal('Event QR · ' + (q.name || ''), `
+      <div class="qr-box">${safeImg ? `<img src="${safeImg}" style="width:200px;height:200px;"/>` : '<p class="muted">QR unavailable</p>'}</div>
       <div class="muted" style="word-break:break-all;">${vimsEsc(q.qrUrl)}</div>
     `);
   } catch (e) { vimsToast(e.message); }
@@ -829,14 +857,14 @@ function renderEventsList() {
       <div class="card stack">
         <div class="space-between" style="flex-wrap:wrap;">
           <div>
-            <span class="pill ${a.status==='APPROVED'?'pill-live':a.status==='PENDING'?'pill-warn':'pill-red'}">${a.status}</span>
+            <span class="pill ${a.status==='APPROVED'?'pill-live':a.status==='PENDING'?'pill-warn':'pill-red'}">${vimsEsc(a.status)}</span>
             <b style="margin-left:8px;font-size:15px;">${vimsEsc(a.contactName)} · ${vimsEsc(a.organisation)}</b>
             <div class="muted" style="margin-top:4px;">${vimsEsc(a.contactEmail)} · ${vimsEsc(a.contactMobile || '')}</div>
             ${a.description ? `<div class="muted" style="margin-top:4px;">${vimsEsc(a.description)}</div>` : ''}
           </div>
           ${a.status === 'PENDING' ? `<div class="row">
-            <button class="btn btn-teal btn-sm" onclick="decideOrgApp('${vimsEsc(a.id)}','approve')">Approve Organiser</button>
-            <button class="btn btn-danger btn-sm" onclick="decideOrgApp('${vimsEsc(a.id)}','reject')">Reject</button>
+            <button type="button" class="btn btn-teal btn-sm" data-ev-action="decide-app" data-app-id="${vimsEsc(a.id)}" data-decision="approve">Approve Organiser</button>
+            <button type="button" class="btn btn-danger btn-sm" data-ev-action="decide-app" data-app-id="${vimsEsc(a.id)}" data-decision="reject">Reject</button>
           </div>` : ''}
         </div>
       </div>
@@ -860,31 +888,53 @@ function renderEventsList() {
       <div class="space-between" style="flex-wrap:wrap;gap:8px;">
         <div>
           <div class="row" style="flex-wrap:wrap;">
-            <span class="pill ${e.status==='PUBLISHED'?'pill-live':e.status==='PENDING_APPROVAL'?'pill-warn':e.status==='DRAFT'?'pill-gold':'pill-red'}">${e.isHappeningNow ? '● LIVE NOW' : e.status}</span>
+            <span class="pill ${e.status==='PUBLISHED'?'pill-live':e.status==='PENDING_APPROVAL'?'pill-warn':e.status==='DRAFT'?'pill-gold':'pill-red'}">${e.isHappeningNow ? '● LIVE NOW' : vimsEsc(e.status)}</span>
             <b style="font-size:15.5px;">${vimsEsc(e.name)}</b>
           </div>
           <div class="muted" style="margin-top:4px;">
-            Organiser: <b>${vimsEsc(e.organiserName)}</b> (${vimsEsc(e.organisation)}) · ${vimsEsc(e.venue)} · ${String(e.startAt || '').slice(0, 16).replace('T', ' ')}
+            Organiser: <b>${vimsEsc(e.organiserName)}</b> (${vimsEsc(e.organisation)}) · ${vimsEsc(e.venue)} · ${vimsEsc(String(e.startAt || '').slice(0, 16).replace('T', ' '))}
           </div>
           <div class="muted" style="margin-top:2px;">
-            Attendees: <b style="color:var(--teal);">${e.attendeeCount || 0}</b> (${e.checkedInCount || 0} checked-in) · Connections: <b style="color:var(--gold);">${e.connectionCount || 0}</b> · Capacity: ${e.expectedCount || '—'}
+            Attendees: <b style="color:var(--teal);">${Number(e.attendeeCount || 0)}</b> (${Number(e.checkedInCount || 0)} checked-in) · Connections: <b style="color:var(--gold);">${Number(e.connectionCount || 0)}</b> · Capacity: ${vimsEsc(e.expectedCount || '—')}
           </div>
         </div>
         <div class="row" style="flex-wrap:wrap;">
           ${e.status === 'PENDING_APPROVAL' ? `
-            <button class="btn btn-teal btn-sm" onclick="decideEvent('${vimsEsc(e.id)}','approve')">Approve</button>
-            <button class="btn btn-danger btn-sm" onclick="decideEvent('${vimsEsc(e.id)}','reject')">Reject</button>
+            <button type="button" class="btn btn-teal btn-sm" data-ev-action="decide-event" data-event-id="${vimsEsc(e.id)}" data-decision="approve">Approve</button>
+            <button type="button" class="btn btn-danger btn-sm" data-ev-action="decide-event" data-event-id="${vimsEsc(e.id)}" data-decision="reject">Reject</button>
           ` : ''}
-          <button class="btn btn-outline btn-sm" onclick="openEditEventModal('${vimsEsc(e.id)}')">Edit</button>
-          <button class="btn btn-outline btn-sm" onclick="openEventAttendeesModal('${vimsEsc(e.id)}','${vimsEsc(e.name)}')">Attendees (${e.attendeeCount || 0})</button>
-          <button class="btn btn-gold btn-sm" onclick="vimsDownloadFile('/admin/export/event/${vimsEsc(e.id)}','vims-${vimsEsc(e.slug)}.xlsx')">Export .xlsx</button>
-          ${e.status === 'PUBLISHED' ? `<button class="btn btn-outline btn-sm" onclick="showEvQr('${vimsEsc(e.id)}')">QR</button>` : ''}
-          <button class="btn btn-danger btn-sm" onclick="deleteEventItem('${vimsEsc(e.id)}','${vimsEsc(e.name)}')">Delete</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ev-action="edit-event" data-event-id="${vimsEsc(e.id)}">Edit</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ev-action="view-attendees" data-event-id="${vimsEsc(e.id)}" data-event-name="${vimsEsc(e.name)}">Attendees (${Number(e.attendeeCount || 0)})</button>
+          <button type="button" class="btn btn-gold btn-sm" data-ev-action="export-event" data-event-id="${vimsEsc(e.id)}" data-event-slug="${vimsEsc(e.slug)}">Export .xlsx</button>
+          ${e.status === 'PUBLISHED' ? `<button type="button" class="btn btn-outline btn-sm" data-ev-action="show-qr" data-event-id="${vimsEsc(e.id)}">QR</button>` : ''}
+          <button type="button" class="btn btn-danger btn-sm" data-ev-action="delete-event" data-event-id="${vimsEsc(e.id)}" data-event-name="${vimsEsc(e.name)}">Delete</button>
         </div>
       </div>
     </div>
   `).join('') : '<div class="card"><p class="muted">No events match your current filters.</p></div>';
 }
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-ev-action]');
+  if (!btn) return;
+  const act = btn.dataset.evAction;
+  const evId = btn.dataset.eventId || '';
+  const evName = btn.dataset.eventName || '';
+  if (act === 'submit-edit') submitEditEvent(evId);
+  else if (act === 'toggle-att-pause') toggleAttPause(btn.dataset.attId || '', btn.dataset.nextPause === '1', evId, evName);
+  else if (act === 'remove-att') removeAtt(btn.dataset.attId || '', evId, evName);
+  else if (act === 'toggle-add-att') document.getElementById('add-att-box')?.classList.toggle('hidden');
+  else if (act === 'submit-add-att') submitAddAttendee(evId, evName);
+  else if (act === 'decide-app') decideOrgApp(btn.dataset.appId || '', btn.dataset.decision || '');
+  else if (act === 'decide-event') decideEvent(evId, btn.dataset.decision || '');
+  else if (act === 'edit-event') openEditEventModal(evId);
+  else if (act === 'view-attendees') openEventAttendeesModal(evId, evName);
+  else if (act === 'export-event') {
+    const safeSlug = String(btn.dataset.eventSlug || 'event').replace(/[^a-zA-Z0-9_-]/g, '');
+    vimsDownloadFile('/admin/export/event/' + encodeURIComponent(evId), 'vims-' + (safeSlug || 'event') + '.xlsx');
+  } else if (act === 'show-qr') showEvQr(evId);
+  else if (act === 'delete-event') deleteEventItem(evId, evName);
+});
 
 async function loadSaEvents() {
   if (!vimsToken()) { location.href = '/auth/super-admin/login'; return; }
@@ -987,7 +1037,7 @@ function openAddOrgModal() {
     <div class="field"><label>Organisation *</label><input id="no-org" class="input" placeholder="e.g. SummitCraft India"/></div>
     <div class="field"><label>Email *</label><input id="no-email" type="email" class="input" placeholder="organiser@company.com"/></div>
     <div class="field"><label>Mobile</label><input id="no-mob" class="input" placeholder="+919876543210"/></div>
-    <div class="field"><label>Initial Password (min 8 chars) *</label><input id="no-pass" type="password" class="input" placeholder="Organiser@2026"/></div>
+    <div class="field"><label>Initial Password (min 8 chars) *</label><input id="no-pass" type="password" class="input" placeholder="Minimum 8 characters"/></div>
     <button type="button" class="btn btn-gold" onclick="submitCreateOrg()">Create Organiser Account →</button>
   `);
 }
@@ -1011,12 +1061,12 @@ async function submitCreateOrg() {
 function openEditOrgModal(id) {
   const o = __orgs.find(x => x.id === id);
   if (!o) return;
-  openOrgModal('Edit Organiser · ' + o.name, `
+  openOrgModal('Edit Organiser · ' + (o.name || ''), `
     <div class="field"><label>Full Name</label><input id="eo-name" class="input" value="${vimsEsc(o.name)}"/></div>
     <div class="field"><label>Organisation</label><input id="eo-org" class="input" value="${vimsEsc(o.organisation)}"/></div>
     <div class="field"><label>Email</label><input id="eo-email" type="email" class="input" value="${vimsEsc(o.email)}"/></div>
     <div class="field"><label>Mobile</label><input id="eo-mob" class="input" value="${vimsEsc(o.mobile || '')}"/></div>
-    <button type="button" class="btn btn-teal" onclick="submitEditOrg('${vimsEsc(o.id)}')">Save Organiser Details</button>
+    <button type="button" class="btn btn-teal" data-org-action="submit-edit-org" data-org-id="${vimsEsc(o.id)}">Save Organiser Details</button>
   `);
 }
 
@@ -1028,7 +1078,7 @@ async function submitEditOrg(id) {
     mobile: document.getElementById('eo-mob').value.trim(),
   };
   try {
-    await vimsApi('/admin/organisers/' + id, { method: 'PATCH', body: JSON.stringify(payload) });
+    await vimsApi('/admin/organisers/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(payload) });
     closeOrgModal();
     vimsToast('Organiser updated!');
     loadAllOrgData();
@@ -1037,7 +1087,7 @@ async function submitEditOrg(id) {
 
 async function toggleOrg(id, status) {
   try {
-    await vimsApi('/admin/organisers/' + id + '/status', { method: 'PATCH', body: JSON.stringify({ status }) });
+    await vimsApi('/admin/organisers/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: JSON.stringify({ status }) });
     vimsToast('Organiser status updated to ' + status);
     loadAllOrgData();
   } catch (e) { vimsToast(e.message); }
@@ -1046,7 +1096,7 @@ async function toggleOrg(id, status) {
 async function deleteOrg(id, name) {
   if (!confirm(`Permanently delete organiser "${name}"? (Active events must be archived first.)`)) return;
   try {
-    await vimsApi('/admin/organisers/' + id + '?confirm=true', { method: 'DELETE', body: JSON.stringify({ confirm: true, reason: 'Removed by Super Admin' }) });
+    await vimsApi('/admin/organisers/' + encodeURIComponent(id) + '?confirm=true', { method: 'DELETE', body: JSON.stringify({ confirm: true, reason: 'Removed by Super Admin' }) });
     vimsToast('Organiser deleted.');
     loadAllOrgData();
   } catch (e) { vimsToast(e.message); }
@@ -1058,7 +1108,7 @@ async function setUserStatus(id, status) {
     reason = prompt(`Reason to mark user ${status}:`, 'Policy enforcement') || '';
   }
   try {
-    await vimsApi('/admin/users/' + id + '/status', { method: 'PATCH', body: JSON.stringify({ status, reason }) });
+    await vimsApi('/admin/users/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: JSON.stringify({ status, reason }) });
     vimsToast('User updated to ' + status);
     loadAllOrgData();
   } catch (e) { vimsToast(e.message); }
@@ -1067,7 +1117,7 @@ async function setUserStatus(id, status) {
 function openEditAttModal(id) {
   const a = __atts.find(x => x.id === id);
   if (!a) return;
-  openOrgModal('Edit Attendee · ' + a.fullName, `
+  openOrgModal('Edit Attendee · ' + (a.fullName || ''), `
     <div class="grid-2">
       <div class="field"><label>First Name</label><input id="ea-fn" class="input" value="${vimsEsc(a.firstName)}"/></div>
       <div class="field"><label>Last Name</label><input id="ea-ln" class="input" value="${vimsEsc(a.lastName)}"/></div>
@@ -1089,7 +1139,7 @@ function openEditAttModal(id) {
         ${['ATTENDEE','SPEAKER','VIP','SPONSOR','EXHIBITOR'].map(r => `<option value="${r}" ${a.role===r?'selected':''}>${r}</option>`).join('')}
       </select>
     </div>
-    <button type="button" class="btn btn-teal" onclick="submitEditAtt('${vimsEsc(a.id)}')">Save Attendee</button>
+    <button type="button" class="btn btn-teal" data-org-action="submit-edit-att" data-att-id="${vimsEsc(a.id)}">Save Attendee</button>
   `);
 }
 
@@ -1106,7 +1156,7 @@ async function submitEditAtt(id) {
     role: document.getElementById('ea-role').value,
   };
   try {
-    await vimsApi('/admin/attendees/' + id, { method: 'PATCH', body: JSON.stringify(payload) });
+    await vimsApi('/admin/attendees/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(payload) });
     closeOrgModal();
     vimsToast('Attendee updated!');
     loadAttendeesForFilter();
@@ -1116,7 +1166,7 @@ async function submitEditAtt(id) {
 async function deleteAttGlobal(id) {
   if (!confirm('Delete this attendee permanently?')) return;
   try {
-    await vimsApi('/admin/attendees/' + id, { method: 'DELETE' });
+    await vimsApi('/admin/attendees/' + encodeURIComponent(id), { method: 'DELETE' });
     vimsToast('Attendee deleted.');
     loadAttendeesForFilter();
   } catch (e) { vimsToast(e.message); }
@@ -1134,12 +1184,12 @@ function renderOrgTab() {
         <td><b>${vimsEsc(o.name)}</b></td>
         <td>${vimsEsc(o.organisation)}</td>
         <td><div>${vimsEsc(o.email)}</div><div class="muted">${vimsEsc(o.mobile || '')}</div></td>
-        <td><b>${o.eventCount || 0}</b></td>
-        <td><span class="pill ${o.status==='ACTIVE'?'pill-live':'pill-red'}">${o.status}</span></td>
+        <td><b>${Number(o.eventCount || 0)}</b></td>
+        <td><span class="pill ${o.status==='ACTIVE'?'pill-live':'pill-red'}">${vimsEsc(o.status)}</span></td>
         <td><div class="row" style="flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="openEditOrgModal('${vimsEsc(o.id)}')">Edit</button>
-          <button class="btn ${o.status==='ACTIVE'?'btn-danger':'btn-teal'} btn-sm" onclick="toggleOrg('${vimsEsc(o.id)}','${o.status==='ACTIVE'?'SUSPENDED':'ACTIVE'}')">${o.status==='ACTIVE'?'Suspend':'Activate'}</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteOrg('${vimsEsc(o.id)}','${vimsEsc(o.name)}')">Delete</button>
+          <button type="button" class="btn btn-outline btn-sm" data-org-action="edit-org" data-org-id="${vimsEsc(o.id)}">Edit</button>
+          <button type="button" class="btn ${o.status==='ACTIVE'?'btn-danger':'btn-teal'} btn-sm" data-org-action="toggle-org" data-org-id="${vimsEsc(o.id)}" data-next-status="${o.status==='ACTIVE'?'SUSPENDED':'ACTIVE'}">${o.status==='ACTIVE'?'Suspend':'Activate'}</button>
+          <button type="button" class="btn btn-danger btn-sm" data-org-action="delete-org" data-org-id="${vimsEsc(o.id)}" data-org-name="${vimsEsc(o.name)}">Delete</button>
         </div></td>
       </tr>`).join('')}</tbody>
     </table></div>` + (!list.length ? '<p class="muted">No organisers found.</p>' : '');
@@ -1155,14 +1205,14 @@ function renderOrgTab() {
         const roles = [c.admin?'ADMIN':null, c.organiser?'ORGANISER':null, c.attendee?'ATTENDEE':null].filter(Boolean).join(', ');
         return `<tr>
           <td><b>${vimsEsc(u.fullName)}</b><div class="muted">${vimsEsc(u.email)}</div></td>
-          <td><span class="pill pill-gold">${roles || 'USER'}</span></td>
-          <td class="muted">${u.eventsOwned || 0} owned · ${u.eventsAttended || 0} attended</td>
-          <td><span class="pill ${u.status==='ACTIVE'?'pill-live':u.status==='SUSPENDED'?'pill-warn':'pill-red'}">${u.status}</span></td>
+          <td><span class="pill pill-gold">${vimsEsc(roles || 'USER')}</span></td>
+          <td class="muted">${Number(u.eventsOwned || 0)} owned · ${Number(u.eventsAttended || 0)} attended</td>
+          <td><span class="pill ${u.status==='ACTIVE'?'pill-live':u.status==='SUSPENDED'?'pill-warn':'pill-red'}">${vimsEsc(u.status)}</span></td>
           <td><div class="row" style="flex-wrap:wrap;">
             ${u.status !== 'ACTIVE'
-              ? `<button class="btn btn-teal btn-sm" onclick="setUserStatus('${vimsEsc(u.id)}','ACTIVE')">Unblock</button>`
-              : `<button class="btn btn-outline btn-sm" onclick="setUserStatus('${vimsEsc(u.id)}','SUSPENDED')">Suspend</button>
-                 <button class="btn btn-danger btn-sm" onclick="setUserStatus('${vimsEsc(u.id)}','BLOCKED')">Block</button>`}
+              ? `<button type="button" class="btn btn-teal btn-sm" data-org-action="set-user-status" data-user-id="${vimsEsc(u.id)}" data-next-status="ACTIVE">Unblock</button>`
+              : `<button type="button" class="btn btn-outline btn-sm" data-org-action="set-user-status" data-user-id="${vimsEsc(u.id)}" data-next-status="SUSPENDED">Suspend</button>
+                 <button type="button" class="btn btn-danger btn-sm" data-org-action="set-user-status" data-user-id="${vimsEsc(u.id)}" data-next-status="BLOCKED">Block</button>`}
           </div></td>
         </tr>`;
       }).join('')}</tbody>
@@ -1174,7 +1224,7 @@ function renderOrgTab() {
   const selEv = document.getElementById('att-event-filter').value;
   const list = __atts.filter(a => !q || [a.fullName, a.email, a.company, a.city, a.eventName].some(v => String(v || '').toLowerCase().includes(q)));
   const evExportBtn = selEv
-    ? `<button class="btn btn-gold btn-sm" onclick="vimsDownloadFile('/admin/export/event/${vimsEsc(selEv)}','vims-event-report.xlsx')">Export Selected Event (Organiser + Attendees .xlsx)</button>`
+    ? `<button type="button" class="btn btn-gold btn-sm" data-org-action="export-event" data-event-id="${vimsEsc(selEv)}">Export Selected Event (Organiser + Attendees .xlsx)</button>`
     : '';
   box.innerHTML = `${evExportBtn ? `<div class="row" style="margin-bottom:8px;">${evExportBtn}</div>` : ''}
     <div class="table-wrap"><table class="admin-table">
@@ -1183,14 +1233,29 @@ function renderOrgTab() {
         <td><b>${vimsEsc(a.fullName)}</b><div class="muted">${vimsEsc(a.email)} · ${vimsEsc(a.phone || '')}</div></td>
         <td>${vimsEsc(a.designation)} @ <b>${vimsEsc(a.company)}</b><div class="muted">${vimsEsc(a.industry)} · ${vimsEsc(a.city)}</div></td>
         <td>${vimsEsc(a.eventName)}</td>
-        <td><span class="pill ${a.isPaused?'pill-warn':'pill-live'}">${a.role}</span></td>
+        <td><span class="pill ${a.isPaused?'pill-warn':'pill-live'}">${vimsEsc(a.role)}</span></td>
         <td><div class="row">
-          <button class="btn btn-outline btn-sm" onclick="openEditAttModal('${vimsEsc(a.id)}')">Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteAttGlobal('${vimsEsc(a.id)}')">Delete</button>
+          <button type="button" class="btn btn-outline btn-sm" data-org-action="edit-att" data-att-id="${vimsEsc(a.id)}">Edit</button>
+          <button type="button" class="btn btn-danger btn-sm" data-org-action="delete-att" data-att-id="${vimsEsc(a.id)}">Delete</button>
         </div></td>
       </tr>`).join('')}</tbody>
     </table></div>` + (!list.length ? '<p class="muted">No attendees found.</p>' : '');
 }
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-org-action]');
+  if (!btn) return;
+  const act = btn.dataset.orgAction;
+  if (act === 'submit-edit-org') submitEditOrg(btn.dataset.orgId || '');
+  else if (act === 'edit-org') openEditOrgModal(btn.dataset.orgId || '');
+  else if (act === 'toggle-org') toggleOrg(btn.dataset.orgId || '', btn.dataset.nextStatus || '');
+  else if (act === 'delete-org') deleteOrg(btn.dataset.orgId || '', btn.dataset.orgName || '');
+  else if (act === 'set-user-status') setUserStatus(btn.dataset.userId || '', btn.dataset.nextStatus || '');
+  else if (act === 'export-event') vimsDownloadFile('/admin/export/event/' + encodeURIComponent(btn.dataset.eventId || ''), 'vims-event-report.xlsx');
+  else if (act === 'edit-att') openEditAttModal(btn.dataset.attId || '');
+  else if (act === 'submit-edit-att') submitEditAtt(btn.dataset.attId || '');
+  else if (act === 'delete-att') deleteAttGlobal(btn.dataset.attId || '');
+});
 
 async function loadAttendeesForFilter() {
   const evId = document.getElementById('att-event-filter').value;
@@ -1219,7 +1284,7 @@ async function loadAllOrgData() {
     document.getElementById('otab-atts').textContent = `Attendees Directory (${__atts.length})`;
 
     const ef = document.getElementById('att-event-filter');
-    ef.innerHTML = '<option value="">All Events</option>' + __orgEvs.map(e => `<option value="${vimsEsc(e.id)}">${vimsEsc(e.name)} (${e.attendeeCount})</option>`).join('');
+    ef.innerHTML = '<option value="">All Events</option>' + __orgEvs.map(e => `<option value="${vimsEsc(e.id)}">${vimsEsc(e.name)} (${Number(e.attendeeCount || 0)})</option>`).join('');
 
     renderOrgTab();
   } catch (e) { vimsToast(e.message); }
@@ -1269,7 +1334,7 @@ function setGovTab(t) {
 async function resolveTicket(id, status) {
   const note = prompt('Optional admin response note:', 'Reviewed and resolved by Super Admin') || '';
   try {
-    await vimsApi('/admin/support-tickets/' + id, { method: 'PATCH', body: JSON.stringify({ status, adminNote: note }) });
+    await vimsApi('/admin/support-tickets/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, adminNote: note }) });
     vimsToast('Ticket updated to ' + status);
     loadGov();
   } catch (e) { vimsToast(e.message); }
@@ -1277,7 +1342,7 @@ async function resolveTicket(id, status) {
 
 async function handleDeletion(id, action) {
   try {
-    await vimsApi('/admin/deletion-requests/' + id + '/' + action, { method: 'PATCH' });
+    await vimsApi('/admin/deletion-requests/' + encodeURIComponent(id) + '/' + encodeURIComponent(action), { method: 'PATCH' });
     vimsToast('Deletion request ' + action + 'd!');
     loadGov();
   } catch (e) { vimsToast(e.message); }
@@ -1327,7 +1392,7 @@ function renderGovTab() {
         <td><span class="pill pill-gold">${vimsEsc(a.actorRole || 'SYSTEM')}</span></td>
         <td>${vimsEsc(a.entityType)}</td>
         <td class="muted">${vimsEsc(a.entityId || '—')}</td>
-        <td class="muted">${String(a.createdAt || '').slice(0, 19).replace('T', ' ')}</td>
+        <td class="muted">${vimsEsc(String(a.createdAt || '').slice(0, 19).replace('T', ' '))}</td>
       </tr>`).join('')}</tbody>
     </table></div>` + (!__audits.length ? '<p class="muted">No audit logs yet.</p>' : '');
     return;
@@ -1337,13 +1402,13 @@ function renderGovTab() {
     box.innerHTML = __tickets.length ? __tickets.map(t => `
       <div class="list-row" style="flex-wrap:wrap;">
         <div style="flex:1;min-width:220px;">
-          <div class="row"><span class="pill ${t.status==='RESOLVED'||t.status==='CLOSED'?'pill-live':'pill-warn'}">${t.status}</span><b>${vimsEsc(t.subject)}</b></div>
+          <div class="row"><span class="pill ${t.status==='RESOLVED'||t.status==='CLOSED'?'pill-live':'pill-warn'}">${vimsEsc(t.status)}</span><b>${vimsEsc(t.subject)}</b></div>
           <div class="muted">${vimsEsc(t.organiser && t.organiser.organisation)} · Priority: ${vimsEsc(t.priority)}</div>
           <div class="muted" style="margin-top:3px;">${vimsEsc(t.description)}</div>
         </div>
         <div class="row">
-          <button class="btn btn-outline btn-sm" onclick="resolveTicket('${vimsEsc(t.id)}','IN_PROGRESS')">In Progress</button>
-          <button class="btn btn-teal btn-sm" onclick="resolveTicket('${vimsEsc(t.id)}','RESOLVED')">Resolve</button>
+          <button type="button" class="btn btn-outline btn-sm" data-gov-action="resolve-ticket" data-ticket-id="${vimsEsc(t.id)}" data-ticket-status="IN_PROGRESS">In Progress</button>
+          <button type="button" class="btn btn-teal btn-sm" data-gov-action="resolve-ticket" data-ticket-id="${vimsEsc(t.id)}" data-ticket-status="RESOLVED">Resolve</button>
         </div>
       </div>
     `).join('') : '<p class="muted">No support tickets filed.</p>';
@@ -1354,12 +1419,12 @@ function renderGovTab() {
     box.innerHTML = __deletions.length ? __deletions.map(d => `
       <div class="list-row" style="flex-wrap:wrap;">
         <div style="flex:1;min-width:220px;">
-          <b>${vimsEsc(d.requesterEmail)}</b> <span class="pill pill-red">${d.status}</span>
+          <b>${vimsEsc(d.requesterEmail)}</b> <span class="pill pill-red">${vimsEsc(d.status)}</span>
           <div class="muted">${vimsEsc(d.reason || 'DPDP erasure request')}</div>
         </div>
         <div class="row">
-          <button class="btn btn-teal btn-sm" onclick="handleDeletion('${vimsEsc(d.id)}','approve')">Approve Erasure</button>
-          <button class="btn btn-danger btn-sm" onclick="handleDeletion('${vimsEsc(d.id)}','reject')">Reject</button>
+          <button type="button" class="btn btn-teal btn-sm" data-gov-action="handle-deletion" data-del-id="${vimsEsc(d.id)}" data-del-action="approve">Approve Erasure</button>
+          <button type="button" class="btn btn-danger btn-sm" data-gov-action="handle-deletion" data-del-id="${vimsEsc(d.id)}" data-del-action="reject">Reject</button>
         </div>
       </div>
     `).join('') : '<p class="muted">No pending DPDP data deletion requests.</p>';
@@ -1373,27 +1438,37 @@ function renderGovTab() {
         <h3>Platform Settings</h3>
         <div class="field"><label>Platform Name</label><input id="st-name" class="input" value="${vimsEsc(s.platformName || 'VConnect')}"/></div>
         <div class="field"><label>Support Email</label><input id="st-email" class="input" value="${vimsEsc(s.supportEmail || 'admin@vims.events')}"/></div>
-        <div class="field"><label>Data Retention (Months)</label><input id="st-ret" type="number" class="input" value="${s.retentionMonths || 12}"/></div>
+        <div class="field"><label>Data Retention (Months)</label><input id="st-ret" type="number" class="input" value="${Number(s.retentionMonths || 12)}"/></div>
         <label class="settings-row"><span>Allow Organiser Self-Signup</span><input id="st-signup" type="checkbox" ${s.allowOrganiserSelfSignup?'checked':''}/></label>
         <label class="settings-row"><span>Card-to-Card QR Sharing</span><input id="st-c2c" type="checkbox" ${s.cardToCardQrEnabled?'checked':''}/></label>
         <label class="settings-row"><span>Cross-Event Networking</span><input id="st-cross" type="checkbox" ${s.crossEventNetworkingEnabled?'checked':''}/></label>
         <label class="settings-row"><span>Multi-Language Mode</span><input id="st-lang" type="checkbox" ${s.multiLanguageEnabled?'checked':''}/></label>
-        <button type="button" class="btn btn-gold" onclick="savePlatformSettings()">Save Platform Settings</button>
+        <button type="button" class="btn btn-gold" data-gov-action="save-settings">Save Platform Settings</button>
       </div>
       <div class="stack">
-        <h3>Admin Accounts (${__admins.length})</h3>
-        ${__admins.map(ad => `<div class="list-row"><div><b>${vimsEsc(ad.fullName)}</b><div class="muted">${vimsEsc(ad.email)} · ${vimsEsc(ad.adminLoginId || '')}</div></div><span class="pill ${ad.status==='ACTIVE'?'pill-live':'pill-red'}">${ad.status}</span></div>`).join('')}
+        <h3>Admin Accounts (${Number(__admins.length)})</h3>
+        ${__admins.map(ad => `<div class="list-row"><div><b>${vimsEsc(ad.fullName)}</b><div class="muted">${vimsEsc(ad.email)} · ${vimsEsc(ad.adminLoginId || '')}</div></div><span class="pill ${ad.status==='ACTIVE'?'pill-live':'pill-red'}">${vimsEsc(ad.status)}</span></div>`).join('')}
         <div class="card stack" style="padding:12px;">
           <b style="font-size:13px;">+ Add Super Admin Account</b>
           <input id="ca-name" class="input" placeholder="Full Name"/>
           <input id="ca-email" class="input" placeholder="Admin Email"/>
           <input id="ca-pass" type="password" class="input" placeholder="Password (min 8 chars)"/>
-          <button type="button" class="btn btn-teal btn-sm" onclick="createSubAdmin()">Create Admin</button>
+          <button type="button" class="btn btn-teal btn-sm" data-gov-action="create-sub-admin">Create Admin</button>
         </div>
       </div>
     </div>
   `;
 }
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-gov-action]');
+  if (!btn) return;
+  const act = btn.dataset.govAction;
+  if (act === 'resolve-ticket') resolveTicket(btn.dataset.ticketId || '', btn.dataset.ticketStatus || '');
+  else if (act === 'handle-deletion') handleDeletion(btn.dataset.delId || '', btn.dataset.delAction || '');
+  else if (act === 'save-settings') savePlatformSettings();
+  else if (act === 'create-sub-admin') createSubAdmin();
+});
 
 async function loadGov() {
   if (!vimsToken()) { location.href = '/auth/super-admin/login'; return; }

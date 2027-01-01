@@ -6,6 +6,7 @@ import '../../../data/services/vims_api_service.dart';
 import '../../core/vims_event_charts.dart';
 import '../../core/vims_flash_cards.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_theme.dart';
 
 class AttendeeHomeView extends StatefulWidget {
@@ -378,7 +379,7 @@ class _AttendeeHomeViewState extends State<AttendeeHomeView> {
   @override
   Widget build(BuildContext context) {
     if (widget.loading && widget.profile == null) {
-      return const Center(child: CircularProgressIndicator(color: VimsColors.gold));
+      return const VimsDashboardSkeleton();
     }
     final pct = widget.profile?.completenessPercent ?? 85;
     final totalConns = widget.history?.totalConnections ?? 0;

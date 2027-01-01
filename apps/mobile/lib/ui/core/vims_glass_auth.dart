@@ -118,7 +118,12 @@ class VimsGlassAuthShell extends StatelessWidget {
               ),
             ),
           ),
-          child,
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: child,
+            ),
+          ),
         ],
       ),
     );

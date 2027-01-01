@@ -1650,6 +1650,111 @@ pub async fn ensure_login_activity_table(db: &sqlx::PgPool) -> Result<(), sqlx::
     Ok(())
 }
 
+/// Securely bootstrap or rotate the Super Admin account from VPS/GitHub Secret env vars
+/// (`SUPER_ADMIN_EMAIL` & `SUPER_ADMIN_PASSWORD`). Never logs passwords.
+pub async fn sync_super_admin_from_env(
+    db: &sqlx::PgPool,
+    email: &str,
+    plain_password: &str,
+) -> Result<(), sqlx::Error> {
+    let norm_email = email.trim().to_lowercase();
+    if norm_email.is_empty() || !norm_email.contains('@') || plain_password.len() < 8 {
+        return Ok(());
+    }
+
+    let pwd = plain_password.to_string();
+    let pw_hash = match tokio::task::spawn_blocking(move || bcrypt::hash(&pwd, 12)).await {
+        Ok(Ok(h)) => h,
+        _ => return Ok(()),
+    };
+
+    let mut tx = db.begin().await?;
+
+    let existing_user_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
+    )
+    .bind(&norm_email)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let user_id = if let Some(uid) = existing_user_id {
+        sqlx::query(
+            r#"UPDATE users
+               SET password_hash = $1,
+                   status = 'ACTIVE'::"AccountStatus",
+                   email_verified_at = COALESCE(email_verified_at, NOW()),
+                   can_attend = true,
+                   can_organise = true,
+                   is_admin = true,
+                   default_portal = 'ADMIN'::"DefaultPortal",
+                   updated_at = NOW()
+               WHERE id = $2"#,
+        )
+        .bind(&pw_hash)
+        .bind(&uid)
+        .execute(&mut *tx)
+        .await?;
+        uid
+    } else {
+        let uid = generate_id("usr_");
+        sqlx::query(
+            r#"INSERT INTO users
+                (id, full_name, email, password_hash, status, email_verified_at,
+                 can_attend, can_organise, is_admin, default_portal, created_at, updated_at)
+               VALUES ($1, 'VIMS Super Admin', $2, $3, 'ACTIVE'::"AccountStatus", NOW(),
+                       true, true, true, 'ADMIN'::"DefaultPortal", NOW(), NOW())"#,
+        )
+        .bind(&uid)
+        .bind(&norm_email)
+        .bind(&pw_hash)
+        .execute(&mut *tx)
+        .await?;
+        uid
+    };
+
+    let existing_sa_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM super_admins WHERE LOWER(email) = LOWER($1) LIMIT 1",
+    )
+    .bind(&norm_email)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let sa_id = if let Some(sid) = existing_sa_id {
+        sqlx::query(
+            "UPDATE super_admins SET user_id = $1, password_hash = $2, updated_at = NOW() WHERE id = $3",
+        )
+        .bind(&user_id)
+        .bind(&pw_hash)
+        .bind(&sid)
+        .execute(&mut *tx)
+        .await?;
+        sid
+    } else {
+        let sid = generate_id("adm_");
+        sqlx::query(
+            r#"INSERT INTO super_admins (id, user_id, email, password_hash, name, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, 'VIMS Super Admin', NOW(), NOW())"#,
+        )
+        .bind(&sid)
+        .bind(&user_id)
+        .bind(&norm_email)
+        .bind(&pw_hash)
+        .execute(&mut *tx)
+        .await?;
+        sid
+    };
+
+    sqlx::query("UPDATE users SET super_admin_id = $1, updated_at = NOW() WHERE id = $2")
+        .bind(&sa_id)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    tracing::info!(email = %norm_email, "Synced Super Admin account from environment secret");
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn record_login_activity(
     state: &AppState,
@@ -1841,6 +1946,15 @@ async fn switch_portal(
     auth: AuthUser,
     Json(req): Json<SwitchPortalReq>,
 ) -> AppResult<Json<serde_json::Value>> {
+    // M-05: Strict per-authenticated-user rate limit (15 requests / 5 minutes).
+    // Keyed strictly on verified JWT identity (cannot be bypassed by client-supplied fields).
+    state.rate_limiter.check(
+        "switch_portal",
+        auth.effective_user_id(),
+        15,
+        std::time::Duration::from_secs(300),
+    )?;
+
     let target = req.portal.trim().to_lowercase();
     if target != "organiser" && target != "attendee" {
         return Err(AppError::BadRequest(

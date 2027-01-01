@@ -191,7 +191,10 @@ class VimsGlassCard extends StatelessWidget {
   }
 }
 
-/// Centered 430px iOS phone frame on desktop, full-bleed on mobile phones
+/// Responsive viewport canvas:
+/// - Mobile (<= 680px): full-bleed edge-to-edge mobile layout.
+/// - Tablet & Laptop (> 680px): fills the laptop/desktop screen cleanly (up to 1200px
+///   readable container on ultra-wide displays) instead of a narrow phone simulator box.
 class VimsPhoneCanvas extends StatelessWidget {
   final Widget child;
 
@@ -201,14 +204,16 @@ class VimsPhoneCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final isDesktop = screenWidth > 500;
+    final isUltraWide = screenWidth > 1240;
 
     return Container(
+      width: double.infinity,
+      height: double.infinity,
       decoration: BoxDecoration(
         color: isDark ? VimsColors.obsidian : VimsColors.cream,
         gradient: RadialGradient(
           center: const Alignment(-0.7, -0.85),
-          radius: 1.3,
+          radius: 1.35,
           colors: isDark
               ? [
                   VimsColors.royal.withValues(alpha: 0.22),
@@ -223,29 +228,21 @@ class VimsPhoneCanvas extends StatelessWidget {
       child: Center(
         child: Container(
           width: double.infinity,
-          constraints: const BoxConstraints(maxWidth: 460),
-          margin: isDesktop ? const EdgeInsets.symmetric(vertical: 14) : EdgeInsets.zero,
-          decoration: isDesktop
+          height: double.infinity,
+          constraints: isUltraWide
+              ? const BoxConstraints(maxWidth: 1200)
+              : const BoxConstraints(),
+          decoration: isUltraWide
               ? BoxDecoration(
-                  color: isDark ? VimsColors.obsidian : VimsColors.cream,
-                  borderRadius: BorderRadius.circular(34),
-                  border: Border.all(
-                    color: isDark
-                        ? VimsColors.gold.withValues(alpha: 0.26)
-                        : const Color(0xFFDFD7C4),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.65 : 0.24),
-                      blurRadius: 56,
-                      offset: const Offset(0, 20),
+                  border: Border.symmetric(
+                    vertical: BorderSide(
+                      color: isDark
+                          ? VimsColors.gold.withValues(alpha: 0.14)
+                          : VimsColors.sandBorder.withValues(alpha: 0.7),
                     ),
-                  ],
+                  ),
                 )
-              : BoxDecoration(
-                  color: isDark ? VimsColors.obsidian : VimsColors.cream,
-                ),
-          clipBehavior: isDesktop ? Clip.antiAlias : Clip.none,
+              : null,
           child: child,
         ),
       ),
@@ -422,4 +419,227 @@ class _VimsHaloArcPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Cute animated Moon & Sun pill toggle switch shared across all portals.
+class VimsThemeToggleButton extends StatelessWidget {
+  final bool isDark;
+  final ValueChanged<bool> onToggleDark;
+  final bool compact;
+
+  const VimsThemeToggleButton({
+    super.key,
+    required this.isDark,
+    required this.onToggleDark,
+    this.compact = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final trackW = compact ? 52.0 : 58.0;
+    final trackH = compact ? 28.0 : 32.0;
+    final knobSize = compact ? 22.0 : 25.0;
+    final iconSize = compact ? 13.5 : 15.5;
+
+    return Tooltip(
+      message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+      child: Semantics(
+        button: true,
+        toggled: isDark,
+        label: isDark ? 'Dark mode enabled. Switch to Light Mode' : 'Light mode enabled. Switch to Dark Mode',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onToggleDark(!isDark),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                width: trackW,
+                height: trackH,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: isDark
+                      ? const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF0A152B), Color(0xFF1B315A)],
+                        )
+                      : const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF7DD3FC), Color(0xFFFDE68A)],
+                        ),
+                  border: Border.all(
+                    color: isDark
+                        ? VimsColors.gold.withValues(alpha: 0.45)
+                        : const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                    width: 1.1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: isDark
+                          ? const Color(0xFF000000).withValues(alpha: 0.28)
+                          : const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Cute starry sky dots on the left when Dark mode is active
+                    Positioned(
+                      left: 5,
+                      top: 3,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: isDark ? 1.0 : 0.0,
+                        child: Container(
+                          width: 3.4,
+                          height: 3.4,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFFFDF2D0),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      top: 11,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: isDark ? 0.85 : 0.0,
+                        child: Container(
+                          width: 2.2,
+                          height: 2.2,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFFE5C787),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 6,
+                      bottom: 3,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: isDark ? 0.7 : 0.0,
+                        child: Container(
+                          width: 2.0,
+                          height: 2.0,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Cute soft morning cloud dots on the right when Light mode is active
+                    Positioned(
+                      right: 5,
+                      bottom: 4,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: isDark ? 0.0 : 0.92,
+                        child: Container(
+                          width: 11,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 8,
+                      bottom: 7,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: isDark ? 0.0 : 0.92,
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.92),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Sliding Moon / Sun knob
+                    AnimatedAlign(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutBack,
+                      alignment: isDark ? Alignment.centerRight : Alignment.centerLeft,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 260),
+                        width: knobSize,
+                        height: knobSize,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: isDark
+                              ? const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [Color(0xFFFFF8E1), Color(0xFFE9C985)],
+                                )
+                              : const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [Color(0xFFFDE047), Color(0xFFF59E0B)],
+                                ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: isDark
+                                  ? const Color(0xFFFDE68A).withValues(alpha: 0.45)
+                                  : const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                              blurRadius: 6,
+                              spreadRadius: 0.5,
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            transitionBuilder: (child, anim) => RotationTransition(
+                              turns: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
+                              child: ScaleTransition(scale: anim, child: child),
+                            ),
+                            child: isDark
+                                ? Transform.rotate(
+                                    key: const ValueKey('moon'),
+                                    angle: -0.35,
+                                    child: Icon(
+                                      Icons.nightlight_round,
+                                      size: iconSize,
+                                      color: const Color(0xFF0E1D3A),
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.wb_sunny_rounded,
+                                    key: const ValueKey('sun'),
+                                    size: iconSize,
+                                    color: Colors.white,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -6,12 +6,12 @@ import 'package:flutter/services.dart';
 
 const String _envApiBase = String.fromEnvironment(
   'VIMS_API_BASE',
-  defaultValue: 'http://127.0.0.1:3003/api/v1',
+  defaultValue: 'https://se.vimsenterprise.com/api/v1',
 );
 
 const String _envWebOrigin = String.fromEnvironment(
   'VIMS_WEB_ORIGIN',
-  defaultValue: 'http://127.0.0.1:3003',
+  defaultValue: 'https://se.vimsenterprise.com',
 );
 
 String detectDefaultApiBase() => _envApiBase;

@@ -4,61 +4,63 @@ services:
   api:
     image: vimsse-api:latest
     build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+      context: ./rust-vims
+      dockerfile: Dockerfile
     container_name: vimsse-api
     restart: unless-stopped
     ports:
-      - "127.0.0.1:4010:4000"
+      - "127.0.0.1:4010:3002"
     environment:
-      NODE_ENV: production
-      PORT: 4000
-      BACKEND_URL: https://api.se.vimsenterprise.com
+      APP_ENV: production
+      RUST_HOST: 0.0.0.0
+      RUST_PORT: 3002
+      FRONTEND_URL: https://se.vimsenterprise.com
+      ALLOWED_ORIGINS: https://se.vimsenterprise.com
       DATABASE_URL: ${DATABASE_URL}
-      DATABASE_URL_DIRECT: ${DATABASE_URL_DIRECT}
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      JWT_ACCESS_EXPIRY: 15m
-      JWT_REFRESH_EXPIRY: 7d
-      MAIL_SERVER: ${MAIL_SERVER}
-      MAIL_PORT: ${MAIL_PORT}
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
-      MAIL_USE_SSL: ${MAIL_USE_SSL}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MAIL_HOST: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-465}
+      MAIL_USER: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_USE_SSL: ${MAIL_USE_SSL:-true}
       EMAIL_FROM_ADDRESS: noreply@vimsenterprise.com
-      EMAIL_FROM_NAME: VIMS Events
-      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
-      R2_BUCKET_NAME: ${R2_BUCKET_NAME}
-      R2_PUBLIC_URL: ${R2_PUBLIC_URL}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
-      VAPID_SUBJECT: mailto:admin@vimsenterprise.com
-      CORS_ORIGIN: https://se.vimsenterprise.com
-      OCR_SERVICE_URL: http://ocr:8001
-      LOG_LEVEL: info
-    depends_on:
-      - ocr
-    volumes:
-      - vimsse_uploads:/app/apps/api/uploads
+      EMAIL_FROM_NAME: VConnect
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@vims.events}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
+      RUST_LOG: vims_api=info,tower_http=info
     networks:
       - vimsse_net
 
-  ocr:
-    image: vimsse-ocr:latest
+  web:
+    image: vimsse-web:latest
     build:
       context: .
-      dockerfile: services/ocr/Dockerfile
-    container_name: vimsse-ocr
+      dockerfile: apps/mobile/Dockerfile
+    container_name: vimsse-web
     restart: unless-stopped
-    expose:
-      - "8001"
+    ports:
+      - "127.0.0.1:3010:3003"
+    environment:
+      NODE_ENV: production
+      FLUTTER_PORT: 3003
+      VIMS_API_HOST: api
+      VIMS_API_PORT: 3002
+      ALLOWED_ORIGINS: https://se.vimsenterprise.com
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      ANDROID_APP_SHA256: ${ANDROID_APP_SHA256:-}
+      IOS_APP_ID: ${IOS_APP_ID:-}
+    depends_on:
+      - api
+    volumes:
+      - vimsse_push_data:/app/.push-data
     networks:
       - vimsse_net
 
 volumes:
-  vimsse_uploads:
+  vimsse_push_data:
 
 networks:
   vimsse_net:

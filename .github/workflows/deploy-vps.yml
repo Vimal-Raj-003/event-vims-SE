@@ -2,7 +2,7 @@ name: Deploy to VPS (se.vimsenterprise.com)
 
 on:
   push:
-    branches: [master]
+    branches: [vims_unified_web, master]
   workflow_dispatch:
 
 jobs:
@@ -20,18 +20,18 @@ jobs:
           DATABASE_URL_DIRECT=${{ secrets.DATABASE_URL_DIRECT }}
           JWT_SECRET=${{ secrets.JWT_SECRET }}
           JWT_REFRESH_SECRET=${{ secrets.JWT_REFRESH_SECRET }}
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
           MAIL_SERVER=${{ secrets.MAIL_SERVER }}
           MAIL_PORT=${{ secrets.MAIL_PORT }}
           MAIL_USERNAME=${{ secrets.MAIL_USERNAME }}
           MAIL_PASSWORD=${{ secrets.MAIL_PASSWORD }}
           MAIL_USE_SSL=${{ secrets.MAIL_USE_SSL }}
-          R2_ACCOUNT_ID=${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID=${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY=${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET_NAME=${{ secrets.R2_BUCKET_NAME }}
-          R2_PUBLIC_URL=${{ secrets.R2_PUBLIC_URL }}
+          SUPER_ADMIN_EMAIL=${{ secrets.SUPER_ADMIN_EMAIL }}
+          SUPER_ADMIN_PASSWORD=${{ secrets.SUPER_ADMIN_PASSWORD }}
           VAPID_PUBLIC_KEY=${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY=${{ secrets.VAPID_PRIVATE_KEY }}
+          ANDROID_APP_SHA256=${{ secrets.ANDROID_APP_SHA256 }}
+          IOS_APP_ID=${{ secrets.IOS_APP_ID }}
           EOF
           chmod 600 .env
 
@@ -41,56 +41,42 @@ jobs:
           SHA=$(git rev-parse --short HEAD)
           echo "sha=$SHA" >> $GITHUB_OUTPUT
 
-      - name: Build & restart containers
+      - name: Build & restart containers (API :4010 + Web :3010)
         run: |
           docker compose down --remove-orphans
           docker compose up -d --build
           docker compose ps
 
-      - name: Wait for API health
+      - name: Wait for Rust API health (127.0.0.1:4010)
         run: |
           for i in {1..30}; do
-            if curl -fs http://localhost:4010/api/v1/health > /dev/null; then
-              echo "API healthy after $((i*10)) seconds"
+            if curl -fs http://127.0.0.1:4010/api/v1/health > /dev/null; then
+              echo "Rust API healthy after $((i*5)) seconds"
               exit 0
             fi
-            sleep 10
+            sleep 5
           done
-          echo "API never became healthy"
+          echo "Rust API never became healthy"
           docker compose logs api --tail 100
           exit 1
 
-      - name: Run Prisma migrations (with baseline-adoption fallback)
+      - name: Verify Responsive Web App is responding (127.0.0.1:3010)
         run: |
-          set -e
-          set +e
-          docker compose exec -T api npx prisma migrate deploy 2>&1 | tee /tmp/migrate.log
-          STATUS=${PIPESTATUS[0]}
-          set -e
-          if [ "$STATUS" -ne 0 ]; then
-            if grep -qE "P3005|P3009" /tmp/migrate.log; then
-              BASELINE=$(docker compose exec -T api sh -c "ls prisma/migrations | grep _init | head -1" | tr -d '\r\n')
-              if [ -n "$BASELINE" ]; then
-                echo "Adopting baseline migration $BASELINE as already-applied..."
-                docker compose exec -T api npx prisma migrate resolve --applied "$BASELINE"
-                docker compose exec -T api npx prisma migrate deploy
-              else
-                echo "No _init baseline migration found to resolve — failing."
-                exit 1
-              fi
-            else
-              echo "Migration failed for an unrecognized reason. See /tmp/migrate.log"
-              exit 1
+          for i in {1..20}; do
+            if curl -fs http://127.0.0.1:3010/ > /dev/null; then
+              echo "Web App healthy on port 3010 after $((i*3)) seconds"
+              exit 0
             fi
-          fi
+            sleep 3
+          done
+          echo "Web App never became healthy on port 3010"
+          docker compose logs web --tail 100
+          exit 1
 
       - name: Tag images with commit SHA (for rollback)
         run: |
           docker tag vimsse-api:latest vimsse-api:${{ steps.tagimg.outputs.sha }} || true
           docker tag vimsse-web:latest vimsse-web:${{ steps.tagimg.outputs.sha }} || true
-
-      - name: Verify web is responding
-        run: curl -f http://localhost:3010/ -o /dev/null
 
       - name: Cleanup unused images (keep last 3 tagged)
         run: |
@@ -104,5 +90,6 @@ jobs:
       - name: Summary
         run: |
           echo "Deployment complete: ${{ steps.tagimg.outputs.sha }}"
-          echo "  -> https://se.vimsenterprise.com"
+          echo "  -> Website + App API: https://se.vimsenterprise.com"
+          echo "  -> Local Ports: Web 127.0.0.1:3010 | Rust API 127.0.0.1:4010"
           docker compose ps

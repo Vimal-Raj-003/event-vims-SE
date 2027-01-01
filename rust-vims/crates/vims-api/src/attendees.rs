@@ -330,6 +330,31 @@ async fn register_for_event(
     .execute(&state.db)
     .await;
 
+    // Issue a refreshed JWT carrying the newly created attendeeId + eventId so immediate
+    // post-registration profile updates, contact saves, and WebSocket joins have fresh claims.
+    let now = chrono::Utc::now();
+    let fresh_sub = if user.role.eq_ignore_ascii_case("attendee") {
+        att_id.clone()
+    } else {
+        user.sub.clone()
+    };
+    let fresh_claims = crate::auth::JwtClaims {
+        sub: fresh_sub,
+        email: user.email.clone(),
+        role: user.role.clone(),
+        user_id: linked_user_id.clone().or_else(|| user.user_id.clone()),
+        attendee_id: Some(att_id.clone()),
+        event_id: Some(event_id.clone()),
+        organiser_id: user.organiser_id.clone(),
+        is_super_admin: user.is_super_admin,
+        can_attend: true,
+        can_organise: user.can_organise,
+        is_admin: user.is_admin,
+        exp: (now + chrono::Duration::hours(24)).timestamp() as usize,
+        iat: now.timestamp() as usize,
+    };
+    let access_token = crate::auth::sign_claims(&state.config.jwt_secret, &fresh_claims)?;
+
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({
@@ -338,6 +363,7 @@ async fn register_for_event(
             "eventId": event_id,
             "slug": event_slug,
             "eventName": event_name,
+            "accessToken": access_token,
             "message": format!("Registered for {event_name}!"),
         })),
     ))
@@ -374,27 +400,66 @@ async fn generate_qr_svg(Query(q): Query<QrQuery>) -> impl IntoResponse {
     }
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GetMeQuery {
+    #[serde(default)]
+    event_id: Option<String>,
+}
+
 async fn get_me(
     State(state): State<AppState>,
     user: AuthUser,
+    Query(q): Query<GetMeQuery>,
 ) -> AppResult<Json<serde_json::Value>> {
     let lookup_id = user.attendee_id.as_deref().unwrap_or(&user.sub);
-    let row = sqlx::query(
-        "SELECT a.id, a.event_id, a.first_name, a.last_name, a.email, a.phone, a.designation,
-                a.company, a.industry, a.city, a.address, a.website_url, a.linkedin_url,
-                a.is_paused, a.profile_completed, a.profile_view_count, a.card_share_count, a.qr_scan_count,
-                e.name AS event_name, e.slug AS event_slug, e.venue AS event_venue, e.start_at, e.end_at
-         FROM attendees a
-         JOIN events e ON e.id = a.event_id
-         WHERE a.id = $1 OR a.user_id = $2 OR LOWER(a.email) = LOWER($3)
-         ORDER BY CASE WHEN a.id = $1 THEN 0 ELSE 1 END, a.last_active_at DESC
-         LIMIT 1",
-    )
-    .bind(lookup_id)
-    .bind(user.effective_user_id())
-    .bind(&user.email)
-    .fetch_optional(&state.db)
-    .await?;
+    let requested_ev = q
+        .event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let row = if let Some(target_ev) = requested_ev {
+        let verified_att_id =
+            crate::security::resolve_my_attendee_for_event(&state.db, &user, target_ev)
+                .await?
+                .ok_or_else(|| {
+                    AppError::Forbidden("You are not registered for this event.".into())
+                })?;
+        sqlx::query(
+            "SELECT a.id, a.event_id, a.first_name, a.last_name, a.email, a.phone, a.designation,
+                    a.company, a.industry, a.city, a.address, a.website_url, a.linkedin_url,
+                    a.is_paused, a.profile_completed, a.profile_view_count, a.card_share_count, a.qr_scan_count,
+                    e.name AS event_name, e.slug AS event_slug, e.venue AS event_venue, e.start_at, e.end_at
+             FROM attendees a
+             JOIN events e ON e.id = a.event_id
+             WHERE a.id = $1
+             LIMIT 1",
+        )
+        .bind(&verified_att_id)
+        .fetch_optional(&state.db)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT a.id, a.event_id, a.first_name, a.last_name, a.email, a.phone, a.designation,
+                    a.company, a.industry, a.city, a.address, a.website_url, a.linkedin_url,
+                    a.is_paused, a.profile_completed, a.profile_view_count, a.card_share_count, a.qr_scan_count,
+                    e.name AS event_name, e.slug AS event_slug, e.venue AS event_venue, e.start_at, e.end_at
+             FROM attendees a
+             JOIN events e ON e.id = a.event_id
+             WHERE a.id = $1
+                OR ($2 <> '' AND a.user_id = $2)
+                OR ($3 <> '' AND LOWER(a.email) = LOWER($3))
+             ORDER BY CASE WHEN a.id = $1 THEN 0 WHEN ($4 <> '' AND a.event_id = $4) THEN 1 ELSE 2 END, a.last_active_at DESC
+             LIMIT 1",
+        )
+        .bind(lookup_id)
+        .bind(user.user_id.as_deref().unwrap_or(""))
+        .bind(user.email.trim())
+        .bind(user.event_id.as_deref().unwrap_or(""))
+        .fetch_optional(&state.db)
+        .await?
+    };
 
     if let Some(row) = row {
         return Ok(Json(serde_json::json!({
@@ -468,6 +533,8 @@ async fn get_me(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateMeReq {
+    #[serde(default)]
+    event_id: Option<String>,
     first_name: Option<String>,
     last_name: Option<String>,
     phone: Option<String>,
@@ -490,59 +557,135 @@ async fn update_me(
     user: AuthUser,
     Json(req): Json<UpdateMeReq>,
 ) -> AppResult<Json<serde_json::Value>> {
+    // Resolve the target attendee record strictly via server-side ownership.
+    // Client-supplied attendeeId is never accepted; optional eventId is validated against membership.
     let lookup_id = user.attendee_id.as_deref().unwrap_or(&user.sub);
-    let updated = sqlx::query(
-        "UPDATE attendees SET
-            first_name = COALESCE($1, first_name),
-            last_name = COALESCE($2, last_name),
-            phone = COALESCE($3, phone),
-            company = COALESCE($4, company),
-            designation = COALESCE($5, designation),
-            industry = COALESCE($6, industry),
-            city = COALESCE($7, city),
-            address = COALESCE($8, address),
-            website_url = COALESCE($9, website_url),
-            linkedin_url = COALESCE($10, linkedin_url),
-            is_paused = COALESCE($11, is_paused),
-            profile_completed = true,
-            profile_completed_at = COALESCE(profile_completed_at, NOW()),
-            last_active_at = NOW()
-         WHERE id = $12",
-    )
-    .bind(&req.first_name)
-    .bind(&req.last_name)
-    .bind(&req.phone)
-    .bind(&req.company)
-    .bind(&req.designation)
-    .bind(&req.industry)
-    .bind(&req.city)
-    .bind(&req.address)
-    .bind(&req.website_url)
-    .bind(&req.linkedin_url)
-    .bind(req.is_paused)
-    .bind(lookup_id)
-    .execute(&state.db)
-    .await?;
+    let requested_ev = req
+        .event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    if updated.rows_affected() == 0 {
-        let new_name = match (&req.first_name, &req.last_name) {
-            (Some(f), Some(l)) => Some(format!("{f} {l}").trim().to_string()),
-            (Some(f), None) => Some(f.trim().to_string()),
-            _ => None,
-        };
-        let _ = sqlx::query(
-            "UPDATE users SET full_name = COALESCE($1, full_name), mobile = COALESCE($2, mobile), updated_at = NOW() WHERE id = $3 OR LOWER(email) = LOWER($4)",
+    let resolved_att: Option<(String, String)> = if let Some(target_ev) = requested_ev {
+        let verified_att_id =
+            crate::security::resolve_my_attendee_for_event(&state.db, &user, target_ev)
+                .await?
+                .ok_or_else(|| {
+                    AppError::Forbidden("You are not registered for this event.".into())
+                })?;
+        Some((verified_att_id, target_ev.to_string()))
+    } else {
+        sqlx::query(
+            "SELECT id, event_id FROM attendees
+             WHERE id = $1
+                OR ($2 <> '' AND user_id = $2)
+                OR ($3 <> '' AND LOWER(email) = LOWER($3))
+             ORDER BY CASE WHEN id = $1 THEN 0 WHEN ($4 <> '' AND event_id = $4) THEN 1 ELSE 2 END, last_active_at DESC
+             LIMIT 1",
         )
-        .bind(new_name)
+        .bind(lookup_id)
+        .bind(user.user_id.as_deref().unwrap_or(""))
+        .bind(user.email.trim())
+        .bind(user.event_id.as_deref().unwrap_or(""))
+        .fetch_optional(&state.db)
+        .await?
+        .map(|r| (r.get::<String, _>("id"), r.get::<String, _>("event_id")))
+    };
+
+    let has_business_fields = req.company.is_some()
+        || req.designation.is_some()
+        || req.industry.is_some()
+        || req.city.is_some()
+        || req.address.is_some()
+        || req.website_url.is_some()
+        || req.linkedin_url.is_some()
+        || req.is_paused.is_some();
+
+    let new_name = match (&req.first_name, &req.last_name) {
+        (Some(f), Some(l)) => Some(format!("{f} {l}").trim().to_string()),
+        (Some(f), None) => Some(f.trim().to_string()),
+        _ => None,
+    };
+
+    let (resolved_att_id, resolved_ev_id) = if let Some((att_id, ev_id)) = resolved_att {
+        let updated = sqlx::query(
+            "UPDATE attendees SET
+                first_name = COALESCE($1, first_name),
+                last_name = COALESCE($2, last_name),
+                phone = COALESCE($3, phone),
+                company = COALESCE($4, company),
+                designation = COALESCE($5, designation),
+                industry = COALESCE($6, industry),
+                city = COALESCE($7, city),
+                address = COALESCE($8, address),
+                website_url = COALESCE($9, website_url),
+                linkedin_url = COALESCE($10, linkedin_url),
+                is_paused = COALESCE($11, is_paused),
+                profile_completed = true,
+                profile_completed_at = COALESCE(profile_completed_at, NOW()),
+                last_active_at = NOW()
+             WHERE id = $12",
+        )
+        .bind(&req.first_name)
+        .bind(&req.last_name)
+        .bind(&req.phone)
+        .bind(&req.company)
+        .bind(&req.designation)
+        .bind(&req.industry)
+        .bind(&req.city)
+        .bind(&req.address)
+        .bind(&req.website_url)
+        .bind(&req.linkedin_url)
+        .bind(req.is_paused)
+        .bind(&att_id)
+        .execute(&state.db)
+        .await?;
+
+        if updated.rows_affected() == 0 {
+            return Err(AppError::NotFound(
+                "Attendee profile record could not be updated.".into(),
+            ));
+        }
+
+        if new_name.is_some() || req.phone.is_some() {
+            let _ = sqlx::query(
+                "UPDATE users SET full_name = COALESCE($1, full_name), mobile = COALESCE($2, mobile), updated_at = NOW()
+                 WHERE id = $3 OR ($4 <> '' AND LOWER(email) = LOWER($4))",
+            )
+            .bind(&new_name)
+            .bind(&req.phone)
+            .bind(user.effective_user_id())
+            .bind(user.email.trim())
+            .execute(&state.db)
+            .await;
+        }
+
+        (Some(att_id), Some(ev_id))
+    } else {
+        if has_business_fields {
+            return Err(AppError::BadRequest(
+                "Join an event first to save attendee business details.".into(),
+            ));
+        }
+        let user_updated = sqlx::query(
+            "UPDATE users SET full_name = COALESCE($1, full_name), mobile = COALESCE($2, mobile), updated_at = NOW()
+             WHERE id = $3 OR ($4 <> '' AND LOWER(email) = LOWER($4))",
+        )
+        .bind(&new_name)
         .bind(&req.phone)
         .bind(user.effective_user_id())
-        .bind(&user.email)
+        .bind(user.email.trim())
         .execute(&state.db)
-        .await;
-    }
+        .await?;
+
+        if user_updated.rows_affected() == 0 {
+            return Err(AppError::NotFound("Profile not found.".into()));
+        }
+        (None, None)
+    };
 
     let mut auto_connected = 0usize;
-    if let Some(ev_id) = user.event_id.as_deref() {
+    if let (Some(att_id), Some(ev_id)) = (resolved_att_id.as_deref(), resolved_ev_id.as_deref()) {
         let connect_all = req.connect_all.unwrap_or(false);
         let target_cat = req
             .connect_category
@@ -556,7 +699,7 @@ async fn update_me(
                     "SELECT id FROM attendees WHERE event_id = $1 AND id <> $2 LIMIT 50",
                 )
                 .bind(ev_id)
-                .bind(&user.sub)
+                .bind(att_id)
                 .fetch_all(&state.db)
                 .await
                 .unwrap_or_default()
@@ -569,7 +712,7 @@ async fn update_me(
                      LIMIT 50",
                 )
                 .bind(ev_id)
-                .bind(&user.sub)
+                .bind(att_id)
                 .bind(&pattern)
                 .fetch_all(&state.db)
                 .await
@@ -584,7 +727,7 @@ async fn update_me(
                 )
                 .bind(generate_id("cr_"))
                 .bind(ev_id)
-                .bind(&user.sub)
+                .bind(att_id)
                 .bind(&peer_id)
                 .execute(&state.db)
                 .await;
@@ -595,7 +738,12 @@ async fn update_me(
         }
     }
 
-    Ok(Json(serde_json::json!({ "updated": true, "autoConnected": auto_connected })))
+    Ok(Json(serde_json::json!({
+        "updated": true,
+        "attendeeId": resolved_att_id,
+        "eventId": resolved_ev_id,
+        "autoConnected": auto_connected
+    })))
 }
 
 async fn get_my_history(

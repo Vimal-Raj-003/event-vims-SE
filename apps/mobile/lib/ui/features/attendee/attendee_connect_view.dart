@@ -5,6 +5,7 @@ import '../../../data/services/vims_api_service.dart';
 import '../../core/vims_flash_cards.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
@@ -431,19 +432,36 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                   ),
                   const SizedBox(height: 14),
                   if (filteredEvents.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: Center(
-                        child: Text(
-                          _eventScope == 'past'
-                              ? 'No previous event communities yet. Events you attend will stay here forever!'
-                              : _eventScope == 'live'
-                                  ? 'No live event right now. Scan an event QR or discover upcoming events!'
-                                  : 'You have not joined any event community yet.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                        ),
-                      ),
+                    VimsEmptyStateCard(
+                      compact: true,
+                      icon: _eventScope == 'past'
+                          ? Icons.history_rounded
+                          : Icons.groups_rounded,
+                      accentColor: _eventScope == 'past' ? VimsColors.gold : VimsColors.tealLight,
+                      title: _eventScope == 'past'
+                          ? 'No previous event communities yet'
+                          : _eventScope == 'live'
+                              ? 'No live event right now'
+                              : 'No event communities yet',
+                      subtitle: _eventScope == 'past'
+                          ? 'Events you attend stay archived here so you can always reconnect.'
+                          : _eventScope == 'live'
+                              ? 'Browse upcoming events or scan an event QR at the venue to check in.'
+                              : 'Join your first event to unlock its member directory and live alerts.',
+                      actionLabel: _eventScope == 'past' ? 'View All Communities' : 'Discover Events',
+                      actionIcon: _eventScope == 'past'
+                          ? Icons.grid_view_rounded
+                          : Icons.explore_rounded,
+                      onAction: _eventScope == 'past'
+                          ? () => setState(() => _eventScope = 'all')
+                          : () {
+                              setState(() => _subTab = 1);
+                              if (_publicEvents.isEmpty && !_loadingDiscover) _loadPublicEvents();
+                            },
+                      secondaryLabel: widget.onGoScan != null && _eventScope != 'past'
+                          ? 'Scan Event QR'
+                          : null,
+                      onSecondary: widget.onGoScan,
                     )
                   else
                     ...filteredEvents.map((e) => _buildCommunityCard(e, isDark)),
@@ -566,22 +584,29 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
           ],
           const SizedBox(height: 14),
           if (_loadingDiscover && _publicEvents.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-            )
+            const VimsListSkeleton(count: 3, showAvatar: false, showTrailingPill: true)
           else if (_publicEvents.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 22),
-              child: Center(
-                child: Text(
-                  _discoverQuery.isNotEmpty
-                      ? 'No upcoming published events matched "$_discoverQuery".'
-                      : 'No upcoming published events available right now.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                ),
-              ),
+            VimsEmptyStateCard(
+              compact: true,
+              icon: _discoverQuery.isNotEmpty ? Icons.search_off_rounded : Icons.event_busy_rounded,
+              accentColor: VimsColors.gold,
+              title: _discoverQuery.isNotEmpty
+                  ? 'No events matched "$_discoverQuery"'
+                  : 'No upcoming events right now',
+              subtitle: _discoverQuery.isNotEmpty
+                  ? 'Try a different keyword or clear the search to see all published events.'
+                  : 'New published events will appear here automatically. Have an event QR? Scan it directly!',
+              actionLabel: _discoverQuery.isNotEmpty ? 'Clear Search' : 'Refresh Events',
+              actionIcon: Icons.refresh_rounded,
+              onAction: () {
+                if (_discoverQuery.isNotEmpty) {
+                  _discoverSearchCtrl.clear();
+                  setState(() => _discoverQuery = '');
+                }
+                _loadPublicEvents();
+              },
+              secondaryLabel: widget.onGoScan != null ? 'Scan Event QR' : null,
+              onSecondary: widget.onGoScan,
             )
           else
             ..._publicEvents.map(
@@ -1047,24 +1072,36 @@ class _AttendeeConnectViewState extends State<AttendeeConnectView> {
                 ],
                 const SizedBox(height: 14),
                 if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-                  )
+                  const VimsListSkeleton(count: 4, showAvatar: true, showTrailingPill: true)
                 else if (visibleMembers.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Center(
-                      child: Text(
-                        _memberFilter == 'discover'
-                            ? 'You have already connected with everyone in this event! Switch to "All" or "Connected" to view their profiles.'
-                            : _memberFilter == 'connected'
-                                ? 'No connected members in this event yet.'
-                                : 'No matching members in this community.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                      ),
-                    ),
+                  VimsEmptyStateCard(
+                    compact: true,
+                    icon: _memberFilter == 'discover'
+                        ? Icons.verified_rounded
+                        : Icons.people_outline_rounded,
+                    accentColor: _memberFilter == 'discover' ? VimsColors.emerald : VimsColors.gold,
+                    title: _memberFilter == 'discover'
+                        ? 'You connected with everyone here!'
+                        : _memberFilter == 'connected'
+                            ? 'No connected members yet'
+                            : 'No matching members found',
+                    subtitle: _memberFilter == 'discover'
+                        ? 'Switch to All or Connected to view profiles and start chatting.'
+                        : _memberFilter == 'connected'
+                            ? 'Tap "To Connect" to discover attendees in this event and send requests.'
+                            : 'Try clearing your search or industry filter to see all attendees.',
+                    actionLabel: _memberFilter == 'connected'
+                        ? 'Show People To Connect'
+                        : 'Show All Members',
+                    actionIcon: Icons.groups_rounded,
+                    onAction: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _memberFilter = _memberFilter == 'connected' ? 'discover' : 'all';
+                        _selectedIndustry = 'All';
+                      });
+                      _loadMembers(event.eventId);
+                    },
                   )
                 else
                   ...visibleMembers.map((m) => _buildMemberCard(m, isDark)),
@@ -1770,28 +1807,36 @@ class _PublicEventsBrowserPageState extends State<PublicEventsBrowserPage> {
                   ),
                   const SizedBox(height: 14),
                   if (_loading && _events.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 28),
-                      child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-                    )
+                    const VimsListSkeleton(count: 3, showAvatar: false, showTrailingPill: true)
                   else if (_error != null)
-                    Center(
-                      child: Column(
-                        children: [
-                          Text(_error!, style: const TextStyle(color: Color(0xFFF43F5E))),
-                          TextButton(onPressed: _load, child: const Text('Retry')),
-                        ],
-                      ),
+                    VimsEmptyStateCard(
+                      compact: true,
+                      icon: Icons.wifi_off_rounded,
+                      accentColor: const Color(0xFFF43F5E),
+                      title: 'Could not load events',
+                      subtitle: _error!,
+                      actionLabel: 'Retry',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: _load,
                     )
                   else if (_events.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 22),
-                      child: Center(
-                        child: Text(
-                          'No upcoming published events found.',
-                          style: TextStyle(color: VimsColors.mutedDark),
-                        ),
-                      ),
+                    VimsEmptyStateCard(
+                      compact: true,
+                      icon: Icons.event_available_rounded,
+                      accentColor: VimsColors.gold,
+                      title: 'No upcoming published events',
+                      subtitle: _query.isNotEmpty
+                          ? 'No events matched "$_query". Try clearing your search.'
+                          : 'Check back soon or ask your event organiser for their QR code.',
+                      actionLabel: _query.isNotEmpty ? 'Clear Search' : 'Refresh',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: () {
+                        if (_query.isNotEmpty) {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        }
+                        _load();
+                      },
                     )
                   else
                     ..._events.map(

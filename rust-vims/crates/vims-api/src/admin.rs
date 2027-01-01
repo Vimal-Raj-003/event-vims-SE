@@ -2933,12 +2933,12 @@ async fn export_events_xlsx(
         }
         for (i, rec) in records.iter().enumerate() {
             let r = (i + 1) as u32;
-            let _ = ws.write_string(r, 0, &rec.0);
-            let _ = ws.write_string(r, 1, &rec.1);
-            let _ = ws.write_string(r, 2, &rec.2);
-            let _ = ws.write_string(r, 3, &rec.3);
-            let _ = ws.write_string(r, 4, &rec.4);
-            let _ = ws.write_string(r, 5, &rec.5);
+            let _ = ws.write_string(r, 0, crate::security::sanitize_excel_cell(&rec.0).as_ref());
+            let _ = ws.write_string(r, 1, crate::security::sanitize_excel_cell(&rec.1).as_ref());
+            let _ = ws.write_string(r, 2, crate::security::sanitize_excel_cell(&rec.2).as_ref());
+            let _ = ws.write_string(r, 3, crate::security::sanitize_excel_cell(&rec.3).as_ref());
+            let _ = ws.write_string(r, 4, crate::security::sanitize_excel_cell(&rec.4).as_ref());
+            let _ = ws.write_string(r, 5, crate::security::sanitize_excel_cell(&rec.5).as_ref());
             let _ = ws.write_number(r, 6, rec.6 as f64);
         }
         wb.save_to_buffer().map_err(|e| e.to_string())
@@ -3031,15 +3031,15 @@ async fn export_attendees_xlsx(
         }
         for (i, rec) in records.iter().enumerate() {
             let r = (i + 1) as u32;
-            let _ = ws.write_string(r, 0, &rec.0);
-            let _ = ws.write_string(r, 1, &rec.1);
-            let _ = ws.write_string(r, 2, &rec.2);
-            let _ = ws.write_string(r, 3, &rec.3);
-            let _ = ws.write_string(r, 4, &rec.4);
-            let _ = ws.write_string(r, 5, &rec.5);
-            let _ = ws.write_string(r, 6, &rec.6);
-            let _ = ws.write_string(r, 7, &rec.7);
-            let _ = ws.write_string(r, 8, &rec.8);
+            let _ = ws.write_string(r, 0, crate::security::sanitize_excel_cell(&rec.0).as_ref());
+            let _ = ws.write_string(r, 1, crate::security::sanitize_excel_cell(&rec.1).as_ref());
+            let _ = ws.write_string(r, 2, crate::security::sanitize_excel_cell(&rec.2).as_ref());
+            let _ = ws.write_string(r, 3, crate::security::sanitize_excel_cell(&rec.3).as_ref());
+            let _ = ws.write_string(r, 4, crate::security::sanitize_excel_cell(&rec.4).as_ref());
+            let _ = ws.write_string(r, 5, crate::security::sanitize_excel_cell(&rec.5).as_ref());
+            let _ = ws.write_string(r, 6, crate::security::sanitize_excel_cell(&rec.6).as_ref());
+            let _ = ws.write_string(r, 7, crate::security::sanitize_excel_cell(&rec.7).as_ref());
+            let _ = ws.write_string(r, 8, crate::security::sanitize_excel_cell(&rec.8).as_ref());
         }
         wb.save_to_buffer().map_err(|e| e.to_string())
     })
@@ -3125,16 +3125,16 @@ async fn export_organisers_xlsx(
         }
         for (i, rec) in records.iter().enumerate() {
             let r = (i + 1) as u32;
-            let _ = ws.write_string(r, 0, &rec.0);
-            let _ = ws.write_string(r, 1, &rec.1);
-            let _ = ws.write_string(r, 2, &rec.2);
-            let _ = ws.write_string(r, 3, &rec.3);
-            let _ = ws.write_string(r, 4, &rec.4);
+            let _ = ws.write_string(r, 0, crate::security::sanitize_excel_cell(&rec.0).as_ref());
+            let _ = ws.write_string(r, 1, crate::security::sanitize_excel_cell(&rec.1).as_ref());
+            let _ = ws.write_string(r, 2, crate::security::sanitize_excel_cell(&rec.2).as_ref());
+            let _ = ws.write_string(r, 3, crate::security::sanitize_excel_cell(&rec.3).as_ref());
+            let _ = ws.write_string(r, 4, crate::security::sanitize_excel_cell(&rec.4).as_ref());
             let _ = ws.write_number(r, 5, rec.5 as f64);
             let _ = ws.write_number(r, 6, rec.6 as f64);
             let _ = ws.write_number(r, 7, rec.7 as f64);
             let _ = ws.write_number(r, 8, rec.8 as f64);
-            let _ = ws.write_string(r, 9, &rec.9);
+            let _ = ws.write_string(r, 9, crate::security::sanitize_excel_cell(&rec.9).as_ref());
         }
         wb.save_to_buffer().map_err(|e| e.to_string())
     })
@@ -3332,7 +3332,7 @@ async fn export_specific_event_xlsx(
         for (i, (k, v)) in summary_rows.iter().enumerate() {
             let r = (i + 1) as u32;
             let _ = ws1.write_string_with_format(r, 0, k, &key_fmt);
-            let _ = ws1.write_string(r, 1, v);
+            let _ = ws1.write_string(r, 1, crate::security::sanitize_excel_cell(v).as_ref());
         }
 
         // Sheet 2: Attendees
@@ -3358,7 +3358,7 @@ async fn export_specific_event_xlsx(
         for (i, row) in attendees_data.iter().enumerate() {
             let r = (i + 1) as u32;
             for (c, val) in row.iter().enumerate() {
-                let _ = ws2.write_string(r, c as u16, val);
+                let _ = ws2.write_string(r, c as u16, crate::security::sanitize_excel_cell(val).as_ref());
             }
         }
 
@@ -3380,7 +3380,7 @@ async fn export_specific_event_xlsx(
         for (i, row) in conns_data.iter().enumerate() {
             let r = (i + 1) as u32;
             for (c, val) in row.iter().enumerate() {
-                let _ = ws3.write_string(r, c as u16, val);
+                let _ = ws3.write_string(r, c as u16, crate::security::sanitize_excel_cell(val).as_ref());
             }
         }
 

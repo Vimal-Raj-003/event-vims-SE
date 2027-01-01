@@ -18,8 +18,9 @@ COPY --from=builder /app/target/release/vims-api /usr/local/bin/vims-api
 COPY migrations ./migrations
 
 USER vims
-ENV HOST=0.0.0.0
-ENV PORT=3002
+ENV APP_ENV=production
+ENV RUST_HOST=0.0.0.0
+ENV RUST_PORT=3002
 ENV RUST_LOG=vims_api=info,tower_http=info
 
 EXPOSE 3002

@@ -7,6 +7,7 @@ import '../../data/models/vims_models.dart';
 import '../../data/services/browser_helper.dart';
 import '../../data/services/vims_api_service.dart';
 import 'vims_popups.dart';
+import 'vims_skeletons.dart';
 import 'vims_sonner.dart';
 import 'vims_theme.dart';
 
@@ -231,7 +232,7 @@ class _VimsPrivateChatPageState extends State<VimsPrivateChatPage> {
         children: [
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: VimsColors.gold))
+                ? const VimsChatSkeleton()
                 : _msgs.isEmpty
                     ? Center(
                         child: Padding(
@@ -847,6 +848,7 @@ class VimsAccountPage extends StatelessWidget {
   final Color badgeColor;
   final String currentPortal; // attendee | organiser | super_admin
   final ValueChanged<String> onSelectPortal;
+  final ValueChanged<bool>? onToggleDark;
   final VoidCallback? onLogout;
 
   const VimsAccountPage({
@@ -858,12 +860,13 @@ class VimsAccountPage extends StatelessWidget {
     required this.badgeColor,
     required this.currentPortal,
     required this.onSelectPortal,
+    this.onToggleDark,
     this.onLogout,
   });
 
   String _initials(String s) {
     final parts = s.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
-    if (parts.isEmpty) return 'VE';
+    if (parts.isEmpty) return 'VC';
     return parts.map((e) => e[0]).take(2).join().toUpperCase();
   }
 
@@ -914,12 +917,57 @@ class VimsAccountPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
+          ],
+
+          if (onToggleDark != null) ...[
+            VimsGlassCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: (isDark ? VimsColors.gold : const Color(0xFFF59E0B)).withValues(alpha: 0.14),
+                    ),
+                    child: Icon(
+                      isDark ? Icons.nightlight_round : Icons.wb_sunny_rounded,
+                      color: isDark ? VimsColors.gold : const Color(0xFFF59E0B),
+                      size: 19,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Appearance',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          isDark ? 'Dark Mode' : 'Light Mode',
+                          style: const TextStyle(fontSize: 11.5, color: VimsColors.mutedDark),
+                        ),
+                      ],
+                    ),
+                  ),
+                  VimsThemeToggleButton(
+                    isDark: isDark,
+                    onToggleDark: onToggleDark!,
+                    compact: false,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
           ],
 
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 10),
-            child: Text('Switch VIMS Portal',
+            child: Text('Switch VConnect Portal',
                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
           ),
           _portalTile(
@@ -1567,29 +1615,28 @@ class _SavedContactsBookPageState extends State<SavedContactsBookPage> {
                   ],
                   const SizedBox(height: 14),
                   if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 28),
-                      child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-                    )
+                    const VimsListSkeleton(count: 4, showAvatar: true, showTrailingPill: false)
                   else if (_error != null)
-                    Center(
-                      child: Column(
-                        children: [
-                          Text(_error!, style: const TextStyle(color: Color(0xFFF43F5E))),
-                          TextButton(onPressed: _load, child: const Text('Retry')),
-                        ],
-                      ),
+                    VimsEmptyStateCard(
+                      compact: true,
+                      icon: Icons.error_outline_rounded,
+                      accentColor: const Color(0xFFF43F5E),
+                      title: 'Could not load saved cards',
+                      subtitle: _error!,
+                      actionLabel: 'Retry',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: _load,
                     )
                   else if (filtered.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 22),
-                      child: Center(
-                        child: Text(
-                          'No saved visiting-card contacts yet. Scan cards from the Scan tab to build your contact book!',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                        ),
-                      ),
+                    VimsEmptyStateCard(
+                      compact: true,
+                      icon: Icons.contact_page_outlined,
+                      accentColor: VimsColors.gold,
+                      title: 'No saved visiting cards yet',
+                      subtitle: 'Scan physical visiting cards from the Scan tab to build your searchable contact book.',
+                      actionLabel: 'Go Back',
+                      actionIcon: Icons.arrow_back_rounded,
+                      onAction: () => Navigator.of(context).pop(),
                     )
                   else
                     ...filtered.map(

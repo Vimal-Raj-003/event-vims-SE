@@ -241,10 +241,33 @@ async function submitWalkIn() {{
   }}
 }}
 "#,
-        slug_json = format!("\"{}\"", slug.replace('"', ""))
+        slug_json = js_string_literal(&slug)
     );
 
     page_shell("Event Check-In", PortalShell::Public, body, &script)
+}
+
+fn js_string_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\'' => out.push_str("\\u0027"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 async fn attendee_home_page() -> Markup {
@@ -408,7 +431,7 @@ async fn attendee_home_page() -> Markup {
     const alertsEl = document.getElementById('alerts-list');
     if (alerts.length) {
       alertsEl.innerHTML = alerts.slice(0, 2).map(a =>
-        '<div class="list-row" style="display:block;"><b>' + a.title + '</b><div class="muted" style="margin-top:2px;">' + a.body + '</div></div>'
+        '<div class="list-row" style="display:block;"><b>' + vimsEsc(a.title) + '</b><div class="muted" style="margin-top:2px;">' + vimsEsc(a.body) + '</div></div>'
       ).join('');
     }
 
@@ -417,7 +440,7 @@ async fn attendee_home_page() -> Markup {
       document.getElementById('past-events-card').classList.remove('hidden');
       document.getElementById('past-events-title').textContent = 'Previous Events (' + past.length + ')';
       document.getElementById('past-events-list').innerHTML = past.slice(0, 3).map(e =>
-        '<a href="/directory" class="list-row" style="text-decoration:none;color:var(--text);"><div style="min-width:0;"><b>' + e.name + '</b><div class="muted">' + e.venue + '</div></div><span class="pill pill-gold">' + e.memberCount + ' members</span></a>'
+        '<a href="/directory" class="list-row" style="text-decoration:none;color:var(--text);"><div style="min-width:0;"><b>' + vimsEsc(e.name) + '</b><div class="muted">' + vimsEsc(e.venue) + '</div></div><span class="pill pill-gold">' + vimsEsc(e.memberCount) + ' members</span></a>'
       ).join('');
     }
 
@@ -426,16 +449,25 @@ async fn attendee_home_page() -> Markup {
     if (conns.length) {
       document.getElementById('recent-conns').innerHTML = conns.slice(0, 4).map(c => {
         const initials = (c.fullName || 'M').split(/\s+/).map(s => s[0] || '').join('').slice(0, 2).toUpperCase();
-        return '<a href="/connections" class="list-row" style="text-decoration:none;color:var(--text);"><div class="row" style="min-width:0;"><div class="avatar-circle">' + initials + '</div><div style="min-width:0;"><b>' + c.fullName + '</b><div class="muted">' + [c.designation, c.company].filter(Boolean).join(' · ') + '</div></div></div><span class="pill ' + (c.isLiveEvent ? 'pill-live' : 'pill-gold') + '">' + (c.isLiveEvent ? 'Live' : 'Past') + '</span></a>';
+        return '<a href="/connections" class="list-row" style="text-decoration:none;color:var(--text);"><div class="row" style="min-width:0;"><div class="avatar-circle">' + vimsEsc(initials) + '</div><div style="min-width:0;"><b>' + vimsEsc(c.fullName) + '</b><div class="muted">' + vimsEsc([c.designation, c.company].filter(Boolean).join(' · ')) + '</div></div></div><span class="pill ' + (c.isLiveEvent ? 'pill-live' : 'pill-gold') + '">' + (c.isLiveEvent ? 'Live' : 'Past') + '</span></a>';
       }).join('');
     }
 
     vimsConnectWs((msg) => {
       if (msg.type === 'announcement') {
-        vimsToast('🔔 ' + msg.title + ': ' + msg.body);
-        alertsEl.insertAdjacentHTML('afterbegin',
-          '<div class="list-row" style="display:block;"><b>' + msg.title + '</b><div class="muted" style="margin-top:2px;">' + msg.body + '</div></div>'
-        );
+        vimsToast('🔔 ' + (msg.title || '') + ': ' + (msg.body || ''));
+        const row = document.createElement('div');
+        row.className = 'list-row';
+        row.style.display = 'block';
+        const b = document.createElement('b');
+        b.textContent = msg.title || '';
+        const bodyDiv = document.createElement('div');
+        bodyDiv.className = 'muted';
+        bodyDiv.style.marginTop = '2px';
+        bodyDiv.textContent = msg.body || '';
+        row.appendChild(b);
+        row.appendChild(bodyDiv);
+        alertsEl.prepend(row);
       }
     });
   } catch (e) {
@@ -646,26 +678,44 @@ function renderActiveCards() {
   badge.classList.toggle('hidden', activeCards.length === 0);
   bulk.classList.toggle('hidden', activeCards.length === 0);
 
-  list.innerHTML = activeCards.map((c, idx) => `
+  list.innerHTML = activeCards.map((c, idx) => {
+    const safePreview = (typeof c.preview === 'string' && c.preview.startsWith('data:image/'))
+      ? vimsEsc(c.preview)
+      : '';
+    return `
     <div class="card" style="padding:12px;">
-      ${c.preview ? `<img src="${c.preview}" style="width:100%;max-height:130px;object-fit:contain;border-radius:12px;margin-bottom:8px;background:#0002;">` : ''}
+      ${safePreview ? `<img src="${safePreview}" style="width:100%;max-height:130px;object-fit:contain;border-radius:12px;margin-bottom:8px;background:#0002;">` : ''}
       <div class="grid-2">
-        <div class="field"><label>Name</label><input class="input" value="${esc(c.name)}" onchange="editCard(${idx},'name',this.value)" placeholder="e.g. Priya Sharma"></div>
-        <div class="field"><label>Company Name</label><input class="input" value="${esc(c.company)}" onchange="editCard(${idx},'company',this.value)" placeholder="e.g. Acme Tech"></div>
+        <div class="field"><label>Name</label><input class="input" value="${vimsEsc(c.name)}" data-card-idx="${idx}" data-card-key="name" placeholder="e.g. Priya Sharma"></div>
+        <div class="field"><label>Company Name</label><input class="input" value="${vimsEsc(c.company)}" data-card-idx="${idx}" data-card-key="company" placeholder="e.g. Acme Tech"></div>
       </div>
-      <div class="field"><label>Contact</label><input class="input" type="tel" value="${esc(c.phone)}" onchange="editCard(${idx},'phone',this.value)" placeholder="e.g. +91 98765 43210"></div>
-      <div class="field"><label>Email</label><input class="input" type="email" value="${esc(c.email)}" onchange="editCard(${idx},'email',this.value)" placeholder="e.g. priya@acmetech.com"></div>
-      <div class="field"><label>Address</label><input class="input" value="${esc(c.address)}" onchange="editCard(${idx},'address',this.value)" placeholder="e.g. 12 Anna Salai, Chennai"></div>
+      <div class="field"><label>Contact</label><input class="input" type="tel" value="${vimsEsc(c.phone)}" data-card-idx="${idx}" data-card-key="phone" placeholder="e.g. +91 98765 43210"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" value="${vimsEsc(c.email)}" data-card-idx="${idx}" data-card-key="email" placeholder="e.g. priya@acmetech.com"></div>
+      <div class="field"><label>Address</label><input class="input" value="${vimsEsc(c.address)}" data-card-idx="${idx}" data-card-key="address" placeholder="e.g. 12 Anna Salai, Chennai"></div>
       <div class="grid-2" style="margin-top:4px;">
-        <button type="button" class="btn btn-danger" onclick="removeActive(${idx})">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="saveOnePhone(${idx})">Save</button>
+        <button type="button" class="btn btn-danger" data-card-action="remove" data-card-idx="${idx}">Cancel</button>
+        <button type="button" class="btn btn-primary" data-card-action="save" data-card-idx="${idx}">Save</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
+document.getElementById('cards-list').addEventListener('change', (ev) => {
+  const inp = ev.target.closest('input[data-card-idx][data-card-key]');
+  if (!inp) return;
+  editCard(Number(inp.dataset.cardIdx), inp.dataset.cardKey, inp.value);
+});
+document.getElementById('cards-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-card-action][data-card-idx]');
+  if (!btn) return;
+  const idx = Number(btn.dataset.cardIdx);
+  if (btn.dataset.cardAction === 'remove') removeActive(idx);
+  else if (btn.dataset.cardAction === 'save') saveOnePhone(idx);
+});
+
 function esc(s) {
-  return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  return vimsEsc(s);
 }
 
 async function editCard(idx, key, val) {
@@ -889,15 +939,15 @@ function renderConns() {
   el.innerHTML = list.map(c => `
     <div class="list-row">
       <div>
-        <b>${c.fullName}</b> <span class="pill ${c.status === 'ACCEPTED' ? 'pill-live' : 'pill-warn'}">${c.status}</span>
-        <div class="muted">${c.designation} · ${c.company}</div>
-        <div class="muted">${c.eventName}${c.phone ? ' · ' + c.phone : ''}</div>
+        <b>${vimsEsc(c.fullName)}</b> <span class="pill ${c.status === 'ACCEPTED' ? 'pill-live' : 'pill-warn'}">${vimsEsc(c.status)}</span>
+        <div class="muted">${vimsEsc(c.designation)} · ${vimsEsc(c.company)}</div>
+        <div class="muted">${vimsEsc(c.eventName)}${c.phone ? ' · ' + vimsEsc(c.phone) : ''}</div>
       </div>
       <div>
         ${c.status === 'PENDING' && c.isIncoming
-          ? `<button class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" onclick="respond('${c.id}','accept')">Accept</button>`
+          ? `<button type="button" class="btn btn-teal" style="width:auto;padding:6px 10px;font-size:11px;" data-action="respond" data-conn-id="${vimsEsc(c.id)}" data-conn-action="accept">Accept</button>`
           : c.status === 'ACCEPTED'
-            ? `<button class="btn btn-primary" style="width:auto;padding:6px 10px;font-size:11px;" onclick="openChat('${c.peerId}','${c.fullName.replace(/'/g,'')}')">Chat</button>`
+            ? `<button type="button" class="btn btn-primary" style="width:auto;padding:6px 10px;font-size:11px;" data-action="chat" data-peer-id="${vimsEsc(c.peerId)}" data-peer-name="${vimsEsc(c.fullName)}">Chat</button>`
             : ''
         }
       </div>
@@ -905,27 +955,56 @@ function renderConns() {
   `).join('');
 }
 
+document.getElementById('conns-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-action]');
+  if (!btn) return;
+  if (btn.dataset.action === 'respond') {
+    respond(btn.dataset.connId || '', btn.dataset.connAction || 'accept');
+  } else if (btn.dataset.action === 'chat') {
+    openChat(btn.dataset.peerId || '', btn.dataset.peerName || '');
+  }
+});
+
 async function respond(id, action) {
-  await vimsApi('/connections/' + id + '/respond', { method: 'PATCH', body: JSON.stringify({ action }) });
+  await vimsApi('/connections/' + encodeURIComponent(id) + '/respond', { method: 'PATCH', body: JSON.stringify({ action }) });
   vimsToast('Connection updated!');
   loadConns();
 }
 
 async function openChat(peerId, name) {
   activePeerId = peerId;
-  document.getElementById('chat-peer-name').textContent = 'Chat · ' + name;
+  document.getElementById('chat-peer-name').textContent = 'Chat · ' + (name || '');
   document.getElementById('chat-drawer').classList.remove('hidden');
-  const res = await vimsApi('/chat/' + peerId + '/messages');
-  document.getElementById('chat-msgs').innerHTML = (res.messages || []).map(m =>
-    `<div style="align-self:${m.isMe?'flex-end':'flex-start'};background:${m.isMe?'#0D9488':'var(--surface-soft)'};color:${m.isMe?'#fff':'var(--text)'};padding:8px 12px;border-radius:12px;font-size:12px;max-width:80%;">${m.body}</div>`
-  ).join('') || '<p class="muted">Say hello!</p>';
+  const res = await vimsApi('/chat/' + encodeURIComponent(peerId) + '/messages');
+  const box = document.getElementById('chat-msgs');
+  box.textContent = '';
+  const msgs = res.messages || [];
+  if (!msgs.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = 'Say hello!';
+    box.appendChild(empty);
+    return;
+  }
+  msgs.forEach(m => {
+    const bubble = document.createElement('div');
+    bubble.style.alignSelf = m.isMe ? 'flex-end' : 'flex-start';
+    bubble.style.background = m.isMe ? '#0D9488' : 'var(--surface-soft)';
+    bubble.style.color = m.isMe ? '#fff' : 'var(--text)';
+    bubble.style.padding = '8px 12px';
+    bubble.style.borderRadius = '12px';
+    bubble.style.fontSize = '12px';
+    bubble.style.maxWidth = '80%';
+    bubble.textContent = m.body == null ? '' : String(m.body);
+    box.appendChild(bubble);
+  });
 }
 
 async function sendChat() {
   const inp = document.getElementById('chat-input');
   const body = inp.value.trim();
   if (!body || !activePeerId) return;
-  await vimsApi('/chat/' + activePeerId + '/messages', { method: 'POST', body: JSON.stringify({ body }) });
+  await vimsApi('/chat/' + encodeURIComponent(activePeerId) + '/messages', { method: 'POST', body: JSON.stringify({ body }) });
   inp.value = '';
   openChat(activePeerId, document.getElementById('chat-peer-name').textContent.replace('Chat · ', ''));
 }
@@ -962,8 +1041,8 @@ let activeEventId = null;
   const hist = await vimsApi('/attendees/me/history');
   const events = hist.events || [];
   document.getElementById('groups-list').innerHTML = events.map((e, i) => `
-    <button type="button" class="btn ${i===0?'btn-primary':'btn-outline'}" style="width:auto;padding:7px 12px;font-size:11px;border-radius:999px;" onclick="selectEvent('${e.eventId}',this)">
-      ${e.name}${e.isLive ? ' · LIVE' : ''}
+    <button type="button" class="btn ${i===0?'btn-primary':'btn-outline'}" style="width:auto;padding:7px 12px;font-size:11px;border-radius:999px;" data-event-id="${vimsEsc(e.eventId)}">
+      ${vimsEsc(e.name)}${e.isLive ? ' · LIVE' : ''}
     </button>
   `).join('');
   if (events.length) {
@@ -971,6 +1050,12 @@ let activeEventId = null;
     loadMembers(activeEventId);
   }
 })();
+
+document.getElementById('groups-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-event-id]');
+  if (!btn) return;
+  selectEvent(btn.dataset.eventId || '', btn);
+});
 
 function selectEvent(eventId, btn) {
   activeEventId = eventId;
@@ -985,29 +1070,35 @@ function selectEvent(eventId, btn) {
 async function loadMembers(eventId) {
   if (!eventId) return;
   const q = document.getElementById('member-search').value.trim();
-  const res = await vimsApi('/events/' + eventId + '/attendees?q=' + encodeURIComponent(q));
+  const res = await vimsApi('/events/' + encodeURIComponent(eventId) + '/attendees?q=' + encodeURIComponent(q));
   const rank = s => s === 'NONE' ? 0 : s === 'PENDING' ? 1 : 2;
   const list = (res.data || []).slice().sort((a, b) => rank(a.connectionStatus) - rank(b.connectionStatus));
   document.getElementById('members-list').innerHTML = list.map(m => `
     <div class="list-row">
       <div>
-        <b>${m.fullName}</b>
-        <div class="muted">${m.designation} · ${m.company}</div>
-        <div class="muted">${m.industry} · ${m.city}</div>
+        <b>${vimsEsc(m.fullName)}</b>
+        <div class="muted">${vimsEsc(m.designation)} · ${vimsEsc(m.company)}</div>
+        <div class="muted">${vimsEsc(m.industry)} · ${vimsEsc(m.city)}</div>
         ${m.connectionStatus === 'ACCEPTED' && (m.phone || m.email)
-          ? `<div class="muted" style="color:var(--teal);">${[m.phone, m.email].filter(Boolean).join(' · ')}</div>`
+          ? `<div class="muted" style="color:var(--teal);">${vimsEsc([m.phone, m.email].filter(Boolean).join(' · '))}</div>`
           : ''}
       </div>
       <div>
         ${m.connectionStatus === 'NONE'
-          ? `<button class="btn btn-teal" style="width:auto;padding:7px 12px;font-size:11px;" onclick="connectMember('${m.id}')">Connect</button>`
+          ? `<button type="button" class="btn btn-teal" style="width:auto;padding:7px 12px;font-size:11px;" data-member-id="${vimsEsc(m.id)}">Connect</button>`
           : m.connectionStatus === 'ACCEPTED'
             ? `<span class="pill" style="background:rgba(16,185,129,0.16);color:#10B981;">Connected</span>`
-            : `<span class="pill pill-warn">${m.connectionStatus}</span>`}
+            : `<span class="pill pill-warn">${vimsEsc(m.connectionStatus)}</span>`}
       </div>
     </div>
   `).join('') || '<p class="muted">No members found in this event yet.</p>';
 }
+
+document.getElementById('members-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-member-id]');
+  if (!btn) return;
+  connectMember(btn.dataset.memberId || '');
+});
 
 async function connectMember(receiverId) {
   await vimsApi('/connections/request', { method: 'POST', body: JSON.stringify({ receiverId, eventId: activeEventId }) });
@@ -1095,15 +1186,6 @@ async fn attendee_profile_page() -> Markup {
             }
 
             div id="settings-panel" class="stack hidden" style="padding-top:6px;" {
-                // Theme toggle inside Settings
-                div class="settings-row" {
-                    div {
-                        b style="font-size:13px;" { "Appearance" }
-                        div id="theme-mode-label" class="muted" { "Dark Mode" }
-                    }
-                    button type="button" class="btn btn-outline" style="width:auto;padding:7px 12px;font-size:11px;" onclick="vimsToggleTheme()" { "Switch Theme" }
-                }
-
                 // Edit Business Details inside Settings
                 div class="stack" style="padding:12px;border-radius:16px;background:var(--surface-soft);border:1px solid var(--border);" {
                     b style="font-size:13px;" { "Edit Business Details" }

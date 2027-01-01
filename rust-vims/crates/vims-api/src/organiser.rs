@@ -690,16 +690,16 @@ async fn export_event_members_excel(
         }
         for (i, row) in items.iter().enumerate() {
             let r = (i + 1) as u32;
-            ws.write_string(r, 0, &row.0)?;
-            ws.write_string(r, 1, &row.1)?;
-            ws.write_string(r, 2, &row.2)?;
-            ws.write_string(r, 3, &row.3)?;
-            ws.write_string(r, 4, &row.4)?;
-            ws.write_string(r, 5, &row.5)?;
-            ws.write_string(r, 6, &row.6)?;
-            ws.write_string(r, 7, &row.7)?;
-            ws.write_string(r, 8, &row.8)?;
-            ws.write_string(r, 9, &row.9)?;
+            ws.write_string(r, 0, crate::security::sanitize_excel_cell(&row.0).as_ref())?;
+            ws.write_string(r, 1, crate::security::sanitize_excel_cell(&row.1).as_ref())?;
+            ws.write_string(r, 2, crate::security::sanitize_excel_cell(&row.2).as_ref())?;
+            ws.write_string(r, 3, crate::security::sanitize_excel_cell(&row.3).as_ref())?;
+            ws.write_string(r, 4, crate::security::sanitize_excel_cell(&row.4).as_ref())?;
+            ws.write_string(r, 5, crate::security::sanitize_excel_cell(&row.5).as_ref())?;
+            ws.write_string(r, 6, crate::security::sanitize_excel_cell(&row.6).as_ref())?;
+            ws.write_string(r, 7, crate::security::sanitize_excel_cell(&row.7).as_ref())?;
+            ws.write_string(r, 8, crate::security::sanitize_excel_cell(&row.8).as_ref())?;
+            ws.write_string(r, 9, crate::security::sanitize_excel_cell(&row.9).as_ref())?;
         }
         wb.save_to_buffer()
     })

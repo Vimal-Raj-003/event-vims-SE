@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/vims_pages.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_theme.dart';
 
 /// Standalone Super Admin "Logins" & Live DB Changes Monitor Page.
@@ -273,20 +274,34 @@ class _AdminLiveLoginsPageState extends State<AdminLiveLoginsPage> {
             const SizedBox(height: 12),
 
             if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-              )
+              const VimsListSkeleton(count: 5, showAvatar: true, showTrailingPill: false)
             else if (_viewTab == 'logins') ...[
               if (filteredLogins.isEmpty)
-                const VimsGlassCard(
-                  child: Center(
-                    child: Text(
-                      'No live logins recorded yet. Sign in from any portal to watch it appear here live!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                    ),
-                  ),
+                VimsEmptyStateCard(
+                  compact: true,
+                  icon: Icons.bolt_rounded,
+                  accentColor: VimsColors.tealLight,
+                  title: _search.isNotEmpty || _portalFilter != 'ALL'
+                      ? 'No logins match your filter'
+                      : 'No live logins recorded yet',
+                  subtitle: _search.isNotEmpty || _portalFilter != 'ALL'
+                      ? 'Reset your portal filter or search query to see all recent sign-ins.'
+                      : 'Sign in from any portal to watch live sessions appear here automatically.',
+                  actionLabel: _search.isNotEmpty || _portalFilter != 'ALL'
+                      ? 'Reset Filters'
+                      : 'Refresh Now',
+                  actionIcon: Icons.refresh_rounded,
+                  onAction: () {
+                    if (_search.isNotEmpty || _portalFilter != 'ALL') {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _search = '';
+                        _portalFilter = 'ALL';
+                      });
+                    } else {
+                      _fetch();
+                    }
+                  },
                 )
               else
                 ...filteredLogins.map((row) {

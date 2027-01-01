@@ -11,6 +11,7 @@ import '../../core/flip_business_card.dart';
 import '../../core/vims_flash_cards.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
@@ -517,7 +518,7 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
   Widget build(BuildContext context) {
     final p = widget.profile;
     if (p == null) {
-      return const Center(child: CircularProgressIndicator(color: VimsColors.gold));
+      return const VimsProfileSkeleton();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final qrPayload = '${detectWebOrigin()}/e/${p.eventSlug}';
@@ -637,28 +638,6 @@ class _AttendeeProfileViewState extends State<AttendeeProfileView> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Column(
             children: [
-              SwitchListTile(
-                value: widget.isDark,
-                onChanged: (v) {
-                  if (widget.onSetThemeMode != null) {
-                    widget.onSetThemeMode!(v ? 'dark' : 'light');
-                  } else {
-                    widget.onToggleDark(v);
-                  }
-                },
-                contentPadding: EdgeInsets.zero,
-                activeThumbColor: VimsColors.teal,
-                secondary: Icon(
-                  widget.isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                  color: VimsColors.gold,
-                  size: 21,
-                ),
-                title: const Text(
-                  'Dark Mode',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-              ),
-              Divider(height: 1, color: VimsColors.gold.withValues(alpha: 0.14)),
               SwitchListTile(
                 value: p.isPaused,
                 onChanged: _savingPrivacy ? null : (v) => _togglePause(p, v),
@@ -843,32 +822,6 @@ class _AttendeeSettingsPageState extends State<AttendeeSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Appearance & Theme',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                const Text(
-                  'Choose how VConnect looks across your device.',
-                  style: TextStyle(fontSize: 12, color: VimsColors.mutedDark),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _modeBtn('dark', 'Dark', Icons.dark_mode_rounded),
-                    const SizedBox(width: 8),
-                    _modeBtn('light', 'Light', Icons.light_mode_rounded),
-                    const SizedBox(width: 8),
-                    _modeBtn('system', 'System', Icons.brightness_auto_rounded),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          VimsGlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
                 const Text('Networking & Contact Privacy',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
@@ -936,42 +889,6 @@ class _AttendeeSettingsPageState extends State<AttendeeSettingsPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _modeBtn(String key, String label, IconData icon) {
-    final active = _mode == key;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() => _mode = key);
-          widget.onSetThemeMode(key);
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            color: active ? VimsColors.teal : Colors.transparent,
-            border: Border.all(
-              color: active ? VimsColors.teal : VimsColors.gold.withValues(alpha: 0.30),
-            ),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, size: 18, color: active ? Colors.white : VimsColors.mutedDark),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: active ? Colors.white : VimsColors.mutedDark,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

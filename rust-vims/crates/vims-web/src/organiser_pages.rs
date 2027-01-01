@@ -21,8 +21,8 @@ async fn organiser_login_page() -> Markup {
             h2 style="margin-top:8px;" { "Sign In" }
         }
         div class="card stack" {
-            div class="field" { label { "Email" } input id="org-email" class="input" type="email" value="testorganiser@example.com"; }
-            div class="field" { label { "Password" } input id="org-pass" class="input" type="password" value="Organiser@2026"; }
+            div class="field" { label { "Email" } input id="org-email" class="input" type="email" placeholder="organiser@company.com"; }
+            div class="field" { label { "Password" } input id="org-pass" class="input" type="password" placeholder="Enter password"; }
             button type="button" class="btn btn-gold" onclick="orgLogin()" { "Login to Organiser App →" }
             div id="org-err" class="alert-err hidden" {}
         }
@@ -85,8 +85,8 @@ async fn organiser_dashboard_page() -> Markup {
     document.getElementById('dash-events').innerHTML = (data.events || []).map(e => `
       <div class="list-row">
         <div>
-          <b>${e.name}</b> <span class="pill ${e.status==='PUBLISHED'?'pill-live':'pill-warn'}">${e.status}</span>
-          <div class="muted">${e.venue} · ${e.attendeeCount} joined</div>
+          <b>${vimsEsc(e.name)}</b> <span class="pill ${e.status==='PUBLISHED'?'pill-live':'pill-warn'}">${vimsEsc(e.status)}</span>
+          <div class="muted">${vimsEsc(e.venue)} · ${vimsEsc(e.attendeeCount)} joined</div>
         </div>
         <a href="/organiser/events" class="pill pill-gold" style="text-decoration:none;">View</a>
       </div>
@@ -125,29 +125,39 @@ let selectedEventId = null;
   document.getElementById('org-ev-list').innerHTML = (res.data || []).map(e => `
     <div class="list-row">
       <div>
-        <b>${e.name}</b> <span class="pill ${e.status==='PUBLISHED'?'pill-live':'pill-warn'}">${e.status}</span>
-        <div class="muted">${e.venue} · ${e.attendeeCount} members</div>
+        <b>${vimsEsc(e.name)}</b> <span class="pill ${e.status==='PUBLISHED'?'pill-live':'pill-warn'}">${vimsEsc(e.status)}</span>
+        <div class="muted">${vimsEsc(e.venue)} · ${vimsEsc(e.attendeeCount)} members</div>
       </div>
-      <button class="btn btn-primary" style="width:auto;padding:7px 10px;font-size:11px;" onclick="openEventMembers('${e.id}','${e.slug}','${e.name.replace(/'/g,'')}')">Open</button>
+      <button type="button" class="btn btn-primary" style="width:auto;padding:7px 10px;font-size:11px;" data-event-id="${vimsEsc(e.id)}" data-event-slug="${vimsEsc(e.slug)}" data-event-name="${vimsEsc(e.name)}">Open</button>
     </div>
   `).join('');
 })();
 
+document.getElementById('org-ev-list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-event-id]');
+  if (!btn) return;
+  openEventMembers(
+    btn.dataset.eventId || '',
+    btn.dataset.eventSlug || '',
+    btn.dataset.eventName || '',
+  );
+});
+
 async function openEventMembers(id, slug, name) {
   selectedEventId = id;
   document.getElementById('org-members-card').classList.remove('hidden');
-  document.getElementById('org-members-title').textContent = name + ' · Members';
+  document.getElementById('org-members-title').textContent = (name || '') + ' · Members';
   const checkInUrl = location.origin + '/e/' + encodeURIComponent(slug);
   document.getElementById('org-qr-wrap').classList.remove('hidden');
   document.getElementById('org-ev-qr').src = '/api/v1/qr/svg?data=' + encodeURIComponent(checkInUrl);
   document.getElementById('org-ev-url').textContent = checkInUrl;
-  const res = await vimsApi('/organiser/events/' + id + '/members');
+  const res = await vimsApi('/organiser/events/' + encodeURIComponent(id) + '/members');
   document.getElementById('org-members-list').innerHTML = (res.data || []).map(m => `
     <div class="list-row">
       <div>
-        <b>${m.fullName}</b>
-        <div class="muted">${m.company} · ${m.designation}</div>
-        <div class="muted">${m.phone} · ${m.email}</div>
+        <b>${vimsEsc(m.fullName)}</b>
+        <div class="muted">${vimsEsc(m.company)} · ${vimsEsc(m.designation)}</div>
+        <div class="muted">${vimsEsc(m.phone)} · ${vimsEsc(m.email)}</div>
       </div>
     </div>
   `).join('') || '<p class="muted">No members yet.</p>';
@@ -155,7 +165,7 @@ async function openEventMembers(id, slug, name) {
 
 async function exportMembersExcel() {
   if (!selectedEventId) return;
-  const res = await fetch('/api/v1/organiser/events/' + selectedEventId + '/export', {
+  const res = await fetch('/api/v1/organiser/events/' + encodeURIComponent(selectedEventId) + '/export', {
     headers: { Authorization: 'Bearer ' + vimsToken() },
   });
   const blob = await res.blob();
@@ -257,10 +267,10 @@ async function loadAlerts() {
     vimsApi('/organiser/announcements'),
   ]);
   document.getElementById('al-event').innerHTML = (evs.data || []).map(e =>
-    `<option value="${e.id}">${e.name}</option>`
+    `<option value="${vimsEsc(e.id)}">${vimsEsc(e.name)}</option>`
   ).join('');
   document.getElementById('al-history').innerHTML = (anns.data || []).map(a =>
-    `<div class="list-row"><div><b>${a.title}</b><div class="muted">${a.body}</div><div class="muted">${a.eventName} · ${a.recipientCount} recipients</div></div></div>`
+    `<div class="list-row"><div><b>${vimsEsc(a.title)}</b><div class="muted">${vimsEsc(a.body)}</div><div class="muted">${vimsEsc(a.eventName)} · ${vimsEsc(a.recipientCount)} recipients</div></div></div>`
   ).join('') || '<p class="muted">No alerts sent yet.</p>';
 }
 

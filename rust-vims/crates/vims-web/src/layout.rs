@@ -51,6 +51,7 @@ pub fn page_shell(title: &str, portal: PortalShell, content: Markup, page_script
                         div class="top-actions" {
                             @match portal {
                                 PortalShell::Attendee(_) => {
+                                    button type="button" class="icon-btn" onclick="vimsToggleTheme()" title="Toggle Theme" { "◐" }
                                     button type="button" class="icon-btn notif-btn" onclick="vimsToggleNotifications()" title="Notifications" aria-label="Notifications" {
                                         (svg_icon("alerts"))
                                         span id="notif-badge" class="notif-badge hidden" { "1" }
@@ -1087,13 +1088,13 @@ async function vimsToggleAdminNotifs(force) {
         return `<div class="list-row" style="flex-direction:column;align-items:stretch;">
           <div class="space-between">
             <span class="pill pill-warn">EVENT REQUEST</span>
-            <span class="muted" style="font-size:10px;">${String(n.startAt || '').slice(0, 10)}</span>
+            <span class="muted" style="font-size:10px;">${vimsEsc(String(n.startAt || '').slice(0, 10))}</span>
           </div>
           <b style="margin-top:4px;">${vimsEsc(n.eventName)}</b>
           <div class="muted">${vimsEsc(n.organiserName)} (${vimsEsc(n.organisation)}) · ${vimsEsc(n.venue)}</div>
           <div class="row" style="margin-top:8px;">
-            <button class="btn btn-teal btn-sm" style="flex:1;" onclick="vimsQuickNotifAction('event_approve','${vimsEsc(n.id)}')">Approve &amp; Publish</button>
-            <button class="btn btn-danger btn-sm" onclick="vimsQuickNotifAction('event_reject','${vimsEsc(n.id)}')">Reject</button>
+            <button type="button" class="btn btn-teal btn-sm" style="flex:1;" data-notif-kind="event_approve" data-notif-id="${vimsEsc(n.id)}">Approve &amp; Publish</button>
+            <button type="button" class="btn btn-danger btn-sm" data-notif-kind="event_reject" data-notif-id="${vimsEsc(n.id)}">Reject</button>
           </div>
         </div>`;
       }
@@ -1103,8 +1104,8 @@ async function vimsToggleAdminNotifs(force) {
           <b style="margin-top:4px;">${vimsEsc(n.applicantName)} · ${vimsEsc(n.organisation)}</b>
           <div class="muted">${vimsEsc(n.contactEmail)} · ${vimsEsc(n.contactMobile)}</div>
           <div class="row" style="margin-top:8px;">
-            <button class="btn btn-teal btn-sm" style="flex:1;" onclick="vimsQuickNotifAction('orgapp_approve','${vimsEsc(n.id)}')">Approve Organiser</button>
-            <button class="btn btn-danger btn-sm" onclick="vimsQuickNotifAction('orgapp_reject','${vimsEsc(n.id)}')">Reject</button>
+            <button type="button" class="btn btn-teal btn-sm" style="flex:1;" data-notif-kind="orgapp_approve" data-notif-id="${vimsEsc(n.id)}">Approve Organiser</button>
+            <button type="button" class="btn btn-danger btn-sm" data-notif-kind="orgapp_reject" data-notif-id="${vimsEsc(n.id)}">Reject</button>
           </div>
         </div>`;
       }
@@ -1128,23 +1129,34 @@ async function vimsToggleAdminNotifs(force) {
   }
 }
 
+(function bindAdminNotifDelegation() {
+  const box = document.getElementById('admin-notif-items');
+  if (!box) return;
+  box.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-notif-kind][data-notif-id]');
+    if (!btn) return;
+    vimsQuickNotifAction(btn.dataset.notifKind || '', btn.dataset.notifId || '');
+  });
+})();
+
 async function vimsQuickNotifAction(kind, id) {
+  const encId = encodeURIComponent(id);
   try {
     if (kind === 'event_approve') {
-      await vimsApi('/admin/events/' + id + '/approve', { method: 'POST', body: '{}' });
+      await vimsApi('/admin/events/' + encId + '/approve', { method: 'POST', body: '{}' });
       vimsToast('Event approved and published!');
     } else if (kind === 'event_reject') {
       const reason = prompt('Enter rejection reason (min 3 chars):', 'Event details need revision');
       if (!reason || reason.trim().length < 3) return;
-      await vimsApi('/admin/events/' + id + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+      await vimsApi('/admin/events/' + encId + '/reject', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
       vimsToast('Event rejected.');
     } else if (kind === 'orgapp_approve') {
-      await vimsApi('/admin/organiser-applications/' + id + '/approve', { method: 'PATCH' });
+      await vimsApi('/admin/organiser-applications/' + encId + '/approve', { method: 'PATCH' });
       vimsToast('Organiser application approved!');
     } else if (kind === 'orgapp_reject') {
       const reason = prompt('Enter rejection reason (min 3 chars):', 'Insufficient organisation details');
       if (!reason || reason.trim().length < 3) return;
-      await vimsApi('/admin/organiser-applications/' + id + '/reject', { method: 'PATCH', body: JSON.stringify({ reason: reason.trim() }) });
+      await vimsApi('/admin/organiser-applications/' + encId + '/reject', { method: 'PATCH', body: JSON.stringify({ reason: reason.trim() }) });
       vimsToast('Application rejected.');
     }
     await vimsRefreshAdminNotifBadge();

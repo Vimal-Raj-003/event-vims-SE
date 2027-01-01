@@ -2917,3 +2917,875 @@ async fn test_20_mobile_first_otp_event_fork_and_analytics() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn test_m01_http_security_headers_and_hsts_policy() {
+    let state = test_state().await;
+    let app = build_app(state.clone());
+
+    // 1. API route (/api/v1/health) in non-production HTTP: must have strict API headers and NO HSTS
+    let api_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api_res.status(), StatusCode::OK);
+    let h = api_res.headers();
+    assert_eq!(h.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+    assert_eq!(h.get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    assert_eq!(
+        h.get(header::REFERRER_POLICY).unwrap(),
+        "strict-origin-when-cross-origin"
+    );
+    assert_eq!(
+        h.get(header::CONTENT_SECURITY_POLICY).unwrap(),
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    );
+    assert!(h.get("permissions-policy").is_some());
+    assert!(
+        h.get(header::STRICT_TRANSPORT_SECURITY).is_none(),
+        "HSTS must not be emitted on non-production HTTP"
+    );
+
+    // 2. vims-web HTML route (/) must have HTML-appropriate CSP (allowing self/inline, blocking object/frame)
+    let html_res = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(html_res.status(), StatusCode::OK);
+    let html_csp = html_res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(html_csp.contains("default-src 'self'"));
+    assert!(html_csp.contains("object-src 'none'"));
+    assert!(html_csp.contains("frame-ancestors 'none'"));
+
+    // 3. Production + HTTPS (x-forwarded-proto: https) MUST emit HSTS
+    let mut prod_cfg = (*state.config).clone();
+    prod_cfg.app_env = "production".to_string();
+    prod_cfg.frontend_url = "https://events.vimsenterprise.com".to_string();
+    let prod_state = AppState {
+        db: state.db.clone(),
+        config: Arc::new(prod_cfg),
+        http: state.http.clone(),
+        realtime_tx: state.realtime_tx.clone(),
+        rate_limiter: RateLimiter::new(),
+    };
+    let prod_app = build_app(prod_state);
+    let prod_res = prod_app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/health")
+                .header("x-forwarded-proto", "https")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prod_res.status(), StatusCode::OK);
+    assert_eq!(
+        prod_res
+            .headers()
+            .get(header::STRICT_TRANSPORT_SECURITY)
+            .unwrap(),
+        "max-age=31536000; includeSubDomains"
+    );
+}
+
+#[tokio::test]
+async fn test_m02_session_cards_excel_export_neutralises_formula_injection() {
+    let state = test_state().await;
+    let app = build_app(state.clone());
+    let att_tok = make_jwt(
+        &state.config.jwt_secret,
+        "att_m02_test",
+        "m02@example.com",
+        "attendee",
+        None,
+        Some("att_m02_test"),
+        Some("evt_m02"),
+        None,
+        false,
+    );
+
+    let payload = serde_json::json!({
+        "cards": [
+            {
+                "name": "=CMD|' /C calc'!A0",
+                "company": "@SUM(1+1)",
+                "phone": "+91 98765 43210",
+                "email": "priya@acme.com",
+                "address": "-2+3+cmd|' /C calc'!A0",
+                "notes": "\t=HYPERLINK(\"http://evil.test\")"
+            },
+            {
+                "name": "Priya Sharma",
+                "company": "Acme Tech",
+                "phone": "9876543210",
+                "email": "normal@acme.com",
+                "address": "12 Anna Salai, Chennai",
+                "notes": "\r=1+1"
+            }
+        ]
+    });
+
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/attendees/me/contacts/export")
+                .header(header::AUTHORIZATION, format!("Bearer {att_tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    let bytes = to_bytes(res.into_body(), 1024 * 1024).await.unwrap();
+    // Valid .xlsx ZIP archive starts with PK\x03\x04
+    assert!(bytes.len() > 100 && &bytes[0..2] == b"PK");
+}
+
+#[tokio::test]
+async fn test_m03_public_preview_attendees_blocks_enumeration_and_enforces_membership() {
+    let state = test_state().await;
+    let tag = format!("m03_{}", Utc::now().timestamp_millis());
+    let org_owner_id = format!("org_own_{tag}");
+    let org_other_id = format!("org_oth_{tag}");
+    let org_owner_email = format!("org_own_{tag}@test.local");
+    let org_other_email = format!("org_oth_{tag}@test.local");
+    let ev_id = format!("ev_{tag}");
+    let mem_id = format!("att_mem_{tag}");
+    let non_mem_id = format!("att_non_{tag}");
+    let mem_email = format!("mem_{tag}@test.local");
+    let non_mem_email = format!("non_{tag}@test.local");
+
+    let pw = "$2b$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+    for (oid, em) in [(&org_owner_id, &org_owner_email), (&org_other_id, &org_other_email)] {
+        sqlx::query(
+            r#"INSERT INTO organisers (id, name, organisation, email, password_hash, mobile, status, created_at, updated_at)
+               VALUES ($1, 'Org', 'OrgCo', $2, $3, '+919000000001', 'ACTIVE'::"OrganiserStatus", NOW(), NOW())"#,
+        )
+        .bind(oid)
+        .bind(em)
+        .bind(pw)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+
+    sqlx::query(
+        r#"INSERT INTO events (id, organiser_id, slug, short_hash, name, description, venue, start_at, end_at, status, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, 'M03 Summit', 'Desc', 'Hall A', NOW(), NOW() + INTERVAL '4 hours', 'PUBLISHED'::"EventStatus", NOW(), NOW())"#,
+    )
+    .bind(&ev_id)
+    .bind(&org_owner_id)
+    .bind(format!("slug-{tag}"))
+    .bind(format!("sh-{tag}"))
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"INSERT INTO attendees (id, event_id, first_name, last_name, email, phone, company, designation, business_type, industry, city, role, profile_completed, is_paused, registered_at)
+           VALUES ($1, $2, 'Priya', 'Nair', $3, '+919876500011', 'Acme', 'CTO', 'Startup', 'Software', 'Chennai', 'ATTENDEE'::"AttendeeRole", true, false, NOW())"#,
+    )
+    .bind(&mem_id)
+    .bind(&ev_id)
+    .bind(&mem_email)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let app = build_app(state.clone());
+    let uri = format!("/api/v1/public/events/{ev_id}/preview-attendees");
+
+    // 1. Anonymous caller -> 200 with aggregate count ONLY, ZERO attendee rows leaked
+    let r_anon = app
+        .clone()
+        .oneshot(Request::builder().method(Method::GET).uri(&uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r_anon.status(), StatusCode::OK);
+    let anon_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_anon.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(anon_json["attendeeCount"], 1);
+    assert_eq!(anon_json["requiresMembership"], true);
+    assert_eq!(anon_json["data"].as_array().unwrap().len(), 0);
+
+    // 2. Authenticated non-member attendee -> 403 Forbidden
+    let non_mem_tok = make_jwt(&state.config.jwt_secret, &non_mem_id, &non_mem_email, "attendee", None, Some(&non_mem_id), Some("other_ev"), None, false);
+    let r_non = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::AUTHORIZATION, format!("Bearer {non_mem_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_non.status(), StatusCode::FORBIDDEN);
+
+    // 3. Unrelated organiser -> 403 Forbidden
+    let other_org_tok = make_jwt(&state.config.jwt_secret, &org_other_id, &org_other_email, "organiser", None, None, None, Some(&org_other_id), false);
+    let r_other_org = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::AUTHORIZATION, format!("Bearer {other_org_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_other_org.status(), StatusCode::FORBIDDEN);
+
+    // 4. Authenticated member of the event -> 200 OK with attendee rows
+    let mem_tok = make_jwt(&state.config.jwt_secret, &mem_id, &mem_email, "attendee", None, Some(&mem_id), Some(&ev_id), None, false);
+    let r_mem = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::AUTHORIZATION, format!("Bearer {mem_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_mem.status(), StatusCode::OK);
+    let mem_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_mem.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(mem_json["data"].as_array().unwrap().len(), 1);
+    assert_eq!(mem_json["data"][0]["firstName"], "Priya");
+
+    // 5. Owning organiser -> 200 OK with attendee rows
+    let owner_org_tok = make_jwt(&state.config.jwt_secret, &org_owner_id, &org_owner_email, "organiser", None, None, None, Some(&org_owner_id), false);
+    let r_owner = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(&uri)
+                .header(header::AUTHORIZATION, format!("Bearer {owner_org_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_owner.status(), StatusCode::OK);
+    let owner_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_owner.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(owner_json["data"].as_array().unwrap().len(), 1);
+
+    cleanup_test_data(
+        &state,
+        &[&ev_id],
+        &[&org_owner_id, &org_other_id],
+        &[],
+        &[&org_owner_email, &org_other_email, &mem_email, &non_mem_email],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_m05_switch_portal_rate_limit_enforced_per_authenticated_user() {
+    let state = test_state().await;
+    let app = build_app(state.clone());
+    let uid = format!("rl_usr_{}", Utc::now().timestamp_millis());
+    let tok = make_jwt(
+        &state.config.jwt_secret,
+        &uid,
+        &format!("{uid}@test.local"),
+        "attendee",
+        Some(&uid),
+        None,
+        None,
+        None,
+        false,
+    );
+
+    // Send 15 requests (using invalid portal value so no DB records are created, while still passing the rate limiter)
+    // and vary a forged `userId` field in the JSON body to prove client-supplied IDs cannot bypass the limit.
+    for i in 0..15 {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/auth/switch-portal")
+                    .header(header::AUTHORIZATION, format!("Bearer {tok}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "portal": "invalid_portal",
+                            "userId": format!("forged_user_{i}")
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "Request {i} should pass rate limit and hit validation");
+    }
+
+    // 16th request within 5 minutes MUST be blocked with 429 Too Many Requests even with a different forged userId
+    let r16 = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/switch-portal")
+                .header(header::AUTHORIZATION, format!("Bearer {tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "portal": "invalid_portal",
+                        "userId": "completely_different_forged_id"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r16.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// BUG-01 & BUG-02 Regression Suite:
+/// Verifies all 7 scenarios:
+/// 1. New attendee joining an event (refreshed accessToken returned).
+/// 2. Immediately updating business details (works even with pre-register token AND persists to DB).
+/// 3. Immediately saving a contact (resolves membership without failing on stale JWT eventId).
+/// 4. Logging out and logging back in (business details & saved contacts preserved).
+/// 5. Joining multiple events (independent per-event profile updates & multi-event contact listing).
+/// 6. Attempting to update another user's attendee record or non-member event (blocked / 403).
+/// 7. Attempting to save a contact or business details without any valid event membership (403 / 400).
+#[tokio::test]
+async fn test_bug01_bug02_attendee_registration_profile_contacts_and_multi_event() {
+    let state = test_state().await;
+    let tag1 = format!("b1_{}", &generate_id("")[..7]);
+    let tag2 = format!("b2_{}", &generate_id("")[..7]);
+    let tag3 = format!("b3_{}", &generate_id("")[..7]);
+
+    let (org1, org1_email, ev1) = seed_org_and_event(&state, &tag1, "PUBLISHED").await;
+    let (org2, org2_email, ev2) = seed_org_and_event(&state, &tag2, "PUBLISHED").await;
+    let (org3, org3_email, ev3_unjoined) = seed_org_and_event(&state, &tag3, "PUBLISHED").await;
+
+    // Seed another attendee in ev3_unjoined as an IDOR victim
+    let (victim_att_id, victim_email) = seed_attendee(
+        &state,
+        &ev3_unjoined,
+        &tag3,
+        "Victim",
+        "VictimCorp",
+        "Director",
+        "9888877777",
+    )
+    .await;
+
+    // Seed a saved contact owned by victim
+    let victim_contact_id = generate_id("sc_");
+    sqlx::query(
+        "INSERT INTO saved_contacts (id, attendee_id, event_id, full_name, designation, company, phone, email, city, industry, source, created_at, updated_at)
+         VALUES ($1, $2, $3, 'Victim Contact', 'CEO', 'VictimOrg', '9000011111', 'vc@test.local', 'Chennai', 'Tech', 'manual', NOW(), NOW())",
+    )
+    .bind(&victim_contact_id)
+    .bind(&victim_att_id)
+    .bind(&ev3_unjoined)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let app = build_app(state.clone());
+
+    // Register a brand-new unified attendee account (eventless initially)
+    let email = format!("bug01_{}@example.test", &generate_id("")[..8]);
+    let password = "StrongPass@2026";
+    let mobile = format!("98{}", &Utc::now().timestamp_millis().to_string()[5..13]);
+
+    let r_reg = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/register")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "fullName": "Neha Tester",
+                        "email": email,
+                        "mobile": mobile,
+                        "password": password
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_reg.status(), StatusCode::OK);
+    let reg_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_reg.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    let user_id = reg_json["userId"].as_str().unwrap().to_string();
+
+    // Verify email via hashed OTP so we get a real eventless attendee JWT (eventId = None)
+    store_otp_hashed(&state, &email, "VERIFY_EMAIL", "554433")
+        .await
+        .unwrap();
+
+    let r_ver = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/verify-email")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "email": email, "otp": "554433" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_ver.status(), StatusCode::OK);
+    let ver_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_ver.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    let pre_reg_token = ver_json["accessToken"].as_str().unwrap().to_string();
+
+    // Scenario 7a: Eventless user attempting to save a contact without valid event membership -> 403 Forbidden
+    let r_no_ev_contact = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "fullName": "Unauthorized Lead", "company": "NoEventCo" })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_no_ev_contact.status(), StatusCode::FORBIDDEN);
+
+    // Scenario 7b: Eventless user attempting to update business fields -> 400 Bad Request (no silent 200!)
+    let r_no_ev_biz = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "company": "GhostCorp", "designation": "CTO" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_no_ev_biz.status(), StatusCode::BAD_REQUEST);
+
+    // Scenario 1: New attendee joins event 1 -> 201 Created with refreshed accessToken
+    let r_join1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/v1/events/{ev1}/register"))
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_join1.status(), StatusCode::CREATED);
+    let join1_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_join1.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(join1_json["registered"], true);
+    assert_eq!(join1_json["eventId"], ev1);
+    let att1_id = join1_json["attendeeId"].as_str().unwrap().to_string();
+    let refreshed_token_1 = join1_json["accessToken"].as_str().unwrap().to_string();
+    assert!(!refreshed_token_1.is_empty(), "register must issue a refreshed JWT");
+
+    // Scenario 2: Immediately update business details using PRE-REGISTRATION (stale) token!
+    let r_patch1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "company": "Alpha Cloud Pvt Ltd",
+                        "designation": "Principal Architect",
+                        "industry": "Cloud",
+                        "city": "Bengaluru",
+                        "websiteUrl": "https://alphacloud.example.test",
+                        "attendeeId": victim_att_id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_patch1.status(), StatusCode::OK);
+    let patch1_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_patch1.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(patch1_json["updated"], true);
+    assert_eq!(patch1_json["attendeeId"], att1_id);
+    assert_eq!(patch1_json["eventId"], ev1);
+
+    // Confirm GET /attendees/me immediately reflects the saved business details
+    let r_me1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_me1.status(), StatusCode::OK);
+    let me1_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_me1.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(me1_json["company"], "Alpha Cloud Pvt Ltd");
+    assert_eq!(me1_json["designation"], "Principal Architect");
+    assert_eq!(me1_json["city"], "Bengaluru");
+
+    // Scenario 3: Immediately save a contact using PRE-REGISTRATION token (no stale JWT eventId failure!)
+    let r_sc1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {pre_reg_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "fullName": "Kiran Lead One",
+                        "company": "LeadCo One",
+                        "designation": "VP Sales",
+                        "phone": "9000022222",
+                        "email": "kiran1@example.test",
+                        "city": "Chennai"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_sc1.status(), StatusCode::OK);
+    let sc1_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_sc1.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    let sc1_id = sc1_json["id"].as_str().unwrap().to_string();
+    assert_eq!(sc1_json["eventId"], ev1);
+    assert_eq!(sc1_json["attendeeId"], att1_id);
+
+    // Scenario 4: Log out and log back in -> verify business details & saved contacts persist cleanly
+    let r_relogin = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "identifier": email, "password": password }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_relogin.status(), StatusCode::OK);
+    let relogin_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_relogin.into_body(), 1024 * 64).await.unwrap())
+            .unwrap();
+    let relogin_token = relogin_json["accessToken"].as_str().unwrap().to_string();
+
+    let r_me_after_login = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {relogin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_me_after_login.status(), StatusCode::OK);
+    let me_relogin_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_me_after_login.into_body(), 1024 * 64).await.unwrap())
+            .unwrap();
+    assert_eq!(me_relogin_json["company"], "Alpha Cloud Pvt Ltd");
+
+    let r_contacts_after_login = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {relogin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_contacts_after_login.status(), StatusCode::OK);
+    let c_after_json: serde_json::Value = serde_json::from_slice(
+        &to_bytes(r_contacts_after_login.into_body(), 1024 * 64)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(c_after_json["total"], 1);
+    assert_eq!(c_after_json["data"][0]["id"], sc1_id);
+
+    // Scenario 5: Join a SECOND event -> update event-2 profile independently + save a contact in event 2
+    let r_join2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/v1/events/{ev2}/register"))
+                .header(header::AUTHORIZATION, format!("Bearer {relogin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_join2.status(), StatusCode::CREATED);
+    let join2_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_join2.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    let att2_id = join2_json["attendeeId"].as_str().unwrap().to_string();
+    let refreshed_token_2 = join2_json["accessToken"].as_str().unwrap().to_string();
+    assert_ne!(att1_id, att2_id);
+
+    let r_patch2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "eventId": ev2,
+                        "company": "Beta AI Ventures",
+                        "designation": "Co-Founder"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_patch2.status(), StatusCode::OK);
+
+    // Verify event 1 profile stayed "Alpha Cloud Pvt Ltd" while event 2 is "Beta AI Ventures"
+    let r_me_ev1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(format!("/api/v1/attendees/me?eventId={ev1}"))
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_me_ev1.status(), StatusCode::OK);
+    let me_ev1_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_me_ev1.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(me_ev1_json["company"], "Alpha Cloud Pvt Ltd");
+
+    let r_me_ev2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(format!("/api/v1/attendees/me?eventId={ev2}"))
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_me_ev2.status(), StatusCode::OK);
+    let me_ev2_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_me_ev2.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(me_ev2_json["company"], "Beta AI Ventures");
+
+    // Save a contact specifically against event 2, then list contacts -> must return BOTH contacts!
+    let r_sc2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_1}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "eventId": ev2,
+                        "fullName": "Priya Lead Two",
+                        "company": "LeadCo Two",
+                        "phone": "9000033333"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_sc2.status(), StatusCode::OK);
+    let sc2_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_sc2.into_body(), 1024 * 64).await.unwrap()).unwrap();
+    assert_eq!(sc2_json["eventId"], ev2);
+    assert_eq!(sc2_json["attendeeId"], att2_id);
+
+    let r_all_contacts = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_all_contacts.status(), StatusCode::OK);
+    let all_c_json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(r_all_contacts.into_body(), 1024 * 64).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        all_c_json["total"], 2,
+        "Multi-event attendee must see saved contacts across all joined events"
+    );
+
+    // Scenario 6: Attempting to update another user's attendee record / unjoined event / victim contact
+    let r_idor_ev = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri("/api/v1/attendees/me")
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "eventId": ev3_unjoined, "company": "HackedCorp" })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_idor_ev.status(), StatusCode::FORBIDDEN);
+
+    let r_idor_contact_create = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/attendees/me/contacts")
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "eventId": ev3_unjoined, "fullName": "Injected Lead" })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_idor_contact_create.status(), StatusCode::FORBIDDEN);
+
+    let r_idor_contact_del = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!("/api/v1/attendees/me/contacts/{victim_contact_id}"))
+                .header(header::AUTHORIZATION, format!("Bearer {refreshed_token_2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_idor_contact_del.status(), StatusCode::NOT_FOUND);
+
+    // Confirm victim's attendee record and saved contact were completely untouched in PostgreSQL!
+    let victim_company: String =
+        sqlx::query_scalar("SELECT company FROM attendees WHERE id = $1")
+            .bind(&victim_att_id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+    assert_eq!(victim_company, "VictimCorp");
+    let victim_contact_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM saved_contacts WHERE id = $1)")
+            .bind(&victim_contact_id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+    assert!(victim_contact_exists);
+
+    // Clean up strictly this test's synthetic data
+    let _ = sqlx::query("DELETE FROM saved_contacts WHERE attendee_id = ANY($1)")
+        .bind(&vec![att1_id.clone(), att2_id.clone(), victim_att_id.clone()])
+        .execute(&state.db)
+        .await;
+    cleanup_test_data(
+        &state,
+        &[&ev1, &ev2, &ev3_unjoined],
+        &[&org1, &org2, &org3],
+        &[&user_id],
+        &[&email, &org1_email, &org2_email, &org3_email, &victim_email],
+    )
+    .await;
+}

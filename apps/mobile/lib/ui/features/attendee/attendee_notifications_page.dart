@@ -4,6 +4,7 @@ import '../../../data/models/vims_models.dart';
 import '../../../data/services/vims_api_service.dart';
 import '../../core/vims_flash_cards.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
@@ -302,30 +303,15 @@ class _AttendeeNotificationsPageState extends State<AttendeeNotificationsPage> {
               ),
               const SizedBox(height: 8),
               if (visibleAnnouncements.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
-                    border: Border.all(
-                      color: isDark
-                          ? VimsColors.gold.withValues(alpha: 0.14)
-                          : VimsColors.sandBorder,
-                    ),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.notifications_none_rounded,
-                          color: VimsColors.mutedDark, size: 22),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'All caught up — no updates right now.',
-                          style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark),
-                        ),
-                      ),
-                    ],
-                  ),
+                VimsEmptyStateCard(
+                  compact: true,
+                  icon: Icons.notifications_none_rounded,
+                  accentColor: VimsColors.tealLight,
+                  title: 'All caught up',
+                  subtitle: 'Live announcements from your event organisers will pop up here instantly.',
+                  actionLabel: 'Back to Home',
+                  actionIcon: Icons.home_rounded,
+                  onAction: widget.onBackHome,
                 )
               else
                 ...visibleAnnouncements.asMap().entries.map(

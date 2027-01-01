@@ -13,6 +13,7 @@ import '../../core/liquid_nav_bar.dart';
 import '../../core/vims_glass_auth.dart';
 import '../../core/vims_pages.dart';
 import '../../core/vims_popups.dart';
+import '../../core/vims_skeletons.dart';
 import '../../core/vims_sonner.dart';
 import '../../core/vims_theme.dart';
 
@@ -22,6 +23,8 @@ import '../../core/vims_theme.dart';
 /// Bottom 5 Tabs: Home (Live & Past Analytics) | Events (Groups -> Members + Export) | Create | Alerts (Live Events) | Invites (Templates + QR)
 class OrganiserPortalView extends StatefulWidget {
   final VimsUserSession? session;
+  final bool isDark;
+  final ValueChanged<bool>? onToggleDark;
   final ValueChanged<VimsUserSession> onLoggedIn;
   final VoidCallback onLogout;
   final VoidCallback onSwitchPortal;
@@ -32,6 +35,8 @@ class OrganiserPortalView extends StatefulWidget {
   const OrganiserPortalView({
     super.key,
     required this.session,
+    this.isDark = true,
+    this.onToggleDark,
     required this.onLoggedIn,
     required this.onLogout,
     required this.onSwitchPortal,
@@ -665,6 +670,7 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
         onEditProfile: () => _openEditOrganiserProfile(org),
         hasAttendeeAccount: widget.hasAttendeeAccount,
         onSwitchToAttendee: widget.onSwitchToAttendee,
+        onToggleDark: widget.onToggleDark,
         onSelectPortal: (next) {
           if (widget.onSelectPortal != null) {
             widget.onSelectPortal!(next);
@@ -1085,54 +1091,68 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              GestureDetector(
-                onTap: () => signedIn
-                    ? setState(() => _tab = 0)
-                    : widget.onSelectPortal?.call('attendee'),
-                child: Row(
-                  children: [
-                    const VimsLogoBadge(size: 30),
-                    const SizedBox(width: 8),
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: isDark ? VimsColors.cream : VimsColors.midnight,
-                        ),
-                        children: [
-                          const TextSpan(text: 'V'),
-                          TextSpan(
-                            text: 'Connect',
-                            style: TextStyle(color: isDark ? VimsColors.tealLight : VimsColors.teal),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: () => signedIn
+                        ? setState(() => _tab = 0)
+                        : widget.onSelectPortal?.call('attendee'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const VimsLogoBadge(size: 30),
+                        const SizedBox(width: 8),
+                        RichText(
+                          text: TextSpan(
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: isDark ? VimsColors.cream : VimsColors.midnight,
+                            ),
+                            children: [
+                              const TextSpan(text: 'V'),
+                              TextSpan(
+                                text: 'Connect',
+                                style: TextStyle(color: isDark ? VimsColors.tealLight : VimsColors.teal),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        color: VimsColors.gold.withValues(alpha: 0.16),
-                        border: Border.all(color: VimsColors.gold.withValues(alpha: 0.40)),
-                      ),
-                      child: const Text(
-                        'ORGANISER',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: VimsColors.gold,
                         ),
-                      ),
+                        const SizedBox(width: 7),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: VimsColors.gold.withValues(alpha: 0.16),
+                            border: Border.all(color: VimsColors.gold.withValues(alpha: 0.40)),
+                          ),
+                          child: const Text(
+                            'ORGANISER',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: VimsColors.gold,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-              if (signedIn)
-                Row(
-                  children: [
+              const SizedBox(width: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onToggleDark != null)
+                    VimsThemeToggleButton(
+                      isDark: isDark,
+                      onToggleDark: widget.onToggleDark!,
+                    ),
+                  if (signedIn) ...[
                     IconButton(
                       onPressed: () => setState(() => _showNotificationsPage = true),
                       tooltip: 'Notifications',
@@ -1173,7 +1193,8 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                       ),
                     ),
                   ],
-                ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1289,23 +1310,15 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
           ],
         ),
         if (liveEvents.isEmpty)
-          VimsGlassCard(
-            child: Column(
-              children: [
-                const Text('No live events right now.',
-                    style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark)),
-                const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  onPressed: () => setState(() => _tab = 2),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Request New Event', style: TextStyle(fontWeight: FontWeight.w800)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: VimsColors.teal,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-            ),
+          VimsEmptyStateCard(
+            compact: true,
+            icon: Icons.event_available_rounded,
+            accentColor: VimsColors.tealLight,
+            title: 'No live events right now',
+            subtitle: 'Create an event request and once approved, its QR check-in and live analytics appear here.',
+            actionLabel: 'Request New Event',
+            actionIcon: Icons.add_rounded,
+            onAction: () => setState(() => _tab = 2),
           )
         else
           ...liveEvents.map((e) => _buildAnalyticsEventCard(e, isLive: true, isDark: isDark)),
@@ -1804,17 +1817,37 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
                 ],
                 const SizedBox(height: 12),
                 if (_loadingMembers)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: CircularProgressIndicator(color: VimsColors.gold)),
-                  )
+                  const VimsListSkeleton(count: 4, showAvatar: true, showTrailingPill: false)
                 else if (filtered.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 18),
-                    child: Center(
-                      child: Text('No members joined this event yet.',
-                          style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark)),
-                    ),
+                  VimsEmptyStateCard(
+                    compact: true,
+                    icon: Icons.people_outline_rounded,
+                    accentColor: VimsColors.gold,
+                    title: _groupMembers.isEmpty
+                        ? 'No members joined this event yet'
+                        : 'No members match your filter',
+                    subtitle: _groupMembers.isEmpty
+                        ? 'Share the Event QR or upload your pre-registered Excel list to onboard attendees.'
+                        : 'Clear your search or domain/role filters to view all attendees.',
+                    actionLabel: _groupMembers.isEmpty
+                        ? (_isLiveEvent(ev) ? 'Show Event QR' : 'Upload Excel')
+                        : 'Reset Filters',
+                    actionIcon: _groupMembers.isEmpty
+                        ? (_isLiveEvent(ev) ? Icons.qr_code_2_rounded : Icons.upload_file_rounded)
+                        : Icons.refresh_rounded,
+                    onAction: _groupMembers.isEmpty
+                        ? () {
+                            if (_isLiveEvent(ev)) {
+                              _showQrModal(ev);
+                            } else if (!_isPastEvent(ev)) {
+                              _uploadMembersExcel(ev);
+                            }
+                          }
+                        : () => setState(() {
+                              _memberSearch = '';
+                              _memberDomainFilter = 'ALL';
+                              _memberDeptFilter = 'ALL';
+                            }),
                   )
                 else
                   ...filtered.map(
@@ -1952,12 +1985,23 @@ class _OrganiserPortalViewState extends State<OrganiserPortalView> {
           ),
           const SizedBox(height: 14),
           if (filteredEvents.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text('No events in this filter.',
-                    style: TextStyle(fontSize: 12.5, color: VimsColors.mutedDark)),
-              ),
+            VimsEmptyStateCard(
+              compact: true,
+              icon: Icons.event_note_rounded,
+              accentColor: VimsColors.gold,
+              title: _eventFilter == 'ALL' ? 'No events created yet' : 'No events in this filter',
+              subtitle: _eventFilter == 'ALL'
+                  ? 'Request your first event to generate a check-in QR and live attendee community.'
+                  : 'Switch to All Events or create a new event request.',
+              actionLabel: _eventFilter == 'ALL' ? 'Create Event' : 'Show All Events',
+              actionIcon: _eventFilter == 'ALL' ? Icons.add_rounded : Icons.grid_view_rounded,
+              onAction: () => setState(() {
+                if (_eventFilter == 'ALL') {
+                  _tab = 2;
+                } else {
+                  _eventFilter = 'ALL';
+                }
+              }),
             )
           else
             ...filteredEvents.map((e) {
@@ -3512,6 +3556,7 @@ class OrganiserProfileCardPage extends StatefulWidget {
   final VoidCallback onEditProfile;
   final bool hasAttendeeAccount;
   final VoidCallback? onSwitchToAttendee;
+  final ValueChanged<bool>? onToggleDark;
   final ValueChanged<String> onSelectPortal;
   final VoidCallback onLogout;
 
@@ -3522,6 +3567,7 @@ class OrganiserProfileCardPage extends StatefulWidget {
     required this.onEditProfile,
     this.hasAttendeeAccount = false,
     this.onSwitchToAttendee,
+    this.onToggleDark,
     required this.onSelectPortal,
     required this.onLogout,
   });
@@ -3672,6 +3718,45 @@ class _OrganiserProfileCardPageState extends State<OrganiserProfileCardPage> {
               ],
             ),
           ),
+          if (widget.onToggleDark != null) ...[
+            const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                final isDark = Theme.of(context).brightness == Brightness.dark;
+                return VimsGlassCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isDark ? Icons.nightlight_round : Icons.wb_sunny_rounded,
+                        color: isDark ? VimsColors.gold : const Color(0xFFF59E0B),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Appearance',
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                            Text(
+                              isDark ? 'Dark Mode' : 'Light Mode',
+                              style: const TextStyle(fontSize: 11, color: VimsColors.mutedDark),
+                            ),
+                          ],
+                        ),
+                      ),
+                      VimsThemeToggleButton(
+                        isDark: isDark,
+                        onToggleDark: widget.onToggleDark!,
+                        compact: false,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
           if (widget.hasAttendeeAccount && widget.onSwitchToAttendee != null) ...[
             const SizedBox(height: 10),
             VimsGlassCard(

@@ -32,6 +32,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="se.vimsenterprise.com" android:pathPrefix="/e/"/>
                 <data android:scheme="https" android:host="vims.events" android:pathPrefix="/e/"/>
                 <data android:scheme="https" android:host="www.vims.events" android:pathPrefix="/e/"/>
                 <data android:scheme="https" android:host="app.vims.events" android:pathPrefix="/e/"/>

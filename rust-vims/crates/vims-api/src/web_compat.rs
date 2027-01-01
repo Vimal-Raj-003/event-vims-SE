@@ -212,16 +212,94 @@ async fn resolve_qr(
 
 async fn preview_attendees(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(event_id): Path<String>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let ev_ok: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM events WHERE id = $1 AND status = 'PUBLISHED' LIMIT 1",
+    let ev_row = sqlx::query(
+        "SELECT id, organiser_id, owner_user_id FROM events WHERE id = $1 AND status = 'PUBLISHED' LIMIT 1",
     )
     .bind(&event_id)
     .fetch_optional(&state.db)
-    .await?;
-    if ev_ok.is_none() {
-        return Err(AppError::NotFound("Published event not found".into()));
+    .await?
+    .ok_or_else(|| AppError::NotFound("Published event not found".into()))?;
+
+    let attendee_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM attendees WHERE event_id = $1 AND is_paused = false",
+    )
+    .bind(&event_id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+
+    // M-03: Unauthenticated callers receive aggregate count ONLY (prevents public attendee enumeration).
+    let Some(auth_hdr) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(Json(serde_json::json!({
+            "eventId": event_id,
+            "attendeeCount": attendee_count,
+            "requiresMembership": true,
+            "data": [],
+        })));
+    };
+
+    let token = auth_hdr
+        .strip_prefix("Bearer ")
+        .or_else(|| auth_hdr.strip_prefix("bearer "))
+        .ok_or_else(|| AppError::Unauthorized("Invalid Bearer token".into()))?;
+    let claims = verify_jwt(token, &state.config.jwt_secret)
+        .map_err(|_| AppError::Unauthorized("Invalid or expired token".into()))?;
+    security::ensure_account_active(&state.db, &claims).await?;
+
+    let user = AuthUser {
+        sub: claims.sub,
+        email: claims.email,
+        role: claims.role,
+        user_id: claims.user_id,
+        attendee_id: claims.attendee_id,
+        event_id: claims.event_id,
+        organiser_id: claims.organiser_id,
+        is_super_admin: claims.is_super_admin,
+        can_organise: claims.can_organise,
+        is_admin: claims.is_admin,
+    };
+
+    let ev_org_id: String = ev_row.get("organiser_id");
+    let ev_owner_uid: Option<String> = ev_row.get("owner_user_id");
+
+    let is_admin = user.is_admin
+        || user.is_super_admin
+        || user.role.eq_ignore_ascii_case("super-admin")
+        || user.role.eq_ignore_ascii_case("super_admin");
+    let is_owner = user.effective_organiser_id() == Some(ev_org_id.as_str())
+        || ev_owner_uid.as_deref() == Some(user.effective_user_id());
+
+    let is_member = if is_admin || is_owner {
+        true
+    } else {
+        let member_row: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM attendees
+             WHERE event_id = $1
+               AND (id = $2 OR ($3 <> '' AND user_id = $3) OR ($4 <> '' AND LOWER(email) = LOWER($4)))
+             LIMIT 1",
+        )
+        .bind(&event_id)
+        .bind(user.attendee_id.as_deref().unwrap_or(&user.sub))
+        .bind(user.effective_user_id())
+        .bind(user.email.trim())
+        .fetch_optional(&state.db)
+        .await?;
+        member_row.is_some()
+    };
+
+    if !is_member {
+        return Err(AppError::Forbidden(
+            "Only registered members or authorised organisers of this event can view attendees."
+                .into(),
+        ));
     }
 
     let rows = sqlx::query(
@@ -246,7 +324,11 @@ async fn preview_attendees(
             })
         })
         .collect();
-    Ok(Json(serde_json::json!({ "data": data })))
+    Ok(Json(serde_json::json!({
+        "eventId": event_id,
+        "attendeeCount": attendee_count,
+        "data": data,
+    })))
 }
 
 // ── Helper: Resolve Attendee IDs for Current User ───────────────────────────
