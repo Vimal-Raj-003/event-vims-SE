@@ -1,0 +1,14 @@
+# Keep the Docker build context small and never ship secrets into images.
+.git
+**/node_modules
+**/.next
+**/.turbo
+**/.env
+**/.env.*
+!**/.env.example
+rust-vims/target
+apps/mobile
+apps/api/dist
+apps/api/uploads
+coverage
+*.log
