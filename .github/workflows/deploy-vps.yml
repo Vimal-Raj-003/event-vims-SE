@@ -41,7 +41,7 @@ jobs:
           SHA=$(git rev-parse --short HEAD)
           echo "sha=$SHA" >> $GITHUB_OUTPUT
 
-      - name: Build & restart containers (API :4010 + Web :3010)
+      - name: Build & restart containers (API :4010 + Web :4020)
         run: |
           docker compose down --remove-orphans
           docker compose up -d --build
@@ -60,16 +60,16 @@ jobs:
           docker compose logs api --tail 100
           exit 1
 
-      - name: Verify Responsive Web App is responding (127.0.0.1:3010)
+      - name: Verify Next.js Web is responding (127.0.0.1:4020)
         run: |
           for i in {1..20}; do
-            if curl -fs http://127.0.0.1:3010/ > /dev/null; then
-              echo "Web App healthy on port 3010 after $((i*3)) seconds"
+            if curl -fs http://127.0.0.1:4020/ > /dev/null; then
+              echo "Web healthy on port 4020 after $((i*3)) seconds"
               exit 0
             fi
             sleep 3
           done
-          echo "Web App never became healthy on port 3010"
+          echo "Web never became healthy on port 4020"
           docker compose logs web --tail 100
           exit 1
 
@@ -91,5 +91,5 @@ jobs:
         run: |
           echo "Deployment complete: ${{ steps.tagimg.outputs.sha }}"
           echo "  -> Website + App API: https://se.vimsenterprise.com"
-          echo "  -> Local Ports: Web 127.0.0.1:3010 | Rust API 127.0.0.1:4010"
+          echo "  -> Local Ports: Web 127.0.0.1:4020 | Rust API 127.0.0.1:4010"
           docker compose ps
